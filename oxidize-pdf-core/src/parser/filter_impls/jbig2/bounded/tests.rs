@@ -835,8 +835,11 @@ mod globals_storage_tests {
                 0,
             )
             .unwrap();
+            let result =
+                crate::parser::filters::decode_jbig2_globals(Some(&params), 128, &mut budget);
             assert!(
-                matches!(crate::parser::filters::decode_jbig2_globals(Some(&params), 128, &mut budget), Err(DecodeError::ResourceLimit { resource, .. }) if resource == expected)
+                matches!(&result, Err(DecodeError::ResourceLimit { resource, .. }) if *resource == expected),
+                "expected {expected:?} limit, got {result:?}"
             );
         }
         let mut budget = DecodeBudget::configured(DecodeLimits::default(), 0).unwrap();
@@ -896,13 +899,16 @@ mod globals_storage_tests {
             if delta == 0 {
                 assert_eq!(result.unwrap().as_ref(), [1, 2, 3, 2, 3, 4]);
             } else {
-                assert!(matches!(
-                    result,
-                    Err(DecodeError::ResourceLimit {
-                        resource: LimitKind::Allocation,
-                        ..
-                    })
-                ));
+                assert!(
+                    matches!(
+                        &result,
+                        Err(DecodeError::ResourceLimit {
+                            resource: LimitKind::Allocation,
+                            ..
+                        })
+                    ),
+                    "expected allocation limit, got {result:?}"
+                );
             }
         }
     }

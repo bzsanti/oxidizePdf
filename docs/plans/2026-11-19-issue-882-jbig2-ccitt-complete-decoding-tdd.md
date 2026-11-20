@@ -138,6 +138,31 @@ Group 4 continúa parcial por falta de corpus diferencial amplio. Group 3 1D/2D
 y JBIG2 también mantienen cobertura normativa/diferencial pendiente. Sin staging
 ni commit.
 
+### Continuación CCITT y estado de implementación — 2026-11-20
+
+T.4 permite una longitud variable de ceros de relleno antes del EOL (§4.1.3);
+se retiró el rechazo artificial tras 18 ceros. El cálculo conservador de trabajo
+ahora reserva hasta ocho pasos de escaneo por byte. Se añadieron pruebas para
+24 ceros de relleno, alineación `EncodedByteAlign` entre filas y el RTC mixed-
+mode de seis palabras EOL+tag (§4.2.4). El vector Group 3 1D completo, incluido
+RTC, se compara también píxel a píxel con el decoder independiente `fax`.
+Validación focal actual: `cargo test --offline --jobs 1 -p oxidize-pdf
+--features compression --lib ccitt_bounded::tests` — 11/11; `cargo fmt --all
+-- --check` y `git diff --check` pasan. La matriz se actualizó, pero CCITT sigue
+parcial mientras falte un corpus diferencial más amplio.
+
+Los cambios anteriores de #882 se registraron en `e697fa84` y `f28b5ed6`. El
+worktree actual contiene el incremento CCITT descrito aquí sin commit. La suite
+completa no tiene resultado de cierre todavía.
+
+La verificación adicional de JBIG2 encontró que `decode_bounded_byte_filter`
+convertía límites de allocation/work de Flate en datos inválidos al agregar
+contexto PDF. La conversión de mensajes se movió al dispatcher PDF; la ruta
+compartida de `JBIG2Globals` mantiene el error `ResourceLimit` original. Pasan
+las dos regresiones, `issue_637_flate_errors_test` (18/18), pruebas internas
+JBIG2 bounded (22/22), contratos públicos (30/30) y CCITT focal (11/11). Sigue
+pendiente el corpus normativo/diferencial amplio y la suite completa.
+
 ## Handoff de sesión — 2026-11-19 (histórico)
 
 Rama `develop`, HEAD `83faabd3` (`Merge pull request #883 from

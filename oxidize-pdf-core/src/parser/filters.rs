@@ -337,7 +337,7 @@ pub fn decode_stream_with_limit(
             | Filter::ASCII85Decode
             | Filter::RunLengthDecode
             | Filter::LZWDecode => {
-                decode_bounded_byte_filter(input, &filter, params, max_bytes, &mut budget)?
+                decode_pdf_bounded_byte_filter(input, &filter, params, max_bytes, &mut budget)?
             }
             Filter::CCITTFaxDecode => super::filter_impls::ccitt_bounded::decode_with_budget(
                 input,
@@ -379,30 +379,7 @@ fn decode_bounded_byte_filter(
     budget: &mut super::filter_impls::decode_budget::DecodeBudget,
 ) -> super::filter_impls::jbig2::contracts::DecodeResult<Vec<u8>> {
     let mut decoded = match filter {
-        Filter::FlateDecode => {
-            decode_flate_budgeted(input, max_bytes, budget).map_err(|error| {
-                use super::filter_impls::jbig2::DecodeError;
-                match error {
-                    DecodeError::InvalidData(message) => {
-                        DecodeError::InvalidData(if message.starts_with("FlateDecode") {
-                            message
-                        } else {
-                            format!("FlateDecode: {message}")
-                        })
-                    }
-                    DecodeError::ResourceLimit {
-                        resource: super::filter_impls::jbig2::LimitKind::Output,
-                        limit,
-                    } => DecodeError::InvalidData(format!(
-                        "FlateDecode decompressed size exceeds limit of {limit} bytes"
-                    )),
-                    DecodeError::ResourceLimit { resource, limit } => DecodeError::InvalidData(
-                        format!("FlateDecode {resource:?} limit exceeded ({limit})"),
-                    ),
-                    other => other,
-                }
-            })?
-        }
+        Filter::FlateDecode => decode_flate_budgeted(input, max_bytes, budget)?,
         Filter::ASCIIHexDecode => decode_ascii_hex_budgeted(input, max_bytes, budget)?,
         Filter::ASCII85Decode | Filter::RunLengthDecode => {
             decode_simple_budgeted(input, filter, max_bytes, budget)?
@@ -418,6 +395,40 @@ fn decode_bounded_byte_filter(
         decoded = apply_predictor_budgeted(decoded, params, budget)?;
     }
     Ok(decoded)
+}
+
+fn decode_pdf_bounded_byte_filter(
+    input: &[u8],
+    filter: &Filter,
+    params: Option<&PdfDictionary>,
+    max_bytes: usize,
+    budget: &mut super::filter_impls::decode_budget::DecodeBudget,
+) -> ParseResult<Vec<u8>> {
+    use super::filter_impls::jbig2::{DecodeError, LimitKind};
+
+    let result = decode_bounded_byte_filter(input, filter, params, max_bytes, budget);
+    if !matches!(filter, Filter::FlateDecode) {
+        return result.map_err(ParseError::from);
+    }
+    result.map_err(|error| match error {
+        DecodeError::InvalidData(message) => {
+            ParseError::StreamDecodeError(if message.starts_with("FlateDecode") {
+                message
+            } else {
+                format!("FlateDecode: {message}")
+            })
+        }
+        DecodeError::ResourceLimit {
+            resource: LimitKind::Output,
+            limit,
+        } => ParseError::StreamDecodeError(format!(
+            "FlateDecode decompressed size exceeds limit of {limit} bytes"
+        )),
+        DecodeError::ResourceLimit { resource, limit } => ParseError::StreamDecodeError(format!(
+            "FlateDecode {resource:?} limit exceeded ({limit})"
+        )),
+        other => ParseError::from(other),
+    })
 }
 
 pub(crate) fn decode_jbig2_globals<'a>(

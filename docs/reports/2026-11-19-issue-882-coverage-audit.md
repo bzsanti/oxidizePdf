@@ -68,8 +68,8 @@ como evidencia de conformidad de la ruta estricta.
 
 | Requisito | Estado | Evidencia |
 |---|---|---|
-| Group 3 1D | Parcial | El decoder estricto usa tablas T.4, limita dimensiones/output/scratch y valida tipos de parámetros. Pruebas incluyen fila blanca y patrón alterno blanco 3 / negro 2 / blanco 3; faltan corpus completo y diferencial. `ccitt_bounded.rs::row_1d`, `group3_1d_decodes_alternating_runs`. |
-| Group 3 2D | Parcial | Implementa modos vertical/pass/horizontal y cadence sin fallback a 1D. Pruebas incluyen secuencia mixta T.4: referencia 1D y segunda fila 2D con dos V(-1) más V(0); cadence inválida y 2D inicial rechazado. Faltan corpus T.4 completo y diferencial. `ccitt_bounded.rs::row_2d`, pruebas `group3_2d_*`. |
+| Group 3 1D | Parcial | El decoder estricto usa tablas T.4, limita dimensiones/output/scratch y valida tipos de parámetros. Vectores deterministas cubren patrón blanco 3 / negro 2 / blanco 3 con RTC y comparación píxel a píxel contra `fax`, relleno variable de 24 ceros antes de EOL (T.4 §4.1.3) y `EncodedByteAlign` entre filas. Focal: 11 pruebas CCITT pasan; falta corpus completo y diferencial más amplio. `ccitt_bounded.rs::row_1d`, `group3_1d_decodes_alternating_runs`, `group3_accepts_variable_fill_before_eol`, `group3_honors_encoded_byte_alignment_between_rows`. |
+| Group 3 2D | Parcial | Implementa modos vertical/pass/horizontal y cadence sin fallback a 1D. Pruebas incluyen secuencia mixta T.4: referencia 1D y segunda fila 2D con dos V(-1) más V(0); cadence inválida y 2D inicial rechazado. RTC de mixed-mode valida seis palabras EOL+tag (T.4 §4.2.4). Faltan corpus T.4 completo y diferencial. `ccitt_bounded.rs::row_2d`, `group3_end_of_block_uses_six_eol_tag_words_for_mixed_mode`, pruebas `group3_2d_*`. |
 | Group 4 | Parcial | Corpus congelado de 11 vectores cubre pass, horizontal, V(0), VR/VL(1..3), referencias sucesivas, EOFB y patrones; fixture `tests/fixtures/issue882/ccitt-t6-group4.json`, SHA-256 `f18d8077ddd9454e4131eee593846f9febdd32a847d7f3c58ed6507f8961f3a1`. La prueba temporal con `libtiff/test/images/testfax4.tiff` (SHA-256 `42df253cef26450582d4810ff237cb1a1725cce9a27afb50ea89aa42b3e172b9`, 2453×3369, una strip Group 4) ahora coincide byte a byte con su referencia LZW `test/refs/o-testfax4.tiff` (SHA-256 `e0c4d51726bb2b521820a491a809b022ee415a617b26f4eebd7b4e1dd4012461`) y con el decoder independiente `fax`. La causa era reconstruir transiciones de referencia desde píxeles, lo que perdía transiciones repetidas en x=0; el decoder conserva ahora las transiciones derivadas de códigos 1D/2D. Dos regresiones sintéticas comprueban el Pass inicial seguido por modos horizontal y vertical con aristas duplicadas en x=0. Muestra y referencia siguen solo en `/tmp`: el adjunto 503 del reporte de error de 2013 de Jason Summers no declara licencia; el dominio público de `libtiff-pics` no lo cubre. No se añadió material externo al repo. Falta ampliar corpus diferencial Group 4. `ccitt_bounded.rs::row_2d`. |
 | Parámetros y límites | Parcial | La ruta de filtros acotada rechaza tipos/rangos inválidos y comparte contabilidad de output, allocation y work; `DamagedRowsBeforeError` distinto de cero se rechaza explícitamente. El API de compatibilidad antiguo conserva parsing permisivo fuera de la ruta acotada. |
 
@@ -103,3 +103,20 @@ End-of-Page e integró refinamiento 40/42/43 con pruebas positivas y negativas.
 Evidencia y siguiente acción en
 `docs/plans/2026-11-19-issue-882-jbig2-ccitt-complete-decoding-tdd.md`, sección
 “Handoff de sesión — 2026-11-20”.
+
+La continuación añadió cobertura CCITT sintética y diferencial para Group 3:
+relleno variable antes de EOL, alineación por byte, RTC de modo mixto y un
+patrón 1D completo validado contra el decoder independiente `fax`. También se
+eliminó el límite artificial de 18 ceros al buscar EOL, permitido por T.4
+§4.1.3; el estimador de trabajo ahora contabiliza hasta ocho bits de escaneo
+por byte. Verificación focal: `cargo test --offline --jobs 1 -p oxidize-pdf
+--features compression --lib ccitt_bounded::tests` (11/11). La suite completa
+sigue sin cierre y el estado de conformidad permanece parcial.
+
+También se corrigió un contrato transversal descubierto al repetir la matriz
+JBIG2: al añadir prefijos de contexto Flate se convertían los límites de
+allocation/work de `JBIG2Globals` en `InvalidData`. La ruta pública PDF conserva
+mensajes contextualizados como `FlateDecode`, mientras el decoder compartido
+preserva `ResourceLimit` tipado. Verificación: pruebas bounded internas JBIG2
+22/22, contratos públicos JBIG2 30/30, CCITT focal 11/11 e `issue_637` Flate
+18/18. La suite completa aún está pendiente.

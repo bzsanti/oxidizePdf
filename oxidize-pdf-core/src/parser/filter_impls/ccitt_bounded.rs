@@ -77,9 +77,6 @@ impl Bits<'_> {
         let mut zeros = 0;
         while self.bit()? == 0 {
             zeros += 1;
-            if zeros > 18 {
-                return Err(error("invalid EOL fill"));
-            }
         }
         if zeros < 11 {
             return Err(error("missing EOL"));
@@ -269,7 +266,7 @@ pub(crate) fn decode_with_budget(
     budget.charge(allocation).map_err(ParseError::from)?;
     let work = data
         .len()
-        .checked_mul(2)
+        .checked_mul(8)
         .and_then(|bits| bits.checked_add(width.checked_mul(rows_to_decode)?))
         .ok_or_else(|| error("work estimate overflow"))?;
     budget
@@ -421,7 +418,7 @@ pub(super) fn decode_with_consumed(
 mod tests {
     use super::*;
     use fax::{
-        decoder::{decode_g4, pels},
+        decoder::{decode_g3, decode_g4, pels},
         encoder::Encoder,
         Color, VecWriter,
     };
@@ -589,11 +586,68 @@ mod tests {
 
     #[test]
     fn group3_1d_decodes_alternating_runs() {
-        // White 3, black 2, white 3 (T.4 terminating codes).
+        // EOL, white 3, black 2, white 3, and RTC.
+        let data = [
+            0x00, 0x18, 0xe0, 0x00, 0x40, 0x04, 0x00, 0x40, 0x04, 0x00, 0x40, 0x04,
+        ];
+        let mut params = parameters(0);
+        params.insert("Rows".into(), PdfObject::Integer(0));
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        assert_eq!(decode(&data, Some(&params), 1).unwrap(), [0x18]);
+
+        let mut reference = Vec::new();
+        assert!(decode_g3(data.into_iter(), |transitions| {
+            reference.push(
+                pels(transitions, 8)
+                    .map(|color| u8::from(color == Color::Black))
+                    .collect::<Vec<_>>(),
+            );
+        })
+        .is_some());
+        assert_eq!(reference, [vec![0, 0, 0, 1, 1, 0, 0, 0]]);
+    }
+
+    #[test]
+    fn group3_accepts_variable_fill_before_eol() {
         let mut params = parameters(0);
         params.insert("Rows".into(), PdfObject::Integer(1));
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
         params.insert("BlackIs1".into(), PdfObject::Boolean(true));
-        assert_eq!(decode(&[0x8e, 0x00], Some(&params), 1).unwrap(), [0x18]);
+        // 24 fill zeros, EOL, then white 3 / black 2 / white 3.
+        assert_eq!(
+            decode(&[0x00, 0x00, 0x00, 0xc7, 0x00], Some(&params), 1).unwrap(),
+            [0x18]
+        );
+    }
+
+    #[test]
+    fn group3_honors_encoded_byte_alignment_between_rows() {
+        let mut params = parameters(0);
+        params.insert("Rows".into(), PdfObject::Integer(2));
+        params.insert("EncodedByteAlign".into(), PdfObject::Boolean(true));
+        assert_eq!(
+            decode(&[0x98, 0x98], Some(&params), 2).unwrap(),
+            [0xff, 0xff]
+        );
+    }
+
+    #[test]
+    fn group3_end_of_block_uses_six_eol_tag_words_for_mixed_mode() {
+        let mut params = parameters(2);
+        params.insert("Rows".into(), PdfObject::Integer(0));
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+        assert_eq!(
+            decode(
+                &[0x00, 0x1c, 0xc0, 0x06, 0x00, 0x30, 0x01, 0x80, 0x0c, 0x00, 0x60, 0x03],
+                Some(&params),
+                1
+            )
+            .unwrap(),
+            [0xff]
+        );
     }
 
     #[test]
