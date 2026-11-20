@@ -16,15 +16,12 @@ pub(crate) fn decode(
     budget: &mut DecodeBudget,
 ) -> DecodeResult<Vec<u8>> {
     let max_bytes = max_bytes.min(budget.remaining(LimitKind::Output) as usize);
-    let state_bytes = std::mem::size_of::<InflateState>();
-    budget.reserve(&[(LimitKind::Work, state_bytes as u64)])?;
     let mut state = budget.vector::<InflateState>(1)?;
     state.push(InflateState::new(DataFormat::Zlib));
-    let size = pass(&mut state[0], data, max_bytes, budget, None)?;
+    let size = pass(&mut state[0], data, max_bytes, budget, None, true)?;
     let mut output = budget.vector(size)?;
-    budget.reserve(&[(LimitKind::Work, state_bytes as u64)])?;
     state[0].reset(DataFormat::Zlib);
-    pass(&mut state[0], data, size, budget, Some(&mut output))?;
+    pass(&mut state[0], data, size, budget, Some(&mut output), false)?;
     Ok(output)
 }
 
@@ -44,8 +41,8 @@ fn pass(
     limit: usize,
     budget: &mut DecodeBudget,
     mut output: Option<&mut Vec<u8>>,
+    charge_work: bool,
 ) -> DecodeResult<usize> {
-    budget.reserve(&[(LimitKind::Work, data.len() as u64)])?;
     let mut buffer = [0u8; 16384];
     let mut input_position = 0;
     let mut size = 0;
@@ -54,8 +51,6 @@ fn pass(
             .saturating_sub(size)
             .saturating_add(1)
             .min(buffer.len());
-        // The backend may fill its 32KiB history even when our output slice is smaller.
-        budget.reserve(&[(LimitKind::Work, 32768 + available as u64)])?;
         let result = inflate(
             state,
             &data[input_position..],
@@ -68,6 +63,13 @@ fn pass(
                 resource: LimitKind::Output,
                 limit: limit as u64,
             });
+        }
+        if let Err(error) = super::check_compression_ratio(data.len(), size + result.bytes_written)
+        {
+            return Err(invalid(&format!("FlateDecode failed: {error}")));
+        }
+        if charge_work {
+            budget.reserve(&[(LimitKind::Work, result.bytes_written as u64)])?;
         }
         size += result.bytes_written;
         if let Some(output) = output.as_mut() {

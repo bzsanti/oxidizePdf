@@ -379,7 +379,30 @@ fn decode_bounded_byte_filter(
     budget: &mut super::filter_impls::decode_budget::DecodeBudget,
 ) -> super::filter_impls::jbig2::contracts::DecodeResult<Vec<u8>> {
     let mut decoded = match filter {
-        Filter::FlateDecode => decode_flate_budgeted(input, max_bytes, budget)?,
+        Filter::FlateDecode => {
+            decode_flate_budgeted(input, max_bytes, budget).map_err(|error| {
+                use super::filter_impls::jbig2::DecodeError;
+                match error {
+                    DecodeError::InvalidData(message) => {
+                        DecodeError::InvalidData(if message.starts_with("FlateDecode") {
+                            message
+                        } else {
+                            format!("FlateDecode: {message}")
+                        })
+                    }
+                    DecodeError::ResourceLimit {
+                        resource: super::filter_impls::jbig2::LimitKind::Output,
+                        limit,
+                    } => DecodeError::InvalidData(format!(
+                        "FlateDecode decompressed size exceeds limit of {limit} bytes"
+                    )),
+                    DecodeError::ResourceLimit { resource, limit } => DecodeError::InvalidData(
+                        format!("FlateDecode {resource:?} limit exceeded ({limit})"),
+                    ),
+                    other => other,
+                }
+            })?
+        }
         Filter::ASCIIHexDecode => decode_ascii_hex_budgeted(input, max_bytes, budget)?,
         Filter::ASCII85Decode | Filter::RunLengthDecode => {
             decode_simple_budgeted(input, filter, max_bytes, budget)?
