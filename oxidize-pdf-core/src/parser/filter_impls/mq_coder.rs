@@ -399,6 +399,42 @@ pub struct MQDecoder<'a> {
 }
 
 impl<'a> MQDecoder<'a> {
+    /// Annex G initialization for a length-delimited arithmetic block.
+    /// ITU FLUSH output ends in FF; an explicit FF AC marker is also accepted.
+    /// Indeterminate segment framing must locate its marker before this call.
+    pub(crate) fn new_strict(data: &'a [u8]) -> ParseResult<Self> {
+        if !data.ends_with(&[0xff]) && !data.ends_with(&[0xff, 0xac]) {
+            return Err(ParseError::StreamDecodeError(
+                "JBIG2 arithmetic segment lacks its termination marker".into(),
+            ));
+        }
+        if data
+            .windows(2)
+            .enumerate()
+            .any(|(index, pair)| pair[0] == 0xff && pair[1] > 0x8f && index + 2 != data.len())
+        {
+            return Err(ParseError::StreamDecodeError(
+                "JBIG2 arithmetic segment has an interior marker".into(),
+            ));
+        }
+        Self::initialize(data)
+    }
+    /// T.88 E.2.9: the terminal marker overlaps the final coded bits. Here
+    /// `position` points just after the 0xFF prefix, at its marker byte.
+    pub(crate) fn ensure_terminated(&self) -> ParseResult<()> {
+        let at_end = if self.data.ends_with(&[0xff, 0xac]) {
+            self.position.checked_add(1) == Some(self.data.len())
+        } else {
+            self.data.ends_with(&[0xff]) && self.position == self.data.len()
+        };
+        if !at_end {
+            return Err(ParseError::StreamDecodeError(
+                "JBIG2 arithmetic block has unconsumed bytes".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Create a new MQ decoder from input data
     ///
     /// Initializes the decoder per ITU-T T.88 INITDEC procedure:
@@ -412,6 +448,10 @@ impl<'a> MQDecoder<'a> {
             ));
         }
 
+        Self::initialize(data)
+    }
+
+    fn initialize(data: &'a [u8]) -> ParseResult<Self> {
         let mut decoder = Self {
             data,
             position: 0,
@@ -420,9 +460,9 @@ impl<'a> MQDecoder<'a> {
             ct: 0,
         };
 
-        // INITDEC: Initialize C register by loading first bytes
-        // C = (B0 << 16) | (B1 << 8)
-        decoder.c = (data[0] as u32) << 16;
+        // Annex G software convention complements the first byte. BYTEIN
+        // below likewise adds complemented input, unlike Annex E's C register.
+        decoder.c = u32::from(data[0] ^ 0xff) << 16;
         decoder.position = 1;
         decoder.bytein();
         decoder.c <<= 7;
@@ -433,7 +473,7 @@ impl<'a> MQDecoder<'a> {
 
     /// BYTEIN procedure - load next byte into C register
     ///
-    /// Per ITU-T T.88, handles byte stuffing (0xFF followed by 0x00-0x7F)
+    /// Distinguishes marker bytes (>0x8F) from coded bytes following 0xFF.
     fn bytein(&mut self) {
         if self.position >= self.data.len() {
             // End of data - use 0xFF padding per spec
@@ -454,13 +494,17 @@ impl<'a> MQDecoder<'a> {
                 self.ct = 8;
             } else {
                 self.position += 1;
-                self.c += 0xFE00 - ((current as u32) << 9);
+                // Annex G uses 32-bit modular register arithmetic. For coded
+                // bytes 0x80..=0x8F, the complemented increment is negative.
+                self.c = self
+                    .c
+                    .wrapping_add(0xFE00u32.wrapping_sub((current as u32) << 9));
                 self.ct = 7;
             }
         } else {
             let byte = self.data[self.position];
             self.position += 1;
-            self.c += 0xFF00 - ((byte as u32) << 8);
+            self.c = self.c.wrapping_add(0xFF00 - ((byte as u32) << 8));
             self.ct = 8;
         }
     }
@@ -559,41 +603,35 @@ impl<'a> MQDecoder<'a> {
         }
     }
 
-    /// Decode an integer using IAID procedure (for symbol IDs)
+    /// Decode a symbol ID using the Annex A.3 context tree.
     ///
-    /// Decodes a value in range [0, 2^codewidth - 1] using separate contexts
-    /// for each bit position. Per ITU-T T.88 Section 6.4.7, the context array
-    /// must have at least 2^codewidth entries.
-    ///
-    /// Returns `Err` if codewidth exceeds 24 (practical limit: 16M symbols)
-    /// or if the context array is too small for the given codewidth.
+    /// The caller supplies at least `2^codewidth` contexts. Width zero consumes
+    /// no bits or contexts. Widths through 32 cover the returned `u32` domain;
+    /// callers must budget context storage before allocating it.
+    /// Invalid width or insufficient storage leaves decoder and contexts intact.
     pub fn decode_iaid(&mut self, contexts: &mut [MQContext], codewidth: u8) -> ParseResult<u32> {
-        // ITU-T T.88 practical limit: codewidth > 24 would need 16M+ contexts
-        if codewidth > 24 {
+        if codewidth > 32 {
             return Err(ParseError::StreamDecodeError(format!(
-                "IAID codewidth {codewidth} exceeds maximum 24"
+                "IAID codewidth {codewidth} exceeds maximum 32"
             )));
         }
-
         if codewidth == 0 {
             return Ok(0);
         }
-
-        let mut prev = 1u32;
-
-        for _ in 0..codewidth {
-            let idx = prev as usize;
-            if idx >= contexts.len() {
-                return Err(ParseError::StreamDecodeError(format!(
-                    "IAID context index {idx} out of bounds (contexts len={})",
-                    contexts.len()
-                )));
-            }
-            let bit = self.decode(&mut contexts[idx]);
-            prev = (prev << 1) | (bit as u32);
+        let count = 1u64 << codewidth;
+        if (contexts.len() as u64) < count {
+            return Err(ParseError::StreamDecodeError(format!(
+                "IAID context storage too small: need {count}, got {}",
+                contexts.len()
+            )));
         }
-
-        Ok(prev - (1 << codewidth))
+        // The leading context-tree bit requires 33 bits at width 32.
+        let mut prev = 1u64;
+        for _ in 0..codewidth {
+            let bit = self.decode(&mut contexts[prev as usize]);
+            prev = (prev << 1) | u64::from(bit);
+        }
+        Ok((prev - count) as u32)
     }
 
     /// Get current position in data stream
@@ -607,73 +645,65 @@ impl<'a> MQDecoder<'a> {
     }
 }
 
-/// Decode an integer using arithmetic coding per ITU-T T.88 Section 6.5.6
+/// Compatibility Annex A integer decoder.
 ///
-/// Uses a prefix-based scheme with three magnitude ranges:
-/// - Prefix `0`: 2-bit magnitude (values 0-3)
-/// - Prefix `10`: 4-bit magnitude + offset 4 (values 4-19)
-/// - Prefix `11`: 12-bit magnitude + offset 20 (values 20-4115)
-///
-/// Returns `None` if the decoded value would be out of representable range,
-/// or `Some(value)` with the signed integer result.
-///
-/// The sign bit is decoded first (0 = positive, 1 = negative).
-/// Decode a single integer using arithmetic coding (IAID-style prefix coding).
-///
-/// Returns `Some(value)` for a successfully decoded integer.
-/// Returns `None` for an out-of-band (OOB) signal, which indicates end of
-/// the current decoding run (e.g., end of height class in symbol dictionaries).
-///
-/// **Note**: The current implementation does not emit OOB — it always returns
-/// `Some(value)`. The `Option` return type is retained for future OOB support
-/// per ITU-T T.88 §6.2.6 Table 2. Callers should handle `None` as "stop iterating".
+/// Returns `None` for OOB, insufficient context storage, or a value outside i32.
+/// Use [`decode_integer_arith_checked`] to distinguish errors and preserve the
+/// complete Annex A magnitude range. Contexts are retained between integers.
 pub fn decode_integer_arith(
-    mq_decoder: &mut MQDecoder<'_>,
+    decoder: &mut MQDecoder<'_>,
     contexts: &mut [MQContext],
 ) -> Option<i32> {
-    // Decode sign bit
-    let sign = mq_decoder.decode(&mut contexts[0]);
+    decode_integer_arith_checked(decoder, contexts)
+        .ok()
+        .flatten()
+        .and_then(|value| i32::try_from(value).ok())
+}
 
-    // Decode magnitude using prefix-based coding
-    let mut prev = 1u32;
-    let mut magnitude: i32 = 0;
-
-    // First prefix bit determines the range
-    let bit1 = mq_decoder.decode(&mut contexts[prev.min(511) as usize]);
-    prev = (prev << 1) | (bit1 as u32);
-
-    if bit1 == 0 {
-        // Small value: decode 2 more bits for value 0-3
-        for _ in 0..2 {
-            let bit = mq_decoder.decode(&mut contexts[prev.min(511) as usize]);
-            magnitude = (magnitude << 1) | (bit as i32);
-            prev = (prev << 1) | (bit as u32);
-        }
-    } else {
-        let bit2 = mq_decoder.decode(&mut contexts[prev.min(511) as usize]);
-        prev = (prev << 1) | (bit2 as u32);
-
-        if bit2 == 0 {
-            // Medium value: decode 4 more bits for value 4-19
-            magnitude = 4;
-            for _ in 0..4 {
-                let bit = mq_decoder.decode(&mut contexts[prev.min(511) as usize]);
-                magnitude = (magnitude << 1) | (bit as i32);
-                prev = (prev << 1) | (bit as u32);
-            }
-        } else {
-            // Large value: decode 12 more bits for value 20-4115
-            magnitude = 20;
-            for _ in 0..12 {
-                let bit = mq_decoder.decode(&mut contexts[prev.min(511) as usize]);
-                magnitude = (magnitude << 1) | (bit as i32);
-                prev = (prev << 1) | (bit as u32);
-            }
-        }
+/// Decode one Annex A integer with all six ranges and negative-zero OOB.
+///
+/// Requires at least 512 initialized contexts. Values use i64 because the last
+/// range adds 4436 to an unsigned 32-bit magnitude before applying its sign.
+pub fn decode_integer_arith_checked(
+    decoder: &mut MQDecoder<'_>,
+    contexts: &mut [MQContext],
+) -> ParseResult<Option<i64>> {
+    if contexts.len() < 512 {
+        return Err(ParseError::StreamDecodeError(
+            "JBIG2 arithmetic integer requires 512 contexts".into(),
+        ));
     }
-
-    let value = if sign != 0 { -magnitude } else { magnitude };
-    Some(value)
+    let mut previous = 1usize;
+    let mut read = || {
+        let bit = decoder.decode(&mut contexts[previous]);
+        previous = if previous < 256 {
+            (previous << 1) | usize::from(bit)
+        } else {
+            (((previous << 1) | usize::from(bit)) & 511) | 256
+        };
+        bit
+    };
+    let negative = read() != 0;
+    let ranges = [(2, 0u64), (4, 4), (6, 20), (8, 84), (12, 340), (32, 4436)];
+    let mut range = 0;
+    while range < 5 && read() != 0 {
+        range += 1;
+    }
+    let (bits, offset) = ranges[range];
+    let mut magnitude = 0u64;
+    for _ in 0..bits {
+        magnitude = (magnitude << 1) | u64::from(read());
+    }
+    magnitude += offset;
+    if negative && magnitude == 0 {
+        return Ok(None);
+    }
+    let value = if negative {
+        -(magnitude as i64)
+    } else {
+        magnitude as i64
+    };
+    Ok(Some(value))
 }
 
 #[cfg(test)]
@@ -681,6 +711,231 @@ mod tests {
     use super::*;
 
     // ==================== Cycle 1.1: MQ Context State Machine ====================
+
+    const ANNEX_A_VALUES: [Option<i64>; 37] = [
+        Some(0),
+        Some(1),
+        Some(2),
+        Some(3),
+        Some(4),
+        Some(19),
+        Some(20),
+        Some(83),
+        Some(84),
+        Some(339),
+        Some(340),
+        Some(4435),
+        Some(4436),
+        Some(65535),
+        Some(2147483647),
+        Some(-1),
+        Some(-2),
+        Some(-3),
+        Some(-4),
+        Some(-19),
+        Some(-20),
+        Some(-83),
+        Some(-84),
+        Some(-339),
+        Some(-340),
+        Some(-4435),
+        Some(-4436),
+        Some(-2147483648),
+        None,
+        Some(0),
+        Some(4),
+        Some(83),
+        None,
+        Some(2147483648),
+        Some(4294967295),
+        Some(4294971731),
+        Some(-4294971731),
+    ];
+    const ANNEX_A_STREAM: &[u8] =
+        include_bytes!("../../../tests/fixtures/issue882/annex-a-integers.bin");
+
+    #[test]
+    fn annex_a_public_integer_decoder_matches_independent_ranges_and_oob() {
+        let mut decoder = MQDecoder::new(ANNEX_A_STREAM).unwrap();
+        let mut contexts = [MQContext::new(); 512];
+        for expected in ANNEX_A_VALUES {
+            let expected = expected.and_then(|value| i32::try_from(value).ok());
+            assert_eq!(decode_integer_arith(&mut decoder, &mut contexts), expected);
+        }
+    }
+
+    #[test]
+    fn annex_a_checked_integer_decoder_preserves_full_magnitude() {
+        let mut decoder = MQDecoder::new_strict(ANNEX_A_STREAM).unwrap();
+        let mut contexts = [MQContext::new(); 512];
+        for expected in ANNEX_A_VALUES {
+            let value = decode_integer_arith_checked(&mut decoder, &mut contexts).unwrap();
+            assert_eq!(value, expected);
+        }
+        decoder.ensure_terminated().unwrap();
+    }
+
+    #[test]
+    fn annex_a_short_context_storage_is_an_error_before_decoding() {
+        let mut decoder = MQDecoder::new(ANNEX_A_STREAM).unwrap();
+        let before = decoder.position;
+        assert!(decode_integer_arith_checked(&mut decoder, &mut [MQContext::new(); 511]).is_err());
+        assert_eq!(decoder.position, before);
+        assert_eq!(decode_integer_arith(&mut decoder, &mut []), None);
+    }
+
+    // ITU-T T.88 (2018), H.2: one context, initial state 0 / MPS 0.
+    const H2_CODE: [u8; 30] = [
+        0x84, 0xc7, 0x3b, 0xfc, 0xe1, 0xa1, 0x43, 0x04, 0x02, 0x20, 0, 0, 0x41, 0x0d, 0xbb, 0x86,
+        0xf4, 0x31, 0x7f, 0xff, 0x88, 0xff, 0x37, 0x47, 0x1a, 0xdb, 0x6a, 0xdf, 0xff, 0xac,
+    ];
+    const H2_DECISIONS: [u8; 32] = [
+        0, 2, 0, 0x51, 0, 0, 0, 0xc0, 3, 0x52, 0x87, 0x2a, 0xaa, 0xaa, 0xaa, 0xaa, 0x82, 0xc0,
+        0x20, 0, 0xfc, 0xd7, 0x9e, 0xf6, 0xbf, 0x7f, 0xed, 0x90, 0x4f, 0x46, 0xa3, 0xbf,
+    ];
+
+    fn h2_decisions(decoder: &mut MQDecoder<'_>) -> [u8; 32] {
+        let mut context = MQContext::new();
+        let mut output = [0; 32];
+        for byte in &mut output {
+            for _ in 0..8 {
+                *byte = (*byte << 1) | decoder.decode(&mut context);
+            }
+        }
+        output
+    }
+
+    #[test]
+    fn annex_h2_public_decoder_matches_independent_decisions() {
+        let mut decoder = MQDecoder::new(&H2_CODE).unwrap();
+        assert_eq!(h2_decisions(&mut decoder), H2_DECISIONS);
+    }
+
+    #[test]
+    fn annex_h2_strict_decoder_matches_independent_decisions() {
+        let mut decoder = MQDecoder::new_strict(&H2_CODE).unwrap();
+        assert_eq!(h2_decisions(&mut decoder), H2_DECISIONS);
+        decoder.ensure_terminated().unwrap();
+    }
+
+    #[test]
+    fn annex_h2_stuffed_bytes_are_discriminant() {
+        // H.2 contains FF88 and FF37. Both successors are coded seven-bit
+        // bytes; 88 also exercises the modular complemented-register path.
+        assert!(H2_CODE.windows(2).any(|pair| pair == [0xff, 0x88]));
+        assert!(H2_CODE.windows(2).any(|pair| pair == [0xff, 0x37]));
+
+        let mut changed = H2_CODE;
+        let stuffed = changed
+            .windows(2)
+            .position(|pair| pair == [0xff, 0x88])
+            .unwrap();
+        changed[stuffed + 1] = 0x08;
+        let mut decoder = MQDecoder::new_strict(&changed).unwrap();
+        assert_ne!(h2_decisions(&mut decoder), H2_DECISIONS);
+
+        changed[stuffed + 1] = 0x90;
+        assert!(MQDecoder::new_strict(&changed)
+            .unwrap_err()
+            .to_string()
+            .contains("interior marker"));
+    }
+
+    #[test]
+    fn finite_mq_flush_decodes_without_an_explicit_marker_byte() {
+        // Unmodified output of the separately compiled ITU encoder's H.2 control.
+        let flush = &H2_CODE[..29];
+        let mut decoder = MQDecoder::new_strict(flush).unwrap();
+        assert_eq!(h2_decisions(&mut decoder), H2_DECISIONS);
+        decoder.ensure_terminated().unwrap();
+        assert!(MQDecoder::new_strict(&flush[..28]).is_err());
+        assert!(MQDecoder::new_strict(&[]).is_err());
+    }
+
+    #[test]
+    fn nonstandard_resynchronization_is_rejected_instead_of_scanning() {
+        let flush = &H2_CODE[..29];
+        let mut trailing = flush.to_vec();
+        trailing.extend_from_slice(&[0, 0xff]);
+        let mut decoder = MQDecoder::new_strict(&trailing).unwrap();
+        assert_eq!(h2_decisions(&mut decoder), H2_DECISIONS);
+        let error = decoder.ensure_terminated().unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("arithmetic block has unconsumed bytes"));
+    }
+
+    #[test]
+    fn finite_mq_edges_match_external_itu_encoder() {
+        let fixtures: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/issue882/mq-finite-edges.json"
+        ))
+        .unwrap();
+        for case in fixtures["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let hex = case["encoded"].as_str().unwrap();
+            let bytes: Vec<u8> = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            for explicit in [false, true] {
+                let mut input = bytes.clone();
+                if explicit {
+                    input.push(0xac);
+                }
+                let mut decoder = MQDecoder::new_strict(&input).unwrap();
+                let mut contexts = [MQContext::new(); 16];
+                for (index, event) in case["events"].as_array().unwrap().iter().enumerate() {
+                    let cx = event[0].as_u64().unwrap() as usize;
+                    let bit = event[1].as_u64().unwrap() as u8;
+                    assert_eq!(
+                        decoder.decode(&mut contexts[cx]),
+                        bit,
+                        "{name} decision {index}, explicit={explicit}"
+                    );
+                }
+                decoder
+                    .ensure_terminated()
+                    .unwrap_or_else(|e| panic!("{name}, explicit={explicit}: {e}"));
+            }
+        }
+    }
+
+    #[test]
+    fn all_mq_probability_states_match_external_itu_transitions() {
+        let fixtures: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/issue882/mq-state-transitions.json"
+        ))
+        .unwrap();
+        for case in fixtures["cases"].as_array().unwrap() {
+            let state = case["state"].as_u64().unwrap() as u8;
+            let mps = case["mps"].as_u64().unwrap() as u8;
+            let hex = case["encoded"].as_str().unwrap();
+            let bytes: Vec<u8> = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            let mut decoder = MQDecoder::new_strict(&bytes).unwrap();
+            let mut context = MQContext {
+                state_index: state,
+                mps,
+            };
+            for (index, bit) in case["bits"].as_str().unwrap().bytes().enumerate() {
+                assert_eq!(
+                    decoder.decode(&mut context),
+                    bit - b'0',
+                    "initial {state}/{mps}, decision {index}"
+                );
+                let expected = case["states"][index].as_u64().unwrap() as u8;
+                assert_eq!(
+                    (context.state_index(), context.mps()),
+                    (expected & 127, expected >> 7),
+                    "initial {state}/{mps}, transition {index}"
+                );
+            }
+            decoder.ensure_terminated().unwrap();
+        }
+    }
 
     #[test]
     fn test_mq_context_initialization() {
@@ -859,6 +1114,57 @@ mod tests {
     }
 
     #[test]
+    fn annex_a_iaid_matches_independent_context_paths() {
+        let cases: &[(u8, &[u8])] = &[
+            (
+                1,
+                include_bytes!("../../../tests/fixtures/issue882/annex-a-iaid-1.bin"),
+            ),
+            (
+                3,
+                include_bytes!("../../../tests/fixtures/issue882/annex-a-iaid-3.bin"),
+            ),
+            (
+                9,
+                include_bytes!("../../../tests/fixtures/issue882/annex-a-iaid-9.bin"),
+            ),
+            (
+                25,
+                include_bytes!("../../../tests/fixtures/issue882/annex-a-iaid-25.bin"),
+            ),
+        ];
+        for &(width, data) in cases {
+            let maximum = (1u32 << width) - 1;
+            let expected = [0, maximum, 1, maximum - 1, maximum / 3, 0, maximum, 1];
+            let mut contexts = vec![MQContext::new(); 1 << width];
+            let mut decoder = MQDecoder::new_strict(data).unwrap();
+            for value in expected {
+                assert_eq!(decoder.decode_iaid(&mut contexts, width).unwrap(), value);
+            }
+        }
+    }
+
+    #[test]
+    fn annex_a_iaid_rejects_short_storage_without_mutating_state() {
+        let data = include_bytes!("../../../tests/fixtures/issue882/annex-a-iaid-3.bin");
+        let mut decoder = MQDecoder::new_strict(data).unwrap();
+        let mut contexts = [MQContext::new(); 7];
+        let initial = format!("{contexts:?}");
+        let registers = (decoder.a, decoder.c, decoder.ct, decoder.position);
+        assert!(decoder.decode_iaid(&mut contexts, 3).is_err());
+        assert_eq!(format!("{contexts:?}"), initial);
+        assert_eq!(
+            (decoder.a, decoder.c, decoder.ct, decoder.position),
+            registers
+        );
+        assert_eq!(decoder.decode_iaid(&mut [], 0).unwrap(), 0);
+        assert_eq!(
+            (decoder.a, decoder.c, decoder.ct, decoder.position),
+            registers
+        );
+    }
+
+    #[test]
     fn test_mq_decode_iaid_basic() {
         let data = vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
         let mut decoder = MQDecoder::new(&data).unwrap();
@@ -886,7 +1192,7 @@ mod tests {
         let mut decoder = MQDecoder::new(&data).unwrap();
         let mut contexts = vec![MQContext::new(); 4];
 
-        let result = decoder.decode_iaid(&mut contexts, 25);
+        let result = decoder.decode_iaid(&mut contexts, 33);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("exceeds maximum"));
     }
@@ -900,7 +1206,10 @@ mod tests {
 
         let result = decoder.decode_iaid(&mut contexts, 4);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("out of bounds"));
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("context storage too small"));
     }
 
     #[test]
@@ -963,42 +1272,36 @@ mod tests {
 
     #[test]
     fn test_decode_integer_arith_returns_some() {
-        let data = vec![0x00; 64];
-        let mut decoder = MQDecoder::new(&data).unwrap();
-        let mut contexts = vec![MQContext::new(); 512];
-
-        let result = decode_integer_arith(&mut decoder, &mut contexts);
-        assert!(
-            result.is_some(),
-            "decode_integer_arith must return Some for valid data"
-        );
+        let mut decoder = MQDecoder::new(ANNEX_A_STREAM).unwrap();
+        let mut contexts = [MQContext::new(); 512];
+        assert_eq!(decode_integer_arith(&mut decoder, &mut contexts), Some(0));
+        assert_eq!(decode_integer_arith(&mut decoder, &mut contexts), Some(1));
     }
 
     #[test]
     fn test_decode_integer_arith_zero_is_not_none() {
-        // Ensure Some(0) is distinguishable from None (the old i32::MIN sentinel)
-        let data = vec![0x00; 64];
-        let mut decoder = MQDecoder::new(&data).unwrap();
-        let mut contexts = vec![MQContext::new(); 512];
-
-        let result = decode_integer_arith(&mut decoder, &mut contexts);
-        assert!(result.is_some());
-        // The value depends on the MQ stream, but it must not be None
+        let mut decoder = MQDecoder::new(ANNEX_A_STREAM).unwrap();
+        let mut contexts = [MQContext::new(); 512];
+        for expected in &ANNEX_A_VALUES[..29] {
+            assert_eq!(
+                decode_integer_arith(&mut decoder, &mut contexts),
+                expected.map(|v| v as i32)
+            );
+        }
+        // The independent stream contains OOB followed immediately by positive zero.
+        assert_eq!(ANNEX_A_VALUES[28], None);
+        assert_eq!(decode_integer_arith(&mut decoder, &mut contexts), Some(0));
     }
 
     #[test]
     fn test_decode_integer_arith_multiple_calls_stable() {
-        let data = vec![
-            0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00,
-            0xFF, 0x00,
-        ];
-        let mut decoder = MQDecoder::new(&data).unwrap();
-        let mut contexts = vec![MQContext::new(); 512];
-
-        // Decode several integers — none should be None
-        for _ in 0..3 {
-            let result = decode_integer_arith(&mut decoder, &mut contexts);
-            assert!(result.is_some());
+        let mut decoder = MQDecoder::new(ANNEX_A_STREAM).unwrap();
+        let mut contexts = [MQContext::new(); 512];
+        for expected in &ANNEX_A_VALUES[..12] {
+            assert_eq!(
+                decode_integer_arith(&mut decoder, &mut contexts),
+                expected.map(|v| v as i32)
+            );
         }
     }
 

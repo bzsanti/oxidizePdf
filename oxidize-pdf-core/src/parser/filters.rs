@@ -8,7 +8,16 @@
 //! decompression bombs (a 10KB compressed stream expanding to gigabytes).
 //! This is a security-critical limit per OWASP guidelines.
 
+mod byte_stream;
+mod flate_budgeted;
+mod lzw;
+mod output_limit;
+mod predictors;
 mod recovery;
+pub(crate) use byte_stream::decode_simple_budgeted;
+pub(crate) use flate_budgeted::decode as decode_flate_budgeted;
+pub(crate) use lzw::decode_lzw_budgeted;
+pub(crate) use predictors::apply_budgeted as apply_predictor_budgeted;
 pub use recovery::{
     decode_stream_with_recovery, FilterRecovery, FlateRecoveryKind, RecoveredStream,
     StreamRecoveryError, StreamRecoveryErrorKind,
@@ -16,6 +25,53 @@ pub use recovery::{
 
 use super::objects::{PdfDictionary, PdfObject};
 use super::{ParseError, ParseOptions, ParseResult};
+use std::borrow::Cow;
+
+pub(crate) fn decode_ascii_hex_budgeted(
+    data: &[u8],
+    max_bytes: usize,
+    budget: &mut super::filter_impls::decode_budget::DecodeBudget,
+) -> super::filter_impls::jbig2::contracts::DecodeResult<Vec<u8>> {
+    use super::filter_impls::decode_budget::invalid;
+    use super::filter_impls::jbig2::{contracts::DecodeError, LimitKind};
+
+    let max_work = (data.len() as u64)
+        .checked_mul(2)
+        .and_then(|n| n.checked_add(1))
+        .ok_or(DecodeError::ResourceLimit {
+            resource: LimitKind::Work,
+            limit: u64::MAX,
+        })?;
+    budget.reserve(&[(LimitKind::Work, max_work)])?;
+    let digit_count = data
+        .iter()
+        .copied()
+        .take_while(|&byte| byte != b'>')
+        .filter(|byte| !byte.is_ascii_whitespace())
+        .count();
+    let output_len = digit_count.div_ceil(2);
+    if output_len > max_bytes {
+        return Err(DecodeError::ResourceLimit {
+            resource: LimitKind::Output,
+            limit: max_bytes as u64,
+        });
+    }
+    let mut output = budget.vector(output_len)?;
+    let mut digits = data
+        .iter()
+        .copied()
+        .take_while(|&byte| byte != b'>')
+        .filter(|byte| !byte.is_ascii_whitespace());
+    while let Some(high) = digits.next() {
+        let high = hex_digit_value(high).ok_or_else(|| invalid("invalid ASCIIHex digit"))?;
+        let low = match digits.next() {
+            Some(byte) => hex_digit_value(byte).ok_or_else(|| invalid("invalid ASCIIHex digit"))?,
+            None => 0,
+        };
+        output.push((high << 4) | low);
+    }
+    Ok(output)
+}
 
 // ─── Decompression Limits ──────────────────────────────────────────────────
 
@@ -220,6 +276,17 @@ pub fn decode_stream_with_limit(
     _options: &ParseOptions,
     max_bytes: usize,
 ) -> ParseResult<Vec<u8>> {
+    use super::filter_impls::{
+        decode_budget::DecodeBudget,
+        jbig2::{DecodeLimits, LimitKind},
+    };
+
+    let max_bytes = max_bytes.min(MAX_DECOMPRESSED_SIZE);
+    let limits = DecodeLimits {
+        max_output_bytes: max_bytes as u64,
+        ..DecodeLimits::default()
+    };
+    let mut budget = DecodeBudget::configured(limits, data.len()).map_err(ParseError::from)?;
     let filters = match dict.get("Filter") {
         Some(PdfObject::Name(name)) => vec![name.as_str()],
         Some(PdfObject::Array(array)) => array
@@ -232,32 +299,68 @@ pub fn decode_stream_with_limit(
                     .ok_or_else(|| bounded_decode_syntax("Invalid filter in array"))
             })
             .collect::<ParseResult<Vec<_>>>()?,
-        None => return copy_with_limit(data, max_bytes),
+        None => {
+            if data.len() > max_bytes {
+                return Err(ParseError::StreamDecodeError(format!(
+                    "stream exceeds limit of {max_bytes} bytes"
+                )));
+            }
+            budget
+                .reserve(&[(LimitKind::Output, data.len() as u64)])
+                .map_err(ParseError::from)?;
+            return budget.copy(data).map_err(ParseError::from);
+        }
         _ => return Err(bounded_decode_syntax("Invalid Filter type")),
     };
+    if filters.is_empty() {
+        if data.len() > max_bytes {
+            return Err(ParseError::StreamDecodeError(format!(
+                "stream exceeds limit of {max_bytes} bytes"
+            )));
+        }
+        budget
+            .reserve(&[(LimitKind::Output, data.len() as u64)])
+            .map_err(ParseError::from)?;
+        return budget.copy(data).map_err(ParseError::from);
+    }
     let decode_params = dict.get("DecodeParms");
+    validate_bounded_decode_params(decode_params, filters.len())?;
     let mut result: Option<Vec<u8>> = None;
     for (index, filter_name) in filters.iter().enumerate() {
         let filter = Filter::from_name(filter_name)
             .ok_or_else(|| bounded_decode_syntax(&format!("Unknown filter: {filter_name}")))?;
-        let params = get_filter_params(decode_params, index);
+        let params = get_bounded_filter_params(decode_params, index);
         let input = result.as_deref().unwrap_or(data);
-        let applies_predictor = matches!(filter, Filter::FlateDecode | Filter::LZWDecode);
-        let mut decoded = match filter {
-            Filter::FlateDecode => decode_flate_with_limit(input, max_bytes)?,
-            Filter::ASCIIHexDecode => decode_ascii_hex_with_limit(input, max_bytes)?,
-            Filter::ASCII85Decode => decode_ascii85_with_limit(input, max_bytes)?,
-            Filter::LZWDecode => decode_lzw_with_limit(input, params, max_bytes)?,
-            Filter::RunLengthDecode => decode_run_length_with_limit(input, max_bytes)?,
+        let decoded = match filter {
+            Filter::FlateDecode
+            | Filter::ASCIIHexDecode
+            | Filter::ASCII85Decode
+            | Filter::RunLengthDecode
+            | Filter::LZWDecode => {
+                decode_bounded_byte_filter(input, &filter, params, max_bytes, &mut budget)?
+            }
+            Filter::CCITTFaxDecode => super::filter_impls::ccitt_bounded::decode_with_budget(
+                input,
+                params,
+                max_bytes,
+                &mut budget,
+            )?,
+            Filter::JBIG2Decode => {
+                let globals = decode_jbig2_globals(
+                    params,
+                    MAX_DECOMPRESSED_SIZE.saturating_sub(input.len()),
+                    &mut budget,
+                )?;
+                super::filter_impls::jbig2::bounded::decode_with_budget(
+                    input, &globals, max_bytes, &budget,
+                )?
+            }
             other => {
                 return Err(ParseError::StreamDecodeError(format!(
                     "filter {other:?} has no bounded decoder"
                 )))
             }
         };
-        if applies_predictor {
-            decoded = apply_declared_predictor(decoded, params)?;
-        }
         if decoded.len() > max_bytes {
             return Err(ParseError::StreamDecodeError(format!(
                 "decoded stream exceeds limit of {max_bytes} bytes"
@@ -266,6 +369,151 @@ pub fn decode_stream_with_limit(
         result = Some(decoded);
     }
     Ok(result.unwrap_or_default())
+}
+
+fn decode_bounded_byte_filter(
+    input: &[u8],
+    filter: &Filter,
+    params: Option<&PdfDictionary>,
+    max_bytes: usize,
+    budget: &mut super::filter_impls::decode_budget::DecodeBudget,
+) -> super::filter_impls::jbig2::contracts::DecodeResult<Vec<u8>> {
+    let mut decoded = match filter {
+        Filter::FlateDecode => decode_flate_budgeted(input, max_bytes, budget)?,
+        Filter::ASCIIHexDecode => decode_ascii_hex_budgeted(input, max_bytes, budget)?,
+        Filter::ASCII85Decode | Filter::RunLengthDecode => {
+            decode_simple_budgeted(input, filter, max_bytes, budget)?
+        }
+        Filter::LZWDecode => decode_lzw_budgeted(input, params, max_bytes, budget)?,
+        _ => {
+            return Err(super::filter_impls::decode_budget::invalid(
+                "filter is not a byte-stream filter",
+            ))
+        }
+    };
+    if matches!(filter, Filter::FlateDecode | Filter::LZWDecode) {
+        decoded = apply_predictor_budgeted(decoded, params, budget)?;
+    }
+    Ok(decoded)
+}
+
+pub(crate) fn decode_jbig2_globals<'a>(
+    params: Option<&'a PdfDictionary>,
+    remaining_input: usize,
+    budget: &mut super::filter_impls::decode_budget::DecodeBudget,
+) -> super::filter_impls::jbig2::contracts::DecodeResult<Cow<'a, [u8]>> {
+    use super::filter_impls::decode_budget::invalid;
+    use super::filter_impls::jbig2::contracts::DecodeResult;
+
+    let Some(params) = params else {
+        return Ok(Cow::Borrowed(&[]));
+    };
+    let Some(PdfObject::Stream(stream)) = params.get("JBIG2Globals") else {
+        return match params.get("JBIG2Globals") {
+            None => Ok(Cow::Borrowed(&[])),
+            Some(PdfObject::Reference(..)) => Err(invalid(
+                "resolve JBIG2Globals through PdfDocument before decoding",
+            )),
+            Some(_) => Err(invalid("JBIG2Globals must be a stream")),
+        };
+    };
+    budget.reserve(&[(
+        super::filter_impls::decode_budget::LimitKind::Input,
+        stream.data.len() as u64,
+    )])?;
+    if stream.data.len() > remaining_input {
+        return Err(invalid("combined encoded input exceeds limit"));
+    }
+    let filter_objects = match stream.dict.get("Filter") {
+        None => return Ok(Cow::Borrowed(&stream.data)),
+        Some(PdfObject::Name(name)) => vec![name.as_str()],
+        Some(PdfObject::Array(filters)) => filters
+            .0
+            .iter()
+            .map(|object| {
+                object
+                    .as_name()
+                    .map(|name| name.as_str())
+                    .ok_or_else(|| invalid("invalid JBIG2Globals filter array"))
+            })
+            .collect::<DecodeResult<Vec<_>>>()?,
+        _ => return Err(invalid("invalid JBIG2Globals Filter type")),
+    };
+    if filter_objects.is_empty() {
+        return Ok(Cow::Borrowed(&stream.data));
+    }
+    validate_bounded_decode_params(stream.dict.get("DecodeParms"), filter_objects.len())?;
+    let mut result = Cow::Borrowed(stream.data.as_slice());
+    for (index, name) in filter_objects.iter().enumerate() {
+        let filter =
+            Filter::from_name(name).ok_or_else(|| invalid("unknown JBIG2Globals filter"))?;
+        if !matches!(
+            filter,
+            Filter::FlateDecode
+                | Filter::LZWDecode
+                | Filter::ASCIIHexDecode
+                | Filter::ASCII85Decode
+                | Filter::RunLengthDecode
+        ) {
+            return Err(invalid("JBIG2Globals only support byte-stream filters"));
+        }
+        let filter_params = get_bounded_filter_params(stream.dict.get("DecodeParms"), index);
+        result = Cow::Owned(decode_bounded_byte_filter(
+            &result,
+            &filter,
+            filter_params,
+            remaining_input,
+            budget,
+        )?);
+    }
+    Ok(result)
+}
+
+pub(crate) fn validate_bounded_decode_params(
+    decode_params: Option<&PdfObject>,
+    filter_count: usize,
+) -> ParseResult<()> {
+    let Some(decode_params) = decode_params else {
+        return Ok(());
+    };
+    match decode_params {
+        PdfObject::Null => Ok(()),
+        PdfObject::Dictionary(_) if filter_count == 1 => Ok(()),
+        PdfObject::Dictionary(_) => Err(bounded_decode_syntax(
+            "DecodeParms must be an array when Filter contains multiple filters",
+        )),
+        PdfObject::Array(array) if array.0.len() == filter_count => {
+            if array
+                .0
+                .iter()
+                .all(|item| matches!(item, PdfObject::Null | PdfObject::Dictionary(_)))
+            {
+                Ok(())
+            } else {
+                Err(bounded_decode_syntax(
+                    "DecodeParms array entries must be dictionaries or null",
+                ))
+            }
+        }
+        PdfObject::Array(_) => Err(bounded_decode_syntax(
+            "DecodeParms array length must match Filter array length",
+        )),
+        _ => Err(bounded_decode_syntax(
+            "DecodeParms must be a dictionary, an array, or null",
+        )),
+    }
+}
+
+pub(crate) fn get_bounded_filter_params(
+    decode_params: Option<&PdfObject>,
+    index: usize,
+) -> Option<&PdfDictionary> {
+    match decode_params? {
+        PdfObject::Dictionary(dict) => Some(dict),
+        PdfObject::Array(array) => array.0.get(index).and_then(PdfObject::as_dict),
+        PdfObject::Null => None,
+        _ => None,
+    }
 }
 
 fn copy_with_limit(data: &[u8], max_bytes: usize) -> ParseResult<Vec<u8>> {
@@ -1283,6 +1531,144 @@ mod tests {
         assert_eq!(result, b"AAABC");
     }
 
+    fn minimal_jbig2_page_stream(width: u32, height: u32) -> Vec<u8> {
+        fn segment_header(number: u32, kind: u8, page: u8, length: u32) -> Vec<u8> {
+            let mut header = Vec::with_capacity(11);
+            header.extend_from_slice(&number.to_be_bytes());
+            header.push(kind);
+            header.push(0); // no referred-to segments
+            header.push(page);
+            header.extend_from_slice(&length.to_be_bytes());
+            header
+        }
+
+        let mut stream = segment_header(0, 48, 1, 19);
+        stream.extend_from_slice(&width.to_be_bytes());
+        stream.extend_from_slice(&height.to_be_bytes());
+        stream.extend_from_slice(&7200u32.to_be_bytes());
+        stream.extend_from_slice(&7200u32.to_be_bytes());
+        stream.push(0); // page flags
+        stream.extend_from_slice(&0u16.to_be_bytes());
+        stream.extend_from_slice(&segment_header(1, 49, 1, 0));
+        stream.extend_from_slice(&segment_header(2, 51, 0, 0));
+        stream
+    }
+
+    #[test]
+    fn test_bounded_jbig2_decodes_page_with_exact_output_budget() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("JBIG2Decode".into())),
+        );
+        let stream = minimal_jbig2_page_stream(8, 8);
+
+        let decoded = decode_stream_with_limit(&stream, &dict, &ParseOptions::default(), 8)
+            .expect("bounded JBIG2 must decode a valid 8x8 page");
+        assert_eq!(decoded.len(), 8);
+    }
+
+    #[test]
+    fn test_bounded_jbig2_rejects_page_over_output_budget() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("JBIG2Decode".into())),
+        );
+        let stream = minimal_jbig2_page_stream(8, 8);
+
+        let error = decode_stream_with_limit(&stream, &dict, &ParseOptions::default(), 7)
+            .expect_err("bounded JBIG2 must reject output larger than the budget");
+        assert!(error.to_string().contains("limit"), "{error}");
+    }
+
+    #[test]
+    fn test_bounded_ccitt_decodes_one_dimensional_white_row() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(0));
+        params.insert("Columns".into(), PdfObject::Integer(8));
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+
+        // T.4 white run length 8 is 10011. Remaining bits are row padding.
+        let decoded = decode_stream_with_limit(&[0b1001_1000], &dict, &ParseOptions::default(), 1)
+            .expect("bounded CCITT must decode a valid one-row image");
+        assert_eq!(decoded, [0xFF]);
+    }
+
+    #[test]
+    fn test_bounded_filter_chain_uses_decode_params_for_matching_filter() {
+        let mut image_params = PdfDictionary::new();
+        image_params.insert("K".into(), PdfObject::Integer(0));
+        image_params.insert("Columns".into(), PdfObject::Integer(8));
+        image_params.insert("Rows".into(), PdfObject::Integer(1));
+        image_params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Array(PdfArray(vec![
+                PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+                PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+            ])),
+        );
+        dict.insert(
+            "DecodeParms".into(),
+            PdfObject::Array(PdfArray(vec![
+                PdfObject::Null,
+                PdfObject::Dictionary(image_params),
+            ])),
+        );
+
+        assert_eq!(
+            decode_stream_with_limit(b"98>", &dict, &ParseOptions::default(), 1).unwrap(),
+            [0xFF]
+        );
+    }
+
+    #[test]
+    fn bounded_filter_chain_applies_output_bound_to_each_stage() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Array(PdfArray(vec![
+                PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+                PdfObject::Name(PdfName("RunLengthDecode".into())),
+            ])),
+        );
+        dict.insert(
+            "DecodeParms".into(),
+            PdfObject::Array(PdfArray(vec![PdfObject::Null, PdfObject::Null])),
+        );
+
+        // ASCIIHex emits three bytes; RunLength then emits two. Each stage is
+        // independently bounded, while shared allocation accounting covers
+        // the intermediate and final buffers.
+        assert_eq!(
+            decode_stream_with_limit(b"ff4180>", &dict, &ParseOptions::default(), 3).unwrap(),
+            b"AA"
+        );
+    }
+
+    #[test]
+    fn test_bounded_ccitt_rejects_invalid_decode_params_types() {
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Name(PdfName("two".into())));
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        assert!(decode_stream_with_limit(&[0x98], &dict, &ParseOptions::default(), 1).is_err());
+    }
+
     // ─── Decompression Bomb Protection Tests ──────────────────────────────
 
     #[cfg(feature = "compression")]
@@ -1497,7 +1883,10 @@ pub(crate) fn apply_filter_with_params(
 }
 
 /// Get filter parameters for a specific filter index
-fn get_filter_params(decode_params: Option<&PdfObject>, index: usize) -> Option<&PdfDictionary> {
+pub(crate) fn get_filter_params(
+    decode_params: Option<&PdfObject>,
+    index: usize,
+) -> Option<&PdfDictionary> {
     match decode_params {
         Some(PdfObject::Dictionary(dict)) => Some(dict),
         Some(PdfObject::Array(array)) => array.0.get(index).and_then(PdfObject::as_dict),

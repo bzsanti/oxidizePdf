@@ -46,6 +46,12 @@ pub mod segment_types {
     pub const IMMEDIATE_GENERIC_REGION: u8 = 38;
     /// Immediate lossless generic region segment
     pub const IMMEDIATE_LOSSLESS_GENERIC_REGION: u8 = 39;
+    /// Intermediate generic refinement region segment
+    pub const INTERMEDIATE_GENERIC_REFINEMENT_REGION: u8 = 40;
+    /// Immediate generic refinement region segment
+    pub const IMMEDIATE_GENERIC_REFINEMENT_REGION: u8 = 42;
+    /// Immediate lossless generic refinement region segment
+    pub const IMMEDIATE_LOSSLESS_GENERIC_REFINEMENT_REGION: u8 = 43;
     /// Page information segment
     pub const PAGE_INFORMATION: u8 = 48;
     /// End of page segment
@@ -58,6 +64,8 @@ pub mod segment_types {
     pub const PROFILES: u8 = 52;
     /// Tables segment (user-defined Huffman tables)
     pub const TABLES: u8 = 53;
+    /// Colour palette segment (T.88 Amendment 3)
+    pub const COLOUR_PALETTE: u8 = 54;
     /// Extension segment
     pub const EXTENSION: u8 = 62;
 }
@@ -138,6 +146,10 @@ pub struct PageInfo {
     pub y_resolution: u32,
     /// Whether the page uses striped rendering
     pub is_striped: bool,
+    /// Whether the page header permits colour-extended regions (T.88 Amd. 3).
+    pub may_contain_color: bool,
+    /// Whether region operators override the page default operator.
+    pub default_operator_override: bool,
     /// Maximum stripe size (height of each stripe)
     pub max_stripe_size: u32,
     /// Default pixel value for the page
@@ -171,20 +183,18 @@ impl PageInfo {
         let x_resolution = u32::from_be_bytes([data[8], data[9], data[10], data[11]]);
         let y_resolution = u32::from_be_bytes([data[12], data[13], data[14], data[15]]);
 
-        let flags = u16::from_be_bytes([data[16], data[17]]);
-        let default_pixel = ((flags >> 2) & 0x01) as u8;
-        let combo_bits = ((flags >> 3) & 0x03) as u8;
+        let flags = data[16];
+        let stripe_field = u16::from_be_bytes([data[17], data[18]]);
+        let default_pixel = (flags >> 2) & 0x01;
+        let combo_bits = (flags >> 3) & 0x03;
         let is_lossless = (flags & 0x01) != 0;
-        let is_striped = height == 0xFFFFFFFF || (flags & 0x8000) != 0;
+        let is_striped = height == 0xFFFFFFFF || (stripe_field & 0x8000) != 0;
+        let may_contain_color = (flags & 0x80) != 0;
 
         let combination_operator =
             CombinationOperator::from_u8(combo_bits).unwrap_or(CombinationOperator::Or);
 
-        let max_stripe_size = if data.len() >= 20 {
-            u16::from_be_bytes([data[18], data[19]]) as u32
-        } else {
-            data[18] as u32
-        };
+        let max_stripe_size = u32::from(stripe_field & 0x7fff);
 
         Ok(Self {
             width,
@@ -192,6 +202,8 @@ impl PageInfo {
             x_resolution,
             y_resolution,
             is_striped,
+            may_contain_color,
+            default_operator_override: flags & 0x40 != 0,
             max_stripe_size,
             default_pixel,
             combination_operator,
@@ -216,11 +228,94 @@ pub struct PageBuffer {
     pub bitmap: Bitmap,
     /// Number of stripes processed
     stripe_count: u32,
+    last_stripe_end: Option<u32>,
+    region_after_last_stripe: bool,
+    ended: bool,
     /// Current height of the rendered page (may grow for striped pages)
     current_height: u32,
 }
 
 impl PageBuffer {
+    pub(crate) fn from_checked_bitmap(info: PageInfo, bitmap: Bitmap) -> Self {
+        let current_height = bitmap.height();
+        Self {
+            current_height,
+            info,
+            bitmap,
+            stripe_count: 0,
+            last_stripe_end: None,
+            region_after_last_stripe: false,
+            ended: false,
+        }
+    }
+
+    pub(crate) fn grow_checked(
+        &mut self,
+        new_height: u32,
+        budget: &mut super::decode_budget::DecodeBudget,
+    ) -> Result<(), super::jbig2::contracts::DecodeError> {
+        if new_height <= self.current_height {
+            return Ok(());
+        }
+        let mut grown =
+            budget.allocate_bitmap(self.info.width, new_height, self.info.default_pixel)?;
+        grown.combine(&self.bitmap, CombinationOperator::Replace, 0, 0);
+        self.bitmap = grown;
+        self.current_height = new_height;
+        Ok(())
+    }
+
+    pub(crate) fn last_stripe_end(&self) -> Option<u32> {
+        self.last_stripe_end
+    }
+
+    pub(crate) fn record_stripe_end(&mut self, y: u32) {
+        self.stripe_count = self.stripe_count.saturating_add(1);
+        self.last_stripe_end = Some(y);
+        self.region_after_last_stripe = false;
+    }
+
+    pub(crate) fn mark_region_after_stripe(&mut self) {
+        if self.last_stripe_end.is_some() {
+            self.region_after_last_stripe = true;
+        }
+    }
+
+    pub(crate) fn region_after_last_stripe(&self) -> bool {
+        self.region_after_last_stripe
+    }
+
+    pub(crate) fn is_ended(&self) -> bool {
+        self.ended
+    }
+
+    pub(crate) fn mark_ended(&mut self) {
+        self.ended = true;
+    }
+
+    pub(crate) fn trim_checked(
+        &mut self,
+        height: u32,
+        budget: &mut super::decode_budget::DecodeBudget,
+    ) -> Result<(), super::jbig2::contracts::DecodeError> {
+        if height > self.current_height {
+            return Err(super::jbig2::contracts::DecodeError::InvalidData(
+                "striped page final height exceeds rendered buffer".into(),
+            ));
+        }
+        if height == self.current_height {
+            self.info.height = height;
+            return Ok(());
+        }
+        let mut trimmed =
+            budget.allocate_bitmap(self.info.width, height, self.info.default_pixel)?;
+        trimmed.combine(&self.bitmap, CombinationOperator::Replace, 0, 0);
+        self.bitmap = trimmed;
+        self.current_height = height;
+        self.info.height = height;
+        Ok(())
+    }
+
     /// Create a new page buffer from page information
     ///
     /// For striped pages with unknown height, starts with the maximum stripe
@@ -239,6 +334,9 @@ impl PageBuffer {
             info,
             bitmap,
             stripe_count: 0,
+            last_stripe_end: None,
+            region_after_last_stripe: false,
+            ended: false,
             current_height: initial_height,
         })
     }
@@ -310,16 +408,21 @@ mod tests {
         height: u32,
         x_res: u32,
         y_res: u32,
-        flags: u16,
+        flags: u8,
         stripe_size: u16,
     ) -> Vec<u8> {
+        let stripe_field = if height == u32::MAX {
+            stripe_size | 0x8000
+        } else {
+            stripe_size
+        };
         let mut data = Vec::new();
         data.extend_from_slice(&width.to_be_bytes());
         data.extend_from_slice(&height.to_be_bytes());
         data.extend_from_slice(&x_res.to_be_bytes());
         data.extend_from_slice(&y_res.to_be_bytes());
-        data.extend_from_slice(&flags.to_be_bytes());
-        data.extend_from_slice(&stripe_size.to_be_bytes());
+        data.push(flags);
+        data.extend_from_slice(&stripe_field.to_be_bytes());
         data
     }
 
@@ -361,7 +464,7 @@ mod tests {
         // Combination op at bits 3-4 of flags (2-bit field, values 0-3 only)
         // Per ITU-T T.88 Table 8, page info combination op is 2 bits
         for op_val in 0..4u8 {
-            let flags = (op_val as u16) << 3;
+            let flags = op_val << 3;
             let data = make_page_info_bytes(640, 480, 7200, 7200, flags, 0);
             let info = PageInfo::from_bytes(&data).unwrap();
 

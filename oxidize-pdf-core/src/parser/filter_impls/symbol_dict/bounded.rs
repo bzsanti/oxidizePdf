@@ -1,0 +1,442 @@
+use super::*;
+use crate::parser::filter_impls::decode_budget::{invalid, DecodeBudget};
+use crate::parser::filter_impls::generic_bounded::{arithmetic_bitmap, context_bits, validate_at};
+use crate::parser::filter_impls::huffman_bounded::{self, Line, Selected};
+use crate::parser::filter_impls::jbig2::contracts::{DecodeError, DecodeResult};
+use crate::parser::filter_impls::jbig2::LimitKind;
+use crate::parser::filter_impls::{
+    refinement_bounded::{Geometry, Refinement},
+    text_region::{
+        entropy::{Entropy, Integer},
+        TextRegionFlags, TextRegionParams,
+    },
+};
+
+pub(in crate::parser::filter_impls) fn decode(
+    data: &[u8],
+    params: &SymbolDictParams,
+    custom: &[&[Line]],
+    retained: Option<RetainedBitmapContexts>,
+    budget: &mut DecodeBudget,
+) -> DecodeResult<SymbolDictionary> {
+    if params.flags.uses_huffman
+        && !params.flags.uses_refinement
+        && (params.flags.context_used || params.flags.context_retained)
+    {
+        return Err(invalid(
+            "Huffman dictionaries without refinement cannot retain bitmap contexts",
+        ));
+    }
+    if params.flags.context_used != retained.is_some() {
+        return Err(invalid("missing or unexpected retained bitmap contexts"));
+    }
+    let tables = huffman_bounded::dictionary_tables(&params.flags, custom, budget)?;
+    if params.flags.uses_huffman && !params.flags.uses_refinement {
+        return decode_huffman(data, params, tables, budget);
+    }
+    if !params.flags.uses_huffman {
+        validate_at(params.flags.template, &params.at_pixels, false)?;
+    }
+    let count = params.num_new_symbols as usize;
+    let total = params
+        .referred_symbols
+        .len()
+        .checked_add(count)
+        .ok_or_else(|| invalid("symbol count overflow"))?;
+    if params.num_exported as usize > total {
+        return Err(invalid("invalid symbol count"));
+    }
+    // Includes Arc payload/handles and all/export/temporary vector capacity.
+    budget.reserve(&[(
+        LimitKind::Allocation,
+        u64::try_from(total)
+            .map_err(|_| DecodeError::AllocationFailed)?
+            .checked_mul(128)
+            .ok_or(DecodeError::AllocationFailed)?,
+    )])?;
+    let context_count = if params.flags.uses_refinement {
+        0
+    } else {
+        1 << context_bits(params.flags.template)
+    };
+    let (mut generic, refinement) = match retained {
+        Some(retained) => {
+            if retained.generic.len() != context_count {
+                return Err(invalid("retained generic context count mismatch"));
+            }
+            let refinement = if params.flags.uses_refinement {
+                Some(Refinement::with_contexts(
+                    params.flags.refinement_template,
+                    &params.refinement_at_pixels,
+                    retained.refinement,
+                    budget,
+                )?)
+            } else if retained.refinement.is_empty() {
+                None
+            } else {
+                return Err(invalid("unexpected retained refinement contexts"));
+            };
+            (retained.generic, refinement)
+        }
+        None => {
+            let generic = budget.repeat(context_count, MQContext::new())?;
+            let refinement = if params.flags.uses_refinement {
+                Some(Refinement::new(
+                    params.flags.refinement_template,
+                    &params.refinement_at_pixels,
+                    budget,
+                )?)
+            } else {
+                None
+            };
+            (generic, refinement)
+        }
+    };
+    let mut decoder = if params.flags.uses_huffman {
+        Entropy::huffman_symbols(
+            data,
+            total,
+            [tables[0], tables[1], tables[3]],
+            refinement.ok_or_else(|| invalid("missing refinement contexts"))?,
+            budget,
+        )?
+    } else {
+        Entropy::arithmetic(
+            data,
+            TextRegionParams::compute_symbol_id_codewidth(total),
+            refinement,
+            budget,
+        )?
+    };
+    let mut symbols = budget.vector(total)?;
+    symbols.extend(params.referred_symbols.iter().cloned());
+    let mut height = 0i64;
+    let mut new_count = 0usize;
+    let mut classes = 0usize;
+    while new_count < count {
+        classes += 1;
+        if classes > 65_535 {
+            return Err(invalid("symbol height-class limit exceeded"));
+        }
+        height += decoder.integer(Integer::SymbolHeight, budget)?;
+        if !(1..=65_535).contains(&height) {
+            return Err(invalid("invalid symbol height"));
+        }
+        let mut width = 0i64;
+        while let Some(delta) = decoder.optional(Integer::SymbolWidth, budget)? {
+            width += delta;
+            if !(1..=65_535).contains(&width) || new_count >= count {
+                return Err(invalid("invalid symbol width or excess symbol"));
+            }
+            let bitmap = if params.flags.uses_refinement {
+                decode_refined_symbol(
+                    &mut decoder,
+                    &symbols,
+                    width as u32,
+                    height as u32,
+                    params,
+                    budget,
+                )?
+            } else {
+                arithmetic_bitmap(
+                    decoder.arithmetic_decoder()?,
+                    &mut generic,
+                    width as u32,
+                    height as u32,
+                    params.flags.template,
+                    &params.at_pixels,
+                    false,
+                    budget,
+                )?
+            };
+            symbols.push(Arc::new(bitmap));
+            new_count += 1;
+        }
+    }
+    let mut dictionary = export_symbols(symbols, params.num_exported as usize, budget, |budget| {
+        decoder.integer(Integer::ExportRun, budget)
+    })?;
+    decoder.ensure_arithmetic_terminated()?;
+    if params.flags.context_retained {
+        dictionary.retained_contexts = Some(RetainedBitmapContexts {
+            key: params.bitmap_context_key(),
+            generic,
+            refinement: decoder.take_refinement_contexts().unwrap_or_default(),
+        });
+    }
+    Ok(dictionary)
+}
+
+fn decode_refined_symbol(
+    decoder: &mut Entropy<'_>,
+    symbols: &[Arc<Bitmap>],
+    width: u32,
+    height: u32,
+    params: &SymbolDictParams,
+    budget: &mut DecodeBudget,
+) -> DecodeResult<Bitmap> {
+    let instances = u32::try_from(decoder.integer(Integer::AggregateCount, budget)?)
+        .ok()
+        .filter(|value| *value > 0)
+        .ok_or_else(|| invalid("invalid aggregation count"))?;
+    if instances == 1 {
+        let id = decoder.symbol()?;
+        let reference = symbols
+            .get(id)
+            .ok_or_else(|| invalid("refinement refers to an unavailable symbol"))?;
+        let reference_dx = decoder.integer(Integer::RefineX, budget)?;
+        let reference_dy = decoder.integer(Integer::RefineY, budget)?;
+        decoder.refine(
+            reference,
+            Geometry {
+                width,
+                height,
+                reference_dx,
+                reference_dy,
+            },
+            budget,
+        )
+    } else {
+        budget.charge(symbols.len() * std::mem::size_of::<Arc<Bitmap>>())?;
+        let text = TextRegionParams {
+            flags: TextRegionFlags {
+                uses_refinement: true,
+                ref_corner: 1,
+                refinement_template: params.flags.refinement_template,
+                ..Default::default()
+            },
+            width,
+            height,
+            num_instances: instances,
+            available_symbols: budget.copy(symbols)?,
+            ..Default::default()
+        };
+        super::super::text_region::bounded::decode_with_entropy(&text, decoder, budget)
+    }
+}
+
+fn decode_huffman(
+    data: &[u8],
+    params: &SymbolDictParams,
+    tables: [Selected<'_>; 4],
+    budget: &mut DecodeBudget,
+) -> DecodeResult<SymbolDictionary> {
+    use crate::parser::filter_impls::bitstream::BitstreamReader;
+    let [dh, dw, bmsize, _] = tables;
+    let count = params.num_new_symbols as usize;
+    let total = params
+        .referred_symbols
+        .len()
+        .checked_add(count)
+        .ok_or_else(|| invalid("symbol count overflow"))?;
+    if params.num_exported as usize > total {
+        return Err(invalid("invalid symbol counts"));
+    }
+    budget.reserve(&[(
+        LimitKind::Allocation,
+        u64::try_from(total)
+            .map_err(|_| DecodeError::AllocationFailed)?
+            .checked_mul(128)
+            .and_then(|value| value.checked_add(65_536))
+            .ok_or(DecodeError::AllocationFailed)?,
+    )])?;
+    let mut reader = BitstreamReader::new(data);
+    let read =
+        |reader: &mut BitstreamReader<'_>, table: Selected<'_>, budget: &mut DecodeBudget| {
+            table
+                .decode(reader, budget)?
+                .ok_or_else(|| invalid("unexpected Huffman OOB"))
+        };
+    let mut symbols = budget.vector(total)?;
+    symbols.extend(params.referred_symbols.iter().cloned());
+    let mut widths = budget.vector(count)?;
+    let mut new_count = 0;
+    let mut height = 0i64;
+    let mut classes = 0;
+    while new_count < count {
+        classes += 1;
+        if classes > 65_535 {
+            return Err(invalid("symbol height-class limit exceeded"));
+        }
+        height += read(&mut reader, dh, budget)?;
+        if !(1..=65_535).contains(&height) {
+            return Err(invalid("invalid symbol height"));
+        }
+        widths.clear();
+        let mut width = 0i64;
+        let mut collective_width = 0u32;
+        loop {
+            let delta = match dw.decode(&mut reader, budget)? {
+                Some(delta) => delta,
+                None => break,
+            };
+            if i32::try_from(delta).is_err() {
+                return Err(invalid("Huffman width delta exceeds signed32 range"));
+            }
+            width += delta;
+            if !(1..=65_535).contains(&width) || new_count >= count {
+                return Err(invalid("invalid symbol width or excess symbol"));
+            }
+            collective_width = collective_width
+                .checked_add(width as u32)
+                .ok_or_else(|| invalid("collective width overflow"))?;
+            widths.push(width as u32);
+            new_count += 1;
+        }
+        let size = read(&mut reader, bmsize, budget)?;
+        if size < 0 {
+            return Err(invalid("negative bitmap size"));
+        }
+        reader.align_to_byte();
+        let packed_size = (collective_width as usize)
+            .div_ceil(8)
+            .checked_mul(height as usize)
+            .ok_or_else(|| invalid("collective bitmap size overflow"))?;
+        let mut collective;
+        if size == 0 {
+            collective = budget.allocate_bitmap(collective_width, height as u32, 0)?;
+            for byte in collective.data_mut() {
+                *byte = reader.read_byte()?;
+            }
+        } else {
+            let start = reader.byte_position();
+            let end = start
+                .checked_add(size as usize)
+                .filter(|end| *end <= data.len())
+                .ok_or_else(|| invalid("truncated collective bitmap"))?;
+            let generic = super::super::generic_region::GenericRegionParams {
+                width: collective_width,
+                height: height as u32,
+                is_mmr: true,
+                ..Default::default()
+            };
+            collective =
+                super::super::generic_bounded::decode(&data[start..end], &generic, budget)?;
+            reader.skip_bits(size as usize * 8)?;
+        }
+        debug_assert_eq!(collective.data().len(), packed_size);
+        let mut offset = 0;
+        for &width in &widths {
+            let mut symbol = budget.allocate_bitmap(width, height as u32, 0)?;
+            for y in 0..height as u32 {
+                for x in 0..width {
+                    symbol.set_pixel(x, y, collective.get_pixel(offset + x, y));
+                }
+            }
+            symbols.push(Arc::new(symbol));
+            offset += width;
+        }
+    }
+    export_symbols(symbols, params.num_exported as usize, budget, |budget| {
+        read(&mut reader, Selected::Standard(1), budget)
+    })
+}
+
+fn export_symbols(
+    symbols: Vec<Arc<Bitmap>>,
+    expected: usize,
+    budget: &mut DecodeBudget,
+    mut read_run: impl FnMut(&mut DecodeBudget) -> DecodeResult<i64>,
+) -> DecodeResult<SymbolDictionary> {
+    let total = symbols.len();
+    let mut exported = budget.vector(expected)?;
+    let mut index = 0usize;
+    let mut export = false;
+    while index < total {
+        budget.reserve(&[(LimitKind::Work, 1)])?;
+        let run = read_run(budget)?;
+        if run < 0 || run as usize > total - index {
+            return Err(invalid("invalid export run"));
+        }
+        let end = index + run as usize;
+        if export {
+            if exported.len() + run as usize > expected {
+                return Err(invalid("excess exported symbols"));
+            }
+            exported.extend(symbols[index..end].iter().cloned());
+        }
+        index = end;
+        export = !export;
+    }
+    if exported.len() != expected {
+        return Err(invalid("export count mismatch"));
+    }
+    Ok(SymbolDictionary {
+        exported_symbols: exported,
+        all_symbols: symbols,
+        retained_contexts: None,
+    })
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::*;
+    use crate::parser::filter_impls::jbig2::{DecodeError, DecodeLimits, LimitKind};
+    use std::collections::VecDeque;
+
+    fn symbols(count: usize) -> Vec<Arc<Bitmap>> {
+        (0..count)
+            .map(|_| Arc::new(Bitmap::new(1, 1).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn redundant_zero_runs_are_legal_when_a_later_run_finishes_the_table() {
+        let mut runs = VecDeque::from([0, 0, 0, 0, 0, 0, 0, 0, 0, 3]);
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 0).unwrap();
+        let dictionary = export_symbols(symbols(3), 3, &mut budget, |_| {
+            Ok(runs.pop_front().unwrap())
+        })
+        .unwrap();
+        assert_eq!(dictionary.exported_symbols.len(), 3);
+        assert!(runs.is_empty());
+    }
+
+    #[test]
+    fn zero_runs_are_stopped_by_the_work_budget() {
+        let mut budget = DecodeBudget::configured(
+            DecodeLimits {
+                max_work: 8,
+                ..DecodeLimits::default()
+            },
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            export_symbols(symbols(3), 3, &mut budget, |_| Ok(0)),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Work,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn normative_u32_symbol_counts_are_limited_by_allocation_budget() {
+        let params = SymbolDictParams {
+            num_new_symbols: u32::MAX,
+            at_pixels: vec![
+                AtPixel { dx: 3, dy: -1 },
+                AtPixel { dx: -3, dy: -1 },
+                AtPixel { dx: 2, dy: -2 },
+                AtPixel { dx: -2, dy: -2 },
+            ],
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(
+            DecodeLimits {
+                max_allocation_bytes: 0,
+                ..DecodeLimits::default()
+            },
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            decode(&[], &params, &[], None, &mut budget),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Allocation,
+                ..
+            })
+        ));
+    }
+}

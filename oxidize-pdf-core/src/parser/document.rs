@@ -818,8 +818,50 @@ impl<R: Read + Seek> PdfDocument<R> {
             )),
             other => self.resolve_decode_parms_entry(other, false)?,
         };
+        let resolved = self.resolve_jbig2_globals(&resolved)?;
         resolved_dict.insert("DecodeParms".into(), resolved);
         Ok(resolved_dict)
+    }
+
+    fn resolve_jbig2_globals(&self, object: &PdfObject) -> ParseResult<PdfObject> {
+        match object {
+            PdfObject::Dictionary(dictionary) => {
+                let mut resolved = dictionary.clone();
+                if let Some(globals) = dictionary.get("JBIG2Globals") {
+                    let mut current = globals.clone();
+                    let mut visited = HashSet::new();
+                    while let PdfObject::Reference(number, generation) = current {
+                        if !visited.insert((number, generation)) {
+                            return Err(ParseError::CircularReference);
+                        }
+                        if visited.len() > super::stack_safe::MAX_RECURSION_DEPTH {
+                            return Err(ParseError::SyntaxError {
+                                position: 0,
+                                message: "JBIG2Globals reference chain exceeds maximum depth"
+                                    .into(),
+                            });
+                        }
+                        current = self.get_object(number, generation)?;
+                    }
+                    if !matches!(current, PdfObject::Stream(_)) {
+                        return Err(ParseError::SyntaxError {
+                            position: 0,
+                            message: "JBIG2Globals must resolve to a stream".into(),
+                        });
+                    }
+                    resolved.insert("JBIG2Globals".into(), current);
+                }
+                Ok(PdfObject::Dictionary(resolved))
+            }
+            PdfObject::Array(array) => Ok(PdfObject::Array(super::objects::PdfArray(
+                array
+                    .0
+                    .iter()
+                    .map(|entry| self.resolve_jbig2_globals(entry))
+                    .collect::<ParseResult<Vec<_>>>()?,
+            ))),
+            other => Ok(other.clone()),
+        }
     }
 
     fn resolve_decode_parms_entry(
@@ -1929,6 +1971,36 @@ mod tests {
         pdf
     }
 
+    fn create_pdf_with_jbig2_globals() -> Vec<u8> {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let objects: [&[u8]; 5] = [
+            b"",
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+            b"<< /Length 0 >>\nstream\n\nendstream",
+        ];
+        let mut offsets = vec![0usize; objects.len()];
+        for (number, object) in objects.iter().enumerate().skip(1) {
+            offsets[number] = pdf.len();
+            pdf.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            pdf.extend_from_slice(object);
+            pdf.extend_from_slice(b"\nendobj\n");
+        }
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"5 0 obj\n<< /JBIG2Globals 4 0 R >>\nendobj\n");
+
+        let xref_offset = pdf.len();
+        pdf.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+        for offset in offsets.iter().skip(1) {
+            pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n");
+        pdf.extend_from_slice(format!("{xref_offset}\n").as_bytes());
+        pdf.extend_from_slice(b"%%EOF\n");
+        pdf
+    }
+
     // Helper to create a PDF with metadata
     fn create_pdf_with_metadata() -> Vec<u8> {
         let mut pdf = Vec::new();
@@ -2125,6 +2197,25 @@ mod tests {
         } else {
             panic!("Expected dictionary object");
         }
+    }
+
+    #[test]
+    fn decode_parms_resolves_indirect_jbig2_globals_inside_indirect_dictionary() {
+        let reader = PdfReader::new(Cursor::new(create_pdf_with_jbig2_globals())).unwrap();
+        let document = PdfDocument::new(reader);
+        let mut stream_dict = PdfDictionary::new();
+        stream_dict.insert("DecodeParms".into(), PdfObject::Reference(5, 0));
+
+        let resolved = document
+            .stream_dict_with_resolved_decode_parms(&stream_dict)
+            .unwrap();
+        let Some(PdfObject::Dictionary(params)) = resolved.get("DecodeParms") else {
+            panic!("DecodeParms should resolve to a dictionary");
+        };
+        let Some(PdfObject::Stream(globals)) = params.get("JBIG2Globals") else {
+            panic!("JBIG2Globals should resolve to a stream");
+        };
+        assert!(globals.data.is_empty());
     }
 
     #[test]

@@ -17,6 +17,8 @@
 //! - ITU-T T.88 Section 6.3.5.6: Refinement region decoding
 
 use std::sync::Arc;
+mod bounded;
+pub(super) use bounded::decode as decode_symbol_dict_bounded;
 
 use tracing::warn;
 
@@ -42,6 +44,27 @@ pub struct SymbolDictionary {
     exported_symbols: Vec<Arc<Bitmap>>,
     /// All symbols (including retained, not exported)
     all_symbols: Vec<Arc<Bitmap>>,
+    /// T.88 7.4.2.2 bitmap statistics retained for a later dictionary.
+    retained_contexts: Option<RetainedBitmapContexts>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct BitmapContextKey {
+    uses_huffman: bool,
+    uses_refinement: bool,
+    template: Template,
+    refinement_template: u8,
+    at_pixels: [AtPixel; 4],
+    at_len: u8,
+    refinement_at_pixels: [AtPixel; 2],
+    refinement_at_len: u8,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct RetainedBitmapContexts {
+    pub(super) key: BitmapContextKey,
+    pub(super) generic: Vec<MQContext>,
+    pub(super) refinement: Vec<MQContext>,
 }
 
 impl SymbolDictionary {
@@ -50,6 +73,7 @@ impl SymbolDictionary {
         Self {
             exported_symbols: Vec::new(),
             all_symbols: Vec::new(),
+            retained_contexts: None,
         }
     }
 
@@ -71,6 +95,27 @@ impl SymbolDictionary {
     /// Get all symbols (exported + retained)
     pub fn all_symbols(&self) -> &[Arc<Bitmap>] {
         &self.all_symbols
+    }
+
+    pub(super) fn retained_contexts(&self) -> Option<&RetainedBitmapContexts> {
+        self.retained_contexts.as_ref()
+    }
+}
+
+impl RetainedBitmapContexts {
+    pub(super) fn matches(&self, key: BitmapContextKey) -> bool {
+        self.key == key
+    }
+
+    pub(super) fn budgeted_clone(
+        &self,
+        budget: &mut super::decode_budget::DecodeBudget,
+    ) -> crate::parser::filter_impls::jbig2::contracts::DecodeResult<Self> {
+        Ok(Self {
+            key: self.key,
+            generic: budget.copy(&self.generic)?,
+            refinement: budget.copy(&self.refinement)?,
+        })
     }
 }
 
@@ -174,6 +219,31 @@ impl Default for SymbolDictParams {
             num_exported: 0,
             num_new_symbols: 0,
             referred_symbols: Vec::new(),
+        }
+    }
+}
+
+impl SymbolDictParams {
+    pub(super) fn bitmap_context_key(&self) -> BitmapContextKey {
+        let mut at_pixels = [AtPixel::default(); 4];
+        let at_len = self.at_pixels.len().min(at_pixels.len());
+        at_pixels[..at_len].copy_from_slice(&self.at_pixels[..at_len]);
+        let mut refinement_at_pixels = [AtPixel::default(); 2];
+        let refinement_at_len = self
+            .refinement_at_pixels
+            .len()
+            .min(refinement_at_pixels.len());
+        refinement_at_pixels[..refinement_at_len]
+            .copy_from_slice(&self.refinement_at_pixels[..refinement_at_len]);
+        BitmapContextKey {
+            uses_huffman: self.flags.uses_huffman,
+            uses_refinement: self.flags.uses_refinement,
+            template: self.flags.template,
+            refinement_template: self.flags.refinement_template,
+            at_pixels,
+            at_len: at_len as u8,
+            refinement_at_pixels,
+            refinement_at_len: refinement_at_len as u8,
         }
     }
 }
@@ -413,6 +483,7 @@ fn decode_symbol_dict_arith(
     Ok(SymbolDictionary {
         exported_symbols,
         all_symbols,
+        retained_contexts: None,
     })
 }
 
@@ -527,6 +598,33 @@ mod tests {
         assert_eq!(dict.symbol_count(), 0);
         assert!(dict.exported_symbols().is_empty());
         assert!(dict.all_symbols().is_empty());
+    }
+
+    #[test]
+    fn retained_context_copy_is_charged_before_allocation() {
+        use crate::parser::filter_impls::decode_budget::DecodeBudget;
+        use crate::parser::filter_impls::jbig2::{DecodeError, DecodeLimits, LimitKind};
+
+        let retained = RetainedBitmapContexts {
+            key: SymbolDictParams::default().bitmap_context_key(),
+            generic: vec![MQContext::new()],
+            refinement: Vec::new(),
+        };
+        let mut budget = DecodeBudget::configured(
+            DecodeLimits {
+                max_allocation_bytes: 0,
+                ..DecodeLimits::default()
+            },
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            retained.budgeted_clone(&mut budget),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Allocation,
+                ..
+            })
+        ));
     }
 
     #[test]

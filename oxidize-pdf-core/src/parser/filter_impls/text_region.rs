@@ -17,6 +17,9 @@
 //! - ITU-T T.88 Section 6.4.5-6: Symbol placement procedures
 
 use std::sync::Arc;
+pub(super) mod bounded;
+pub(super) mod entropy;
+pub(super) use bounded::decode_with_tables;
 
 use super::generic_region::{AtPixel, Bitmap, CombinationOperator};
 use super::mq_coder::{decode_integer_arith, MQContext, MQDecoder};
@@ -168,7 +171,7 @@ impl TextRegionParams {
     /// Per ITU-T T.88 Section 6.4.7, the codewidth is ceil(log2(n))
     pub fn compute_symbol_id_codewidth(num_symbols: usize) -> u8 {
         if num_symbols <= 1 {
-            return 1;
+            return 0;
         }
         let mut bits = 0u8;
         let mut n = num_symbols - 1;
@@ -501,7 +504,7 @@ mod tests {
 
     #[test]
     fn test_text_region_params_symbol_id_width() {
-        assert_eq!(TextRegionParams::compute_symbol_id_codewidth(1), 1);
+        assert_eq!(TextRegionParams::compute_symbol_id_codewidth(1), 0);
         assert_eq!(TextRegionParams::compute_symbol_id_codewidth(2), 1);
         assert_eq!(TextRegionParams::compute_symbol_id_codewidth(3), 2);
         assert_eq!(TextRegionParams::compute_symbol_id_codewidth(4), 2);

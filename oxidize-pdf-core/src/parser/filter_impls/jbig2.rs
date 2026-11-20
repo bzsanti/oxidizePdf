@@ -29,18 +29,29 @@ use std::sync::Arc;
 use crate::parser::objects::PdfDictionary;
 use crate::parser::{ParseError, ParseResult};
 
-use super::generic_region::{
-    decode_generic_region_arith, decode_generic_region_mmr, AtPixel, Bitmap, CombinationOperator,
-    GenericRegionParams, Template,
-};
-use super::halftone_region::{
-    decode_halftone_region, decode_pattern_dict, HalftoneRegionFlags, HalftoneRegionParams,
-    PatternDictFlags, PatternDictionary,
-};
+#[cfg(test)]
+use super::generic_region::{decode_generic_region_arith, decode_generic_region_mmr};
+use super::generic_region::{AtPixel, Bitmap, CombinationOperator, GenericRegionParams, Template};
+#[cfg(test)]
+use super::halftone_region::{decode_halftone_region, decode_pattern_dict, HalftoneRegionParams};
+use super::halftone_region::{HalftoneRegionFlags, PatternDictFlags, PatternDictionary};
 use super::page_buffer::{segment_types, PageBuffer, PageInfo, RegionSegmentInfo};
-use super::symbol_dict::{decode_symbol_dict, SymbolDictFlags, SymbolDictParams, SymbolDictionary};
-use super::text_region::{
-    decode_text_region, TextRegionFlags, TextRegionHuffmanTables, TextRegionParams,
+#[cfg(test)]
+use super::symbol_dict::decode_symbol_dict;
+use super::symbol_dict::{SymbolDictFlags, SymbolDictParams, SymbolDictionary};
+#[cfg(test)]
+use super::text_region::decode_text_region;
+use super::text_region::{TextRegionFlags, TextRegionHuffmanTables, TextRegionParams};
+
+pub(crate) mod bounded;
+pub mod budget;
+mod colour_palette;
+pub mod contracts;
+pub mod header;
+pub use bounded::{decode_embedded, decode_file};
+pub use contracts::{
+    ColorSpace, ComponentSamples, DecodeError, DecodeLimits, DecodedDocument, DecodedPage,
+    LimitKind, PagePixels, PaletteColor,
 };
 
 // ============================================================================
@@ -73,10 +84,13 @@ impl Jbig2DecodeParams {
     /// Note: JBIG2Globals data must be resolved externally (it's an indirect
     /// stream reference that requires the PDF object resolver). Use
     /// `with_globals` to attach the resolved bytes.
-    pub fn from_dict(_dict: &PdfDictionary) -> Self {
-        // Currently the only DecodeParms key for JBIG2 is JBIG2Globals,
-        // which must be resolved externally and passed via with_globals().
-        Jbig2DecodeParams::default()
+    pub fn from_dict(dict: &PdfDictionary) -> Self {
+        match dict.get("JBIG2Globals") {
+            Some(crate::parser::objects::PdfObject::Stream(stream)) => Self {
+                jbig2_globals: Some(stream.data.clone()),
+            },
+            _ => Self::default(),
+        }
     }
 
     /// Create params with resolved JBIG2Globals stream data
@@ -140,6 +154,17 @@ enum DecodedSegment {
     HalftoneRegion(Bitmap),
     /// Page information
     PageInfo(PageInfo),
+    /// Parsed custom Huffman table segment.
+    HuffmanTable(Vec<super::huffman_bounded::Line>),
+    /// Parsed colour palette segment.
+    ColourPalette(Vec<PaletteColor>),
+    /// Intermediate region bitmap and its placement/operator metadata.
+    RegionBitmap {
+        info: RegionSegmentInfo,
+        bitmap: Bitmap,
+    },
+    /// Extension payload accepted according to the bounded extension rules.
+    Extension,
 }
 
 // ============================================================================
@@ -150,8 +175,10 @@ enum DecodedSegment {
 pub struct Jbig2Decoder {
     params: Jbig2DecodeParams,
     /// Decoded segments stored by segment number
+    #[cfg(test)]
     segments: HashMap<u32, DecodedSegment>,
     /// Active page buffers by page number
+    #[cfg(test)]
     pages: HashMap<u32, PageBuffer>,
 }
 
@@ -160,7 +187,9 @@ impl Jbig2Decoder {
     pub fn new(params: Jbig2DecodeParams) -> Self {
         Self {
             params,
+            #[cfg(test)]
             segments: HashMap::new(),
+            #[cfg(test)]
             pages: HashMap::new(),
         }
     }
@@ -170,25 +199,29 @@ impl Jbig2Decoder {
     /// Handles both standalone JBIG2 files (with file header) and
     /// PDF-embedded streams (without file header).
     pub fn decode(&mut self, data: &[u8]) -> ParseResult<Vec<u8>> {
-        if data.len() < 4 {
-            return Err(ParseError::StreamDecodeError(
-                "JBIG2 data too short".to_string(),
-            ));
-        }
-
-        // Pre-parse global segments if available
-        self.parse_globals()?;
-
-        // Check for JBIG2 file header
-        if data.len() >= 9 && data[0..8] == JBIG2_FILE_ID {
-            self.decode_file(data)
+        let decoded = if data.starts_with(&JBIG2_FILE_ID) {
+            bounded::decode_file(data, DecodeLimits::default())
         } else {
-            // PDF-embedded stream (no file header)
-            self.decode_embedded_stream(data)
+            bounded::decode_embedded(
+                data,
+                self.params.jbig2_globals.as_deref().unwrap_or_default(),
+                DecodeLimits::default(),
+            )
+        }
+        .map_err(ParseError::from)?;
+        match decoded.pages.into_iter().next().map(|page| page.pixels) {
+            Some(PagePixels::Bilevel { data }) => Ok(data),
+            Some(PagePixels::Color { .. }) => Err(ParseError::StreamDecodeError(
+                "legacy JBIG2 API cannot return color page samples".into(),
+            )),
+            None => Err(ParseError::StreamDecodeError(
+                "JBIG2 stream contains no decoded page".into(),
+            )),
         }
     }
 
     /// Parse global segments from JBIG2Globals stream
+    #[cfg(test)]
     fn parse_globals(&mut self) -> ParseResult<()> {
         // Clone required: globals_data is sliced into segment_data which is passed
         // to self.process_segment(&mut self). Without the clone, the immutable borrow
@@ -200,120 +233,39 @@ impl Jbig2Decoder {
 
         let mut pos = 0;
         while pos < globals_data.len() {
-            match self.parse_segment_header(&globals_data[pos..]) {
-                Ok(header) => {
-                    let data_start = pos + header.header_length;
-                    let data_end = if header.data_length == 0xFFFFFFFF {
-                        globals_data.len()
-                    } else {
-                        data_start
-                            .checked_add(header.data_length as usize)
-                            .ok_or_else(|| {
-                                ParseError::StreamDecodeError(
-                                    "JBIG2 segment data length causes arithmetic overflow"
-                                        .to_string(),
-                                )
-                            })?
-                    };
+            {
+                let header = self.parse_segment_header(&globals_data[pos..])?;
+                let data_start = pos + header.header_length;
+                let data_end = if header.data_length == 0xFFFFFFFF {
+                    globals_data.len()
+                } else {
+                    data_start
+                        .checked_add(header.data_length as usize)
+                        .ok_or_else(|| {
+                            ParseError::StreamDecodeError(
+                                "JBIG2 segment data length causes arithmetic overflow".to_string(),
+                            )
+                        })?
+                };
 
-                    if data_end > globals_data.len() {
-                        break;
-                    }
-
-                    let segment_data = &globals_data[data_start..data_end];
-                    // Process the global segment
-                    self.process_segment(&header, segment_data)?;
-                    pos = data_end;
+                if data_end > globals_data.len() {
+                    return Err(ParseError::StreamDecodeError(
+                        "JBIG2 global segment data is truncated".to_string(),
+                    ));
                 }
-                Err(_) => break,
+
+                let segment_data = &globals_data[data_start..data_end];
+                // Process the global segment
+                self.process_segment(&header, segment_data)?;
+                pos = data_end;
             }
         }
 
         Ok(())
     }
 
-    /// Decode standalone JBIG2 file (with file header)
-    fn decode_file(&mut self, data: &[u8]) -> ParseResult<Vec<u8>> {
-        if data.len() < 9 {
-            return Err(ParseError::StreamDecodeError(
-                "JBIG2 file too short".to_string(),
-            ));
-        }
-
-        let file_org_flags = data[8];
-        let is_sequential = (file_org_flags & 0x01) == 0;
-
-        if !is_sequential {
-            return Err(ParseError::StreamDecodeError(
-                "Random access JBIG2 files not supported".to_string(),
-            ));
-        }
-
-        // Skip number of pages field if present
-        let has_known_pages = (file_org_flags & 0x02) == 0;
-        let mut pos = if has_known_pages { 13 } else { 9 };
-
-        self.decode_segments(data, &mut pos)
-    }
-
-    /// Decode PDF-embedded JBIG2 stream (no file header)
-    fn decode_embedded_stream(&mut self, data: &[u8]) -> ParseResult<Vec<u8>> {
-        let mut pos = 0;
-        self.decode_segments(data, &mut pos)
-    }
-
-    /// Parse and process segments sequentially from position
-    fn decode_segments(&mut self, data: &[u8], pos: &mut usize) -> ParseResult<Vec<u8>> {
-        while *pos < data.len() {
-            // Need at least a few bytes for a segment header
-            if *pos + 6 > data.len() {
-                break;
-            }
-
-            let header = match self.parse_segment_header(&data[*pos..]) {
-                Ok(h) => h,
-                Err(_) => break,
-            };
-
-            let data_start = *pos + header.header_length;
-
-            // Handle end-of-file segment
-            if header.segment_type == segment_types::END_OF_FILE {
-                break;
-            }
-
-            // Calculate data end
-            let data_end = if header.data_length == 0xFFFFFFFF {
-                // Indeterminate length - consume rest of data
-                data.len()
-            } else {
-                match data_start.checked_add(header.data_length as usize) {
-                    Some(end) => end,
-                    None => break, // Overflow: skip malformed segment
-                }
-            };
-
-            if data_end > data.len() {
-                break;
-            }
-
-            let segment_data = &data[data_start..data_end];
-            // Process the segment; log errors but continue (graceful degradation)
-            if let Err(e) = self.process_segment(&header, segment_data) {
-                tracing::warn!(
-                    segment_number = header.segment_number,
-                    segment_type = header.segment_type,
-                    "JBIG2 segment processing failed: {e}"
-                );
-            }
-
-            *pos = data_end;
-        }
-
-        self.finalize_output()
-    }
-
     /// Process a single segment based on its type
+    #[cfg(test)]
     fn process_segment(&mut self, header: &Jbig2SegmentHeader, data: &[u8]) -> ParseResult<()> {
         // Validate data length
         if header.data_length != 0xFFFFFFFF && header.data_length > MAX_SEGMENT_DATA_LENGTH {
@@ -358,7 +310,10 @@ impl Jbig2Decoder {
                 // Handled in decode_segments loop
             }
             _ => {
-                // Unknown segment type - skip gracefully
+                return Err(ParseError::StreamDecodeError(format!(
+                    "Unsupported or reserved JBIG2 segment type {}",
+                    header.segment_type
+                )));
             }
         }
 
@@ -366,6 +321,7 @@ impl Jbig2Decoder {
     }
 
     /// Process a symbol dictionary segment (type 0)
+    #[cfg(test)]
     fn process_symbol_dict(&mut self, header: &Jbig2SegmentHeader, data: &[u8]) -> ParseResult<()> {
         if data.len() < 2 {
             return Err(ParseError::StreamDecodeError(
@@ -469,6 +425,7 @@ impl Jbig2Decoder {
     }
 
     /// Process a text region segment (types 4, 6, 7)
+    #[cfg(test)]
     fn process_text_region(&mut self, header: &Jbig2SegmentHeader, data: &[u8]) -> ParseResult<()> {
         // Parse region segment info (17 bytes)
         if data.len() < 17 {
@@ -557,6 +514,7 @@ impl Jbig2Decoder {
     }
 
     /// Process a pattern dictionary segment (type 16)
+    #[cfg(test)]
     fn process_pattern_dict(
         &mut self,
         header: &Jbig2SegmentHeader,
@@ -578,6 +536,7 @@ impl Jbig2Decoder {
     }
 
     /// Process a halftone region segment (types 20, 22, 23)
+    #[cfg(test)]
     fn process_halftone_region(
         &mut self,
         header: &Jbig2SegmentHeader,
@@ -637,6 +596,7 @@ impl Jbig2Decoder {
     }
 
     /// Process a generic region segment (types 36, 38, 39)
+    #[cfg(test)]
     fn process_generic_region(
         &mut self,
         header: &Jbig2SegmentHeader,
@@ -729,6 +689,7 @@ impl Jbig2Decoder {
     }
 
     /// Process a page information segment (type 48)
+    #[cfg(test)]
     fn process_page_info(&mut self, header: &Jbig2SegmentHeader, data: &[u8]) -> ParseResult<()> {
         let info = PageInfo::from_bytes(data)?;
         let page_num = header.page_association;
@@ -740,11 +701,17 @@ impl Jbig2Decoder {
     }
 
     /// Process an end-of-stripe segment (type 50)
+    #[cfg(test)]
     fn process_end_of_stripe(
         &mut self,
         header: &Jbig2SegmentHeader,
         data: &[u8],
     ) -> ParseResult<()> {
+        if !self.pages.contains_key(&header.page_association) {
+            return Err(ParseError::StreamDecodeError(
+                "end-of-stripe refers to a missing page".into(),
+            ));
+        }
         let y_position = if data.len() >= 4 {
             u32::from_be_bytes([data[0], data[1], data[2], data[3]])
         } else {
@@ -759,6 +726,7 @@ impl Jbig2Decoder {
     }
 
     /// Compose a bitmap onto the page buffer
+    #[cfg(test)]
     fn compose_on_page(
         &mut self,
         page_num: u32,
@@ -774,6 +742,7 @@ impl Jbig2Decoder {
     }
 
     /// Finalize output: return packed bytes from the first (or only) page
+    #[cfg(test)]
     fn finalize_output(&self) -> ParseResult<Vec<u8>> {
         // PDF typically uses page 1 or the only page
         // Try page 1 first, then page 0, then any page
@@ -788,8 +757,9 @@ impl Jbig2Decoder {
             return Ok(page.finalize());
         }
 
-        // No pages decoded - return minimal empty data
-        Ok(vec![0])
+        Err(ParseError::StreamDecodeError(
+            "JBIG2 stream contains no decoded page".to_string(),
+        ))
     }
 
     // ========================================================================
@@ -797,6 +767,7 @@ impl Jbig2Decoder {
     // ========================================================================
 
     /// Collect all symbols from referred-to symbol dictionary segments
+    #[cfg(test)]
     fn collect_referred_symbols(&self, referred_to: &[u32]) -> Vec<Arc<Bitmap>> {
         let mut symbols = Vec::new();
         for &seg_num in referred_to {
@@ -808,6 +779,7 @@ impl Jbig2Decoder {
     }
 
     /// Get pattern dictionary from referred-to segments
+    #[cfg(test)]
     fn get_referred_pattern_dict(&self, referred_to: &[u32]) -> PatternDictionary {
         for &seg_num in referred_to {
             if let Some(DecodedSegment::PatternDictionary(dict)) = self.segments.get(&seg_num) {
@@ -829,6 +801,7 @@ impl Jbig2Decoder {
     /// - Variable: Referred-to segment count and numbers
     /// - Variable: Page association (1 or 4 bytes)
     /// - Bytes N..N+3: Data length (4 bytes)
+    #[cfg(test)]
     fn parse_segment_header(&self, data: &[u8]) -> ParseResult<Jbig2SegmentHeader> {
         if data.len() < 6 {
             return Err(ParseError::StreamDecodeError(
@@ -947,9 +920,12 @@ pub fn decode_jbig2(data: &[u8], params: Option<&PdfDictionary>) -> ParseResult<
     } else {
         Jbig2DecodeParams::default()
     };
-
     let mut decoder = Jbig2Decoder::new(decode_params);
-    decoder.decode(data)
+    let mut samples = decoder.decode(data)?;
+    for byte in &mut samples {
+        *byte = !*byte;
+    }
+    Ok(samples)
 }
 
 #[cfg(test)]
@@ -1029,7 +1005,6 @@ mod tests {
         let data = vec![0x01, 0x02, 0x03];
         let result = decode_jbig2(&data, None);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("too short"));
     }
 
     #[test]
@@ -1043,7 +1018,7 @@ mod tests {
     fn test_jbig2_decode_no_params() {
         let data = vec![0x00; 100];
         let result = decode_jbig2(&data, None);
-        assert!(result.is_ok());
+        assert!(result.is_err());
     }
 
     // ========================================================================
@@ -1055,11 +1030,11 @@ mod tests {
         let mut data = vec![0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A];
         data.push(0x00); // Sequential
         data.extend_from_slice(&0u32.to_be_bytes()); // Number of pages
-                                                     // Minimal valid data after header
+                                                     // A file header without page, EOP and EOF segments is malformed.
         data.extend_from_slice(&[0x00; 20]);
 
         let result = decode_jbig2(&data, None);
-        assert!(result.is_ok());
+        assert!(result.is_err());
     }
 
     #[test]
@@ -1070,7 +1045,7 @@ mod tests {
 
         let result = decode_jbig2(&data, None);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("Random access"));
+        assert!(result.is_err());
     }
 
     #[test]
@@ -1078,7 +1053,7 @@ mod tests {
         // Non-JBIG2 header triggers embedded stream path
         let data = vec![0x00; 50];
         let result = decode_jbig2(&data, None);
-        assert!(result.is_ok());
+        assert!(result.is_err());
     }
 
     // ========================================================================
@@ -1290,7 +1265,7 @@ mod tests {
         };
 
         let result = decoder.process_segment(&header, &[0, 0, 0, 0]);
-        assert!(result.is_ok()); // Unknown types are silently skipped
+        assert!(result.is_err()); // Reserved segment types are rejected.
     }
 
     #[test]
@@ -1386,8 +1361,9 @@ mod tests {
         let mut decoder = Jbig2Decoder::new(Jbig2DecodeParams {
             jbig2_globals: Some(vec![0x00; 50]),
         });
-        // This shouldn't panic even with garbage globals data
-        let _ = decoder.parse_globals();
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decoder.parse_globals()));
+        assert!(result.is_ok(), "malformed globals must not panic");
     }
 
     #[test]
@@ -1403,8 +1379,9 @@ mod tests {
         let mut decoder = Jbig2Decoder::new(Jbig2DecodeParams {
             jbig2_globals: Some(globals),
         });
-        // Must not panic — returns error or Ok depending on platform word size
-        let _ = decoder.parse_globals();
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decoder.parse_globals()));
+        assert!(result.is_ok(), "oversized segment length must not panic");
     }
 
     #[test]
@@ -1414,14 +1391,14 @@ mod tests {
         let mut stream = Vec::new();
 
         // Page info segment (required for page buffer)
-        let ph = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 20, &[]);
+        let ph = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 19, &[]);
         stream.extend_from_slice(&ph);
         let mut pd = Vec::new();
         pd.extend_from_slice(&4u32.to_be_bytes()); // width
         pd.extend_from_slice(&4u32.to_be_bytes()); // height
         pd.extend_from_slice(&7200u32.to_be_bytes()); // x-res
         pd.extend_from_slice(&7200u32.to_be_bytes()); // y-res
-        pd.extend_from_slice(&0u16.to_be_bytes()); // flags
+        pd.push(0); // flags
         pd.extend_from_slice(&0u16.to_be_bytes()); // striping
         stream.extend_from_slice(&pd);
 
@@ -1430,9 +1407,8 @@ mod tests {
         stream.extend_from_slice(&bad_seg);
         stream.extend_from_slice(&[0x00; 8]); // tiny actual data
 
-        // Must not panic. Overflow causes graceful break.
         let result = decode_jbig2(&stream, None);
-        assert!(result.is_ok());
+        assert!(result.is_err());
     }
 
     // ========================================================================
@@ -1445,7 +1421,7 @@ mod tests {
         let mut stream = Vec::new();
 
         // Segment 0: Page Information (type 48)
-        let page_header = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 20, &[]);
+        let page_header = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 19, &[]);
         stream.extend_from_slice(&page_header);
         // Page info data
         let mut page_data = Vec::new();
@@ -1453,7 +1429,7 @@ mod tests {
         page_data.extend_from_slice(&8u32.to_be_bytes()); // height=8
         page_data.extend_from_slice(&7200u32.to_be_bytes()); // x_res
         page_data.extend_from_slice(&7200u32.to_be_bytes()); // y_res
-        page_data.extend_from_slice(&0u16.to_be_bytes()); // flags
+        page_data.push(0); // flags
         page_data.extend_from_slice(&0u16.to_be_bytes()); // stripe_max
         stream.extend_from_slice(&page_data);
 
@@ -1477,19 +1453,21 @@ mod tests {
         let mut stream = Vec::new();
 
         // Page info: 16x2 bitmap
-        let page_header = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 20, &[]);
+        let page_header = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 19, &[]);
         stream.extend_from_slice(&page_header);
         let mut page_data = Vec::new();
         page_data.extend_from_slice(&16u32.to_be_bytes()); // width=16
         page_data.extend_from_slice(&2u32.to_be_bytes()); // height=2
         page_data.extend_from_slice(&7200u32.to_be_bytes());
         page_data.extend_from_slice(&7200u32.to_be_bytes());
-        page_data.extend_from_slice(&0u16.to_be_bytes());
+        page_data.push(0);
         page_data.extend_from_slice(&0u16.to_be_bytes());
         stream.extend_from_slice(&page_data);
 
-        // End of file
-        let eof_header = make_segment_header(1, segment_types::END_OF_FILE, 0, 0, &[]);
+        // Page closure is required before the global end marker.
+        let eop_header = make_segment_header(1, segment_types::END_OF_PAGE, 1, 0, &[]);
+        stream.extend_from_slice(&eop_header);
+        let eof_header = make_segment_header(2, segment_types::END_OF_FILE, 0, 0, &[]);
         stream.extend_from_slice(&eof_header);
 
         let result = decode_jbig2(&stream, None);
@@ -1504,8 +1482,7 @@ mod tests {
         // Corrupt data should not panic
         let data = vec![0xFF, 0xFE, 0xFD, 0xFC, 0xFB, 0xFA, 0xF9, 0xF8, 0xF7];
         let result = decode_jbig2(&data, None);
-        // Should return something (graceful degradation), not panic
-        assert!(result.is_ok() || result.is_err());
+        assert!(result.is_err());
     }
 
     #[test]
@@ -1516,14 +1493,14 @@ mod tests {
         data.extend_from_slice(&1u32.to_be_bytes()); // 1 page
 
         // Page info segment
-        let page_header = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 20, &[]);
+        let page_header = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 19, &[]);
         data.extend_from_slice(&page_header);
         let mut page_data = Vec::new();
         page_data.extend_from_slice(&4u32.to_be_bytes());
         page_data.extend_from_slice(&4u32.to_be_bytes());
         page_data.extend_from_slice(&7200u32.to_be_bytes());
         page_data.extend_from_slice(&7200u32.to_be_bytes());
-        page_data.extend_from_slice(&0u16.to_be_bytes());
+        page_data.push(0);
         page_data.extend_from_slice(&0u16.to_be_bytes());
         data.extend_from_slice(&page_data);
 
@@ -1532,7 +1509,7 @@ mod tests {
         data.extend_from_slice(&eof_header);
 
         let result = decode_jbig2(&data, None);
-        assert!(result.is_ok());
+        assert!(result.is_err(), "page must have an End-of-page segment");
     }
 
     #[test]
@@ -1541,7 +1518,10 @@ mod tests {
         dict.insert("JBIG2Globals".to_string(), PdfObject::Reference(5, 0));
         let data = vec![0x00; 100];
         let result = decode_jbig2(&data, Some(&dict));
-        assert!(result.is_ok());
+        assert!(
+            result.is_err(),
+            "unresolved globals references need a document resolver"
+        );
     }
 
     // ========================================================================
@@ -1601,6 +1581,12 @@ mod tests {
         assert_eq!(segment_types::INTERMEDIATE_GENERIC_REGION, 36);
         assert_eq!(segment_types::IMMEDIATE_GENERIC_REGION, 38);
         assert_eq!(segment_types::IMMEDIATE_LOSSLESS_GENERIC_REGION, 39);
+        assert_eq!(segment_types::INTERMEDIATE_GENERIC_REFINEMENT_REGION, 40);
+        assert_eq!(segment_types::IMMEDIATE_GENERIC_REFINEMENT_REGION, 42);
+        assert_eq!(
+            segment_types::IMMEDIATE_LOSSLESS_GENERIC_REFINEMENT_REGION,
+            43
+        );
         assert_eq!(segment_types::PAGE_INFORMATION, 48);
         assert_eq!(segment_types::END_OF_PAGE, 49);
         assert_eq!(segment_types::END_OF_STRIPE, 50);
@@ -1636,8 +1622,7 @@ mod tests {
     fn test_finalize_output_no_pages() {
         let decoder = Jbig2Decoder::new(Jbig2DecodeParams::default());
         let result = decoder.finalize_output();
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap(), vec![0]); // Minimal empty data
+        assert!(result.is_err());
     }
 
     #[test]
@@ -1718,7 +1703,7 @@ mod tests {
     }
 
     #[test]
-    fn test_invalid_segment_type_skipped() {
+    fn test_reserved_segment_type_is_rejected() {
         // Build embedded stream with unknown segment type
         let mut stream = Vec::new();
         // Segment with type 55 (invalid)
@@ -1727,14 +1712,14 @@ mod tests {
         stream.extend_from_slice(&[0xAA, 0xBB, 0xCC, 0xDD]);
 
         // Page info segment after the invalid one
-        let page_header = make_segment_header(1, segment_types::PAGE_INFORMATION, 1, 20, &[]);
+        let page_header = make_segment_header(1, segment_types::PAGE_INFORMATION, 1, 19, &[]);
         stream.extend_from_slice(&page_header);
         let mut page_data = Vec::new();
         page_data.extend_from_slice(&4u32.to_be_bytes());
         page_data.extend_from_slice(&4u32.to_be_bytes());
         page_data.extend_from_slice(&7200u32.to_be_bytes());
         page_data.extend_from_slice(&7200u32.to_be_bytes());
-        page_data.extend_from_slice(&0u16.to_be_bytes());
+        page_data.push(0);
         page_data.extend_from_slice(&0u16.to_be_bytes());
         stream.extend_from_slice(&page_data);
 
@@ -1743,8 +1728,29 @@ mod tests {
         stream.extend_from_slice(&eof_header);
 
         let result = decode_jbig2(&stream, None);
-        // Invalid segment should be skipped, rest should be processed
-        assert!(result.is_ok());
+        // Type 55 is reserved by T.88 and must not be silently ignored.
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_truncated_segment_after_page_is_rejected_not_returned_as_partial_page() {
+        let mut stream = Vec::new();
+        let page_header = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 19, &[]);
+        stream.extend_from_slice(&page_header);
+        stream.extend_from_slice(&8u32.to_be_bytes());
+        stream.extend_from_slice(&8u32.to_be_bytes());
+        stream.extend_from_slice(&7200u32.to_be_bytes());
+        stream.extend_from_slice(&7200u32.to_be_bytes());
+        stream.push(0);
+        stream.extend_from_slice(&0u16.to_be_bytes());
+        stream.extend_from_slice(&make_segment_header(1, 6, 1, 4, &[]));
+        stream.extend_from_slice(&[0x00]); // declared payload is truncated
+
+        let result = decode_jbig2(&stream, None);
+        assert!(
+            result.is_err(),
+            "truncated page stream must not decode partially"
+        );
     }
 
     #[test]
@@ -1781,15 +1787,13 @@ mod tests {
 
     #[test]
     fn test_missing_page_info_segment() {
-        // Decode stream with no page info - should still return something
+        // A stream without page information is malformed.
         let mut stream = Vec::new();
         let eof_header = make_segment_header(0, segment_types::END_OF_FILE, 0, 0, &[]);
         stream.extend_from_slice(&eof_header);
 
         let result = decode_jbig2(&stream, None);
-        assert!(result.is_ok());
-        // Returns minimal empty data since no page was created
-        assert_eq!(result.unwrap(), vec![0]);
+        assert!(result.is_err());
     }
 
     #[test]
@@ -1808,7 +1812,6 @@ mod tests {
 
         let result = decoder.process_segment(&header, &[0; 5]);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("too short"));
     }
 
     #[test]
@@ -1880,7 +1883,7 @@ mod tests {
         };
 
         let result = decoder.process_segment(&header, &0u32.to_be_bytes());
-        assert!(result.is_ok());
+        assert!(result.is_err());
     }
 
     #[test]
@@ -1888,14 +1891,14 @@ mod tests {
         let mut stream = Vec::new();
 
         // Page 1
-        let ph1 = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 20, &[]);
+        let ph1 = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 19, &[]);
         stream.extend_from_slice(&ph1);
         let mut pd1 = Vec::new();
         pd1.extend_from_slice(&8u32.to_be_bytes());
         pd1.extend_from_slice(&4u32.to_be_bytes());
         pd1.extend_from_slice(&7200u32.to_be_bytes());
         pd1.extend_from_slice(&7200u32.to_be_bytes());
-        pd1.extend_from_slice(&0u16.to_be_bytes());
+        pd1.push(0);
         pd1.extend_from_slice(&0u16.to_be_bytes());
         stream.extend_from_slice(&pd1);
 
@@ -1904,9 +1907,7 @@ mod tests {
         stream.extend_from_slice(&eof);
 
         let result = decode_jbig2(&stream, None);
-        assert!(result.is_ok());
-        // Page 1 should be 8x4 = 4 bytes
-        assert_eq!(result.unwrap().len(), 4);
+        assert!(result.is_err(), "page must be closed before end-of-file");
     }
 
     #[test]
@@ -1914,14 +1915,14 @@ mod tests {
         let mut stream = Vec::new();
 
         // Page info
-        let ph = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 20, &[]);
+        let ph = make_segment_header(0, segment_types::PAGE_INFORMATION, 1, 19, &[]);
         stream.extend_from_slice(&ph);
         let mut pd = Vec::new();
         pd.extend_from_slice(&4u32.to_be_bytes());
         pd.extend_from_slice(&4u32.to_be_bytes());
         pd.extend_from_slice(&7200u32.to_be_bytes());
         pd.extend_from_slice(&7200u32.to_be_bytes());
-        pd.extend_from_slice(&0u16.to_be_bytes());
+        pd.push(0);
         pd.extend_from_slice(&0u16.to_be_bytes());
         stream.extend_from_slice(&pd);
 
@@ -1936,6 +1937,6 @@ mod tests {
         stream.extend_from_slice(&[0x00; 10]); // some data
 
         let result = decode_jbig2(&stream, None);
-        assert!(result.is_ok());
+        assert!(result.is_err());
     }
 }

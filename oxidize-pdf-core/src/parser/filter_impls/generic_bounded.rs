@@ -1,0 +1,337 @@
+//! Strict generic-region primitives shared by bounded JBIG2 regions and symbols.
+use super::decode_budget::{invalid, DecodeBudget};
+use super::generic_region::{AtPixel, Bitmap, GenericRegionParams, Template};
+use super::mq_coder::{MQContext, MQDecoder};
+use crate::parser::filter_impls::jbig2::contracts::DecodeResult;
+use crate::parser::objects::{PdfDictionary, PdfObject};
+
+pub(super) fn context_bits(template: Template) -> usize {
+    match template {
+        Template::Template0 => 16,
+        Template::Template1 => 13,
+        Template::Template2 | Template::Template3 => 10,
+    }
+}
+
+pub(super) fn validate_at(
+    template: Template,
+    at: &[AtPixel],
+    is_extended: bool,
+) -> DecodeResult<()> {
+    if is_extended && template != Template::Template0 {
+        return Err(invalid("extended template requires generic template 0"));
+    }
+    let count = if is_extended {
+        12
+    } else if template == Template::Template0 {
+        4
+    } else {
+        1
+    };
+    if at.len() != count || at.iter().any(|p| p.dy > 0 || (p.dy == 0 && p.dx >= 0)) {
+        return Err(invalid("invalid or missing adaptive template pixels"));
+    }
+    Ok(())
+}
+
+fn context(
+    bitmap: &Bitmap,
+    x: u32,
+    y: u32,
+    template: Template,
+    at: &[(i32, i32)],
+    is_extended: bool,
+) -> usize {
+    // T.88 Figures 3–6. Preserve the bit positions because SLTP shares this
+    // probability table (Figures 8–11).
+    if is_extended {
+        debug_assert_eq!(template, Template::Template0);
+        debug_assert_eq!(at.len(), 12);
+        let fixed = [(-1, 0), (1, -1), (0, -1), (-1, -1)];
+        let mut value = 0;
+        for (bit, (dx, dy)) in fixed.into_iter().chain(at.iter().copied()).enumerate() {
+            value |= usize::from(bitmap.get_pixel_signed(x as i32 + dx, y as i32 + dy)) << bit;
+        }
+        return value;
+    }
+    let offsets: &[(i32, i32)] = match template {
+        Template::Template0 => &[
+            (-1, -2),
+            (0, -2),
+            (1, -2),
+            (-2, -1),
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (2, -1),
+            (-4, 0),
+            (-3, 0),
+            (-2, 0),
+            (-1, 0),
+        ],
+        Template::Template1 => &[
+            (-1, -2),
+            (0, -2),
+            (1, -2),
+            (2, -2),
+            (-2, -1),
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (2, -1),
+            (-3, 0),
+            (-2, 0),
+            (-1, 0),
+        ],
+        Template::Template2 => &[
+            (-1, -2),
+            (0, -2),
+            (1, -2),
+            (-2, -1),
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-2, 0),
+            (-1, 0),
+        ],
+        Template::Template3 => &[
+            (-3, -1),
+            (-2, -1),
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-4, 0),
+            (-3, 0),
+            (-2, 0),
+            (-1, 0),
+        ],
+    };
+    let positions: &[u8] = match template {
+        Template::Template0 => &[14, 13, 12, 9, 8, 7, 6, 5, 3, 2, 1, 0, 4, 10, 11, 15],
+        Template::Template1 => &[12, 11, 10, 9, 8, 7, 6, 5, 4, 2, 1, 0, 3],
+        Template::Template2 => &[9, 8, 7, 6, 5, 4, 3, 1, 0, 2],
+        Template::Template3 => &[9, 8, 7, 6, 5, 3, 2, 1, 0, 4],
+    };
+    let mut value = 0;
+    for ((dx, dy), bit) in offsets
+        .iter()
+        .copied()
+        .chain(at.iter().copied())
+        .zip(positions)
+    {
+        value |= usize::from(bitmap.get_pixel_signed(x as i32 + dx, y as i32 + dy)) << bit;
+    }
+    value
+}
+
+pub(super) fn arithmetic_bitmap(
+    decoder: &mut MQDecoder<'_>,
+    contexts: &mut [MQContext],
+    width: u32,
+    height: u32,
+    template: Template,
+    at: &[AtPixel],
+    tpgd: bool,
+    budget: &mut DecodeBudget,
+) -> DecodeResult<Bitmap> {
+    validate_at(template, at, false)?;
+    let mut adaptive = [(0, 0); 4];
+    for (target, source) in adaptive.iter_mut().zip(at) {
+        *target = (i32::from(source.dx), i32::from(source.dy));
+    }
+    arithmetic_pixels(
+        decoder,
+        contexts,
+        width,
+        height,
+        template,
+        &adaptive[..at.len()],
+        tpgd,
+        false,
+        None,
+        budget,
+    )
+}
+
+pub(super) fn arithmetic_pixels(
+    decoder: &mut MQDecoder<'_>,
+    contexts: &mut [MQContext],
+    width: u32,
+    height: u32,
+    template: Template,
+    at: &[(i32, i32)],
+    tpgd: bool,
+    is_extended: bool,
+    skip: Option<&[bool]>,
+    budget: &mut DecodeBudget,
+) -> DecodeResult<Bitmap> {
+    let mut bitmap = budget.allocate_bitmap(width, height, 0)?;
+    let typical_context = if is_extended {
+        0xc395
+    } else {
+        match template {
+            Template::Template0 => 0x9b25,
+            Template::Template1 => 0x795,
+            Template::Template2 => 0xe5,
+            Template::Template3 => 0x195,
+        }
+    };
+    let mut typical = false;
+    for y in 0..height {
+        if tpgd {
+            typical ^= decoder.decode(&mut contexts[typical_context]) != 0;
+        }
+        if typical {
+            if y > 0 {
+                bitmap.copy_row(y, y - 1);
+            }
+            continue;
+        }
+        for x in 0..width {
+            if skip.is_some_and(|skip| skip[y as usize * width as usize + x as usize]) {
+                continue;
+            }
+            let index = context(&bitmap, x, y, template, at, is_extended);
+            let pixel = decoder.decode(&mut contexts[index]);
+            bitmap.set_pixel(x, y, pixel);
+        }
+    }
+    Ok(bitmap)
+}
+
+pub(super) fn decode(
+    data: &[u8],
+    params: &GenericRegionParams,
+    budget: &mut DecodeBudget,
+) -> DecodeResult<Bitmap> {
+    decode_mode(data, params, false, budget)
+}
+
+pub(super) fn decode_extended(
+    data: &[u8],
+    params: &GenericRegionParams,
+    budget: &mut DecodeBudget,
+) -> DecodeResult<Bitmap> {
+    decode_mode(data, params, true, budget)
+}
+
+fn decode_mode(
+    data: &[u8],
+    params: &GenericRegionParams,
+    is_extended: bool,
+    budget: &mut DecodeBudget,
+) -> DecodeResult<Bitmap> {
+    if params.is_mmr {
+        if is_extended {
+            return Err(invalid("extended template is not valid with MMR"));
+        }
+        let size = budget.bitmap(params.width, params.height)?;
+        budget.charge(4 * params.width as usize + 4)?;
+        let mut dict = PdfDictionary::new();
+        dict.insert("K".into(), PdfObject::Integer(-1));
+        dict.insert(
+            "Columns".into(),
+            PdfObject::Integer(i64::from(params.width)),
+        );
+        dict.insert("Rows".into(), PdfObject::Integer(i64::from(params.height)));
+        dict.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        dict.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        let packed = super::ccitt_bounded::decode(data, Some(&dict), size)?;
+        if packed.len() != size {
+            return Err(invalid("generic MMR size mismatch"));
+        }
+        Ok(Bitmap::from_budgeted_data(
+            params.width,
+            params.height,
+            packed,
+        ))
+    } else {
+        let count = 1 << context_bits(params.template);
+        let mut contexts = budget.repeat(count, MQContext::new())?;
+        let mut decoder = MQDecoder::new_strict(data)?;
+        validate_at(params.template, &params.at_pixels, is_extended)?;
+        let mut adaptive = [(0, 0); 12];
+        for (target, source) in adaptive.iter_mut().zip(&params.at_pixels) {
+            *target = (i32::from(source.dx), i32::from(source.dy));
+        }
+        let bitmap = arithmetic_pixels(
+            &mut decoder,
+            &mut contexts,
+            params.width,
+            params.height,
+            params.template,
+            &adaptive[..params.at_pixels.len()],
+            params.is_tpgd,
+            is_extended,
+            None,
+            budget,
+        )?;
+        decoder.ensure_terminated()?;
+        Ok(bitmap)
+    }
+}
+
+#[cfg(test)]
+mod allocation_tests {
+    use super::*;
+    use crate::parser::filter_impls::jbig2::{DecodeError, DecodeLimits, LimitKind};
+
+    fn params(width: u32) -> GenericRegionParams {
+        GenericRegionParams {
+            width,
+            height: 1,
+            template: Template::Template2,
+            at_pixels: vec![AtPixel { dx: 2, dy: -1 }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn extended_template_assigns_fixed_and_adaptive_pixels_to_all_sixteen_bits() {
+        let x = 20;
+        let y = 20;
+        let adaptive: Vec<(i32, i32)> = (2..=13).map(|row| (0, -row)).collect();
+        let offsets: Vec<(i32, i32)> = [(-1, 0), (1, -1), (0, -1), (-1, -1)]
+            .into_iter()
+            .chain(adaptive.iter().copied())
+            .collect();
+        for (bit, (dx, dy)) in offsets.into_iter().enumerate() {
+            let mut bitmap = Bitmap::new(32, 32).unwrap();
+            bitmap.set_pixel((x as i32 + dx) as u32, (y as i32 + dy) as u32, 1);
+            assert_eq!(
+                context(&bitmap, x, y, Template::Template0, &adaptive, true),
+                1 << bit
+            );
+        }
+    }
+
+    #[test]
+    fn arithmetic_primitive_charges_its_own_pixels() {
+        let mut budget = DecodeBudget::configured(
+            DecodeLimits {
+                max_work: 0,
+                ..DecodeLimits::default()
+            },
+            0,
+        )
+        .unwrap();
+        let result = decode(&[0xff, 0xac], &params(8), &mut budget);
+        assert!(matches!(
+            result,
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Work,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn arithmetic_primitive_has_no_fixed_65535_axis_limit() {
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 0).unwrap();
+        let bitmap = decode(&[0xff, 0xac], &params(70_000), &mut budget).unwrap();
+        assert_eq!(
+            (bitmap.width(), bitmap.height(), bitmap.data().len()),
+            (70_000, 1, 8_750)
+        );
+    }
+}

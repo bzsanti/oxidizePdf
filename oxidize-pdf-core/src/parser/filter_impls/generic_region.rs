@@ -85,6 +85,17 @@ pub struct Bitmap {
 }
 
 impl Bitmap {
+    /// The checked decoder supplies storage already charged to its budget.
+    pub(crate) fn from_budgeted_data(width: u32, height: u32, data: Vec<u8>) -> Self {
+        let stride = (width as usize).div_ceil(8);
+        debug_assert_eq!(data.len(), stride * height as usize);
+        Self {
+            width,
+            height,
+            stride,
+            data,
+        }
+    }
     /// Create a new bitmap with all pixels set to 0 (white)
     ///
     /// # Arguments

@@ -1,0 +1,102 @@
+{
+  "source": "https://raw.githubusercontent.com/ArtifexSoftware/jbig2dec/master/annex-h.jbig2",
+  "source_sha256": "72f995d9ca340913d0558ce49ea61226c6c6e423b28a63111d537455e944fdcb",
+  "fixtures": {
+    "annex-h": {
+      "origin": {
+        "global_segments": [
+          0,
+          9
+        ],
+        "page_segments": [
+          8,
+          10,
+          11
+        ]
+      },
+      "samples_sha256": "7bbdfdb2a5f10f6a54510dfd6f38e68020267c750923d9893ca7c0a06ac87f91"
+    },
+    "annex-h-huffman": {
+      "origin": {
+        "global_segments": [
+          0,
+          2
+        ],
+        "page_segments": [
+          1,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "samples_sha256": "d806f2e73907d03b1defbb7afadcee5962d80a009a844d3170d8b3f8f446a2fd"
+    },
+    "annex-h-halftone": {
+      "origin": {
+        "global_segments": [
+          0,
+          9
+        ],
+        "page_segments": [
+          8,
+          10,
+          11,
+          12,
+          13
+        ]
+      },
+      "samples_sha256": "d806f2e73907d03b1defbb7afadcee5962d80a009a844d3170d8b3f8f446a2fd"
+    },
+    "annex-h-refinement": {
+      "origin": {
+        "global_segments": [
+          16
+        ],
+        "page_segments": [
+          15,
+          17,
+          18
+        ]
+      },
+      "samples_sha256": "526cc2159a020d99078126fd9325692cb62d251406b48752bffdfffc1edfceb9"
+    },
+    "huffman-refined-text-0": {
+      "origin": "Hand-assembled T.88 standard Huffman codes and terminated arithmetic refinement, reference symbol from Annex H segment 16",
+      "samples_sha256": "0ee2adb5e87c6bbee559b3c6ad054fd395a7c4b333562fce4191ca5744680332"
+    },
+    "huffman-refined-text-1": {
+      "origin": "Hand-assembled T.88 standard Huffman codes and terminated arithmetic refinement, reference symbol from Annex H segment 16",
+      "samples_sha256": "0ee2adb5e87c6bbee559b3c6ad054fd395a7c4b333562fce4191ca5744680332"
+    },
+    "huffman-refined-symbol": {
+      "origin": "Hand-assembled T.88 Huffman refinement dictionary and text; reference symbol from Annex H segment 16",
+      "samples_sha256": "0ee2adb5e87c6bbee559b3c6ad054fd395a7c4b333562fce4191ca5744680332"
+    },
+    "huffman-aggregate-symbol": {
+      "origin": "Hand-assembled T.88 Huffman aggregation of two instances from Annex H segment 16",
+      "samples_sha256": "6956e50f3db8ceda1505db3575baecf0477fcef6de6ad364648e75088f5fac68"
+    },
+    "refinement-wide-template-0": {
+      "origin": "Hand-assembled T.88 refinement, 6x6 reference expanded to12x12; RDX=-1,RDY=1; nominal or explicit non-nominal AT",
+      "samples_sha256": "8e4ef0b097c0487bb748084ec677ce15535c013cc64fb74d6d219bf85accf5bb"
+    },
+    "refinement-wide-template-1": {
+      "origin": "Hand-assembled T.88 refinement, 6x6 reference expanded to12x12; RDX=-1,RDY=1; nominal or explicit non-nominal AT",
+      "samples_sha256": "8eb1c791594fdaa0814cc60553b9a9f58abb79ae911502f89ae20b92f3857f72"
+    },
+    "refinement-wide-adaptive": {
+      "origin": "Hand-assembled T.88 refinement, 6x6 reference expanded to12x12; RDX=-1,RDY=1; nominal or explicit non-nominal AT",
+      "samples_sha256": "a5b89119e837540ea6c2749a9dce34801faf08ec997fffbaa9bc8977f83f8d17"
+    },
+    "refinement-negative-delta-0": {
+      "origin": "T.88 B.14 DW=-1,DH=1,DX=-1,DY=1; independent correctness-review counterexample",
+      "samples_sha256": "19c9065c40782cccb3c1bb4ef330eb9d64ad3bbfe1cd92d886a9713ead0f7027"
+    },
+    "refinement-negative-delta-1": {
+      "origin": "T.88 B.14 DW=-1,DH=1,DX=-1,DY=1; independent correctness-review counterexample",
+      "samples_sha256": "c379b2249afd97b4b571b677a1723ee806d0bec7339f7bfe4da041202dfb57c9"
+    }
+  },
+  "poppler": "pdfimages version 24.02.0\nCopyright 2005-2024 The Poppler Developers - http://poppler.freedesktop.org\nCopyright 1996-2011, 2022 Glyph & Cog, LLC\n"
+}

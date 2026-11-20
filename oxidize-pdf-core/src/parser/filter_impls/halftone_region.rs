@@ -19,6 +19,8 @@ use super::generic_region::{
     CombinationOperator, GenericRegionParams, Template,
 };
 use crate::parser::{ParseError, ParseResult};
+mod bounded;
+pub(crate) use bounded::{decode_halftone, decode_patterns};
 
 // ============================================================================
 // Pattern Dictionary - ITU-T T.88 Section 6.7

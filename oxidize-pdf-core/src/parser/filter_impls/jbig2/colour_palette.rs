@@ -1,0 +1,141 @@
+//! Bounded decoder for T.88 Amendment 3 colour palette segments.
+use super::contracts::DecodeResult;
+use super::contracts::{ColorSpace, ComponentSamples, DecodeError, PaletteColor};
+use crate::parser::filter_impls::decode_budget::{invalid, DecodeBudget};
+
+pub(super) fn decode(data: &[u8], budget: &mut DecodeBudget) -> DecodeResult<Vec<PaletteColor>> {
+    let mut cursor = 0usize;
+    let first_flags = *data
+        .get(cursor)
+        .ok_or_else(|| invalid("truncated colour palette flags"))?;
+    cursor += 1;
+    if first_flags & 0xe0 != 0 {
+        return Err(invalid("reserved colour palette flags"));
+    }
+    let space = match (first_flags >> 1) & 0x0f {
+        0 => ColorSpace::Rgb,
+        1 => ColorSpace::Srgb,
+        2 => ColorSpace::AdobeRgb,
+        _ => return Err(invalid("reserved colour palette colour space")),
+    };
+    // Later flag octets are reserved by Amendment 3. Accept the extensible
+    // field only when those currently undefined bits are zero.
+    let mut flags = first_flags;
+    let mut extension_octets = 0;
+    while flags & 1 != 0 {
+        if extension_octets == 7 {
+            return Err(invalid("colour palette flags exceed eight octets"));
+        }
+        flags = *data
+            .get(cursor)
+            .ok_or_else(|| invalid("truncated extended colour palette flags"))?;
+        cursor += 1;
+        extension_octets += 1;
+        if flags & !1 != 0 {
+            return Err(invalid("reserved extended colour palette flags"));
+        }
+    }
+
+    let header = data
+        .get(cursor..cursor + 6)
+        .ok_or_else(|| invalid("truncated colour palette header"))?;
+    let components = usize::from(header[0]);
+    let component_bytes = usize::from(header[1]);
+    let values = u32::from_be_bytes(header[2..6].try_into().unwrap()) as usize;
+    cursor += 6;
+    if components == 0 || !matches!(component_bytes, 1 | 2 | 4) {
+        return Err(invalid("invalid colour palette component dimensions"));
+    }
+    if components != 3 {
+        return Err(invalid("RGB colour palette must have three components"));
+    }
+    let value_count = values
+        .checked_mul(components)
+        .ok_or(DecodeError::AllocationFailed)?;
+    let payload_bytes = value_count
+        .checked_mul(component_bytes)
+        .ok_or(DecodeError::AllocationFailed)?;
+    if data.len().checked_sub(cursor) != Some(payload_bytes) {
+        return Err(invalid("colour palette payload length mismatch"));
+    }
+    budget.reserve(&[(
+        super::LimitKind::Work,
+        u64::try_from(value_count).map_err(|_| DecodeError::AllocationFailed)?,
+    )])?;
+
+    let mut palette = budget.vector(values)?;
+    for value in 0..values {
+        let start = cursor + value * components * component_bytes;
+        let samples = match component_bytes {
+            1 => ComponentSamples::U8(data[start..start + 3].try_into().unwrap()),
+            2 => ComponentSamples::U16(std::array::from_fn(|component| {
+                let start = start + component * 2;
+                u16::from_be_bytes([data[start], data[start + 1]])
+            })),
+            4 => ComponentSamples::U32(std::array::from_fn(|component| {
+                let start = start + component * 4;
+                u32::from_be_bytes(data[start..start + 4].try_into().unwrap())
+            })),
+            _ => unreachable!(),
+        };
+        palette.push(PaletteColor {
+            color_space: space,
+            samples,
+        });
+    }
+    Ok(palette)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::filter_impls::jbig2::DecodeLimits;
+
+    fn decode_with_limits(data: &[u8], limits: DecodeLimits) -> DecodeResult<Vec<PaletteColor>> {
+        let mut budget = DecodeBudget::configured(limits, data.len())?;
+        decode(data, &mut budget)
+    }
+
+    #[test]
+    fn decodes_rgb_palette_at_each_component_precision() {
+        let cases: &[(&[u8], ComponentSamples)] = &[
+            (
+                &[0x00, 3, 1, 0, 0, 0, 1, 1, 2, 3],
+                ComponentSamples::U8([1, 2, 3]),
+            ),
+            (
+                &[0x00, 3, 2, 0, 0, 0, 1, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc],
+                ComponentSamples::U16([0x1234, 0x5678, 0x9abc]),
+            ),
+            (
+                &[0x00, 3, 4, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3],
+                ComponentSamples::U32([1, 2, 3]),
+            ),
+        ];
+        for (data, expected) in cases {
+            let palette = decode_with_limits(data, DecodeLimits::default()).unwrap();
+            assert_eq!(palette.len(), 1);
+            assert_eq!(palette[0].color_space, ColorSpace::Rgb);
+            assert_eq!(&palette[0].samples, expected);
+        }
+    }
+
+    #[test]
+    fn rejects_truncation_bad_lengths_reserved_flags_and_work_overflow() {
+        let valid = [0x00, 3, 1, 0, 0, 0, 1, 1, 2, 3];
+        let extended_flags = [0x01, 0x00, 3, 1, 0, 0, 0, 1, 1, 2, 3];
+        assert_eq!(
+            decode_with_limits(&extended_flags, DecodeLimits::default()).unwrap()[0].samples,
+            ComponentSamples::U8([1, 2, 3])
+        );
+        assert!(decode_with_limits(&valid[..9], DecodeLimits::default()).is_err());
+        let mut trailing = valid.to_vec();
+        trailing.push(0);
+        assert!(decode_with_limits(&trailing, DecodeLimits::default()).is_err());
+        let reserved = [0x06, 3, 1, 0, 0, 0, 0];
+        assert!(decode_with_limits(&reserved, DecodeLimits::default()).is_err());
+        let mut no_work = DecodeLimits::default();
+        no_work.max_work = 2;
+        assert!(decode_with_limits(&valid, no_work).is_err());
+    }
+}
