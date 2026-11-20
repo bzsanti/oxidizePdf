@@ -120,3 +120,26 @@ mensajes contextualizados como `FlateDecode`, mientras el decoder compartido
 preserva `ResourceLimit` tipado. Verificación: pruebas bounded internas JBIG2
 22/22, contratos públicos JBIG2 30/30, CCITT focal 11/11 e `issue_637` Flate
 18/18. La suite completa aún está pendiente.
+
+Comparación temporal adicional de Group 3: el strip de `libtiffpic/g3test.tif`
+(1728 × 1103, T4Options 0, FillOrder 2; TIFF SHA-256
+`d5b2e1a17338133aa95cb8a16d82a171f5b50f7b9ae1a51ab06227dc3daa81d5`) se
+extrajo y normalizó a MSB-first en `/tmp`. `libtiff` decodificó la referencia a
+238248 bytes empaquetados (SHA-256
+`d0dabd76bd9147f1e225b7d99242abff278b393b9c8bddf7bf514f633a8d57db`); la
+ruta bounded con `Columns=1728`, `Rows=1103`, `K=0`, `EndOfLine=true`,
+`EndOfBlock=false`, `BlackIs1=true` produjo una salida idéntica byte a byte.
+Muestra, strip y referencia permanecen fuera del repositorio: no se verificó
+una licencia que permita incorporarlos como fixture.
+
+Auditoría T.88 temporal de `codeStreamTest1_TT1.jb2`: el software de muestra
+de ITU produce el BMP de referencia exacto (SHA-256
+`5c5b7942f62f400ec7a87632ceed2cb40da1e8b909fb4cd175f8f7470fbd575e`), pero
+el decoder bounded termina con `End of bitstream data`. Un build temporal del
+decoder independiente Artifex `jbig2dec` emite `too many NINSTANCES (6)` para
+las 5 declaradas. La lectura bounded de la tabla ID obtiene longitudes
+`[1, 1, 0]`, coherentes con la expansión RUNCODE de T.88 §7.4.3.1.7 y con la
+construcción canónica B.3; por eso no se cambió esa tabla basándose solo en el
+BMP del software de muestra. Caso clasificado como oráculo contradictorio y
+pendiente de resolver antes de usarlo para un cambio. Norma, software, datos y
+salidas se mantienen en `/tmp`; no se incorporan al repositorio.

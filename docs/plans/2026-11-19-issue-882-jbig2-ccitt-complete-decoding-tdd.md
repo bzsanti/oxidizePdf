@@ -163,6 +163,19 @@ las dos regresiones, `issue_637_flate_errors_test` (18/18), pruebas internas
 JBIG2 bounded (22/22), contratos públicos (30/30) y CCITT focal (11/11). Sigue
 pendiente el corpus normativo/diferencial amplio y la suite completa.
 
+### Vector temporal CCITT Group 3 — 2026-11-20
+
+Se comparó la ruta PDF bounded con el strip Group 3 de `libtiffpic/g3test.tif`
+(1728 × 1103, T4Options 0). El strip FillOrder 2 fue invertido por byte y
+`libtiff` produjo la referencia de 238248 bytes MSB-first. Con `K=0`,
+`EndOfLine=true`, `EndOfBlock=false`, `Rows=1103` y `BlackIs1=true`, el decoder
+bounded entregó exactamente los mismos bytes. TIFF SHA-256:
+`d5b2e1a17338133aa95cb8a16d82a171f5b50f7b9ae1a51ab06227dc3daa81d5`; referencia
+temporal SHA-256:
+`d0dabd76bd9147f1e225b7d99242abff278b393b9c8bddf7bf514f633a8d57db`. Todo el
+material se mantuvo en `/tmp`, sin incorporarlo al repo por licencia no
+verificada.
+
 ## Handoff de sesión — 2026-11-19 (histórico)
 
 Rama `develop`, HEAD `83faabd3` (`Merge pull request #883 from
@@ -420,3 +433,14 @@ la implementación.
   que pruebe la matriz.
 
 El cierre de implementación no equivale a merge, publicación o release.
+
+### Handoff adicional — auditoría de texto T.88
+
+La muestra temporal `codeStreamTest1_TT1.jb2` sigue sin cerrar conformidad:
+el software de muestra coincide exactamente con el BMP esperado, mientras
+`jbig2dec` reporta 6 instancias para 5 declaradas y el decoder bounded agota
+el flujo. La tabla ID bounded expande las longitudes `[1, 1, 0]`, consistente
+con §7.4.3.1.7 y B.3; no se alteró a partir de un solo oráculo contradictorio.
+Mantener `jbig2-conformance` en curso y buscar una muestra positiva con acuerdo
+entre norma, decoder independiente y resultado antes de atribuir el fallo a
+esta lógica.
