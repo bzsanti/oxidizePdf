@@ -2,6 +2,61 @@
 
 Issue: #882 — Support bounded CCITT and JBIG2 stream decoding — https://github.com/bzsanti/oxidizePdf/issues/882
 
+## Handoff de cierre — 2026-11-20 23:52 UTC
+
+**Estado:** trabajo incompleto; ejecución sigue autorizada. Vibeduck revisión 23:
+`ccitt-conformance` y `jbig2-conformance` están `in_progress`, y
+`full-suite-closeout` está `pending`. No marcar #882 como terminado.
+
+- Base de cierre: rama `develop`, HEAD `a3e714a0`; cuatro commits locales por
+  delante de `origin/develop`, sin push. El worktree estaba limpio antes de
+  esta edición. Commits: `e697fa84` (decodificación
+  acotada JBIG2/CCITT), `f28b5ed6` (contratos Flate), `e519def3` (presupuestos
+  de filtros/vectores CCITT) y `a3e714a0` (evidencia diferencial temporal).
+- Esta sesión no cambió código. Retiró trazas de depuración temporales y
+  añadió evidencia al informe de cobertura y a este plan. `git diff --check`
+  pasó antes del último commit. Antes de editar este handoff el worktree estaba
+  limpio; esta actualización es el único cambio pendiente y no está en commit.
+- Se construyó en `/tmp/jbig2dec-master` el decoder de referencia Artifex con
+  `make -f Makefile.unix -j2`. En `codeStreamTest1_TT1.jb2`, el software de
+  muestra genera el BMP esperado, mientras `jbig2dec` advierte seis instancias
+  frente a cinco declaradas y el decoder bounded agota el flujo. La tabla
+  `[1, 1, 0]` sigue alineada con T.88 §7.4.3.1.7/B.3; no repetir una corrección
+  especulativa de esa tabla sin resolver primero el desacuerdo.
+- Barrido temporal del corpus: `F01_200_TT9/TT10` son rechazados por faltar
+  EOF en la entrada standalone; `codeStreamTest1_TT2` falla en el run CCITT;
+  `TT3/TT4/TT5/TT7`, `codeStreamTest2_TT6` y `codeStreamTest3_TT8` fallan con
+  longitud de exportación fuera de rango. Son pistas para depurar, no brechas
+  confirmadas hasta triangularlas con T.88 y una salida independiente.
+- El harness temporal se ejecutó con
+  `cargo run --quiet --manifest-path /tmp/issue882-differential/Cargo.toml`;
+  no produjo una matriz de conformidad aprobada. No se ejecutó la suite
+  completa.
+
+**Próxima acción:** investigar primero `codeStreamTest1_TT2` desde el segmento
+que invoca CCITT y comparar parámetros/codestream con `jbig2dec` y el software
+de muestra. Después aislar la lectura de export runs que devuelve valores
+negativos en TT3–TT8. Mantener corpus, fuentes y salidas solo en `/tmp`; no
+copiar fixtures al repo sin verificar la licencia de los datos.
+
+**Procesos y limpieza:** no quedaron procesos de `issue882`, `jbig2dec` ni
+`cargo run` activos. El inventario inspeccionó 26 rutas concretas de `/tmp`
+creadas o usadas para este trabajo (corpus y ZIPs T.88/CCITT, harness y su
+`target`, fuente y build de `jbig2dec`, y BMP/PNG/PBM de referencia):
+1,106,264,665 bytes en total; todas tenían mtime entre 2026-11-18 y
+2026-11-20, posteriores al cutoff de cinco días (2026-11-15 23:52 UTC), y
+las pruebas/datos continúan siendo evidencia requerida. Se preservaron todas;
+0 archivos/directorios borrados, 0 bytes recuperados. No se inspeccionó ni
+limpió `/tmp` de forma global. `cargo-sweep 0.8.0`:
+`cargo sweep --dry-run --time 5 /home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf`
+indicó que no limpiaría nada de `target`; la ejecución correspondiente con
+`cargo sweep --time 5 ...` tampoco retiró artefactos.
+
+Este handoff actualiza el anterior del 2026-11-20; el de 2026-11-19 queda como
+histórico. No se reconciliaron los handoffs de otras issues ni el historial
+completo del repositorio. No hay peticiones externas pendientes; el plan
+Vibeduck #882 permanece activo.
+
 Estado: ejecución autorizada por el usuario y en curso. La auditoría, el
 contrato TDD, las fronteras de arquitectura y las primitivas acotadas están
 implementados; JBIG2 y CCITT siguen incompletos. Evidencia:
@@ -12,7 +67,7 @@ evitar errores por características del estándar aún no implementadas, además
 de añadir límites de recursos. No se limita a envolver el soporte existente.
 No incluye codificadores.
 
-## Handoff de sesión — 2026-11-20
+## Handoff previo — 2026-11-20 (histórico)
 
 Se reanudó la rama `develop` en el mismo worktree, sin commit. Los contratos
 válidos de página estaban fallando porque sus fixtures no incluían un segmento
@@ -42,8 +97,6 @@ componentes de 8/16/32 bits; aún faltan la referencia desde regiones, color
 T.45, las secciones de color y composición transparente. CCITT/JBIG2 todavía
 requieren corpus diferencial amplio.
 
-No se hizo staging, commit, push ni cambio de rama.
-
 ### Revisión QR y correcciones — 2026-11-20
 
 Se corrigieron los hallazgos del QR: LZW exige EOD y valida `EarlyChange`
@@ -58,7 +111,7 @@ Validación de esta pasada: `cargo fmt --all`, `cargo check --offline -p
 oxidize-pdf --all-targets --features compression`, `cargo clippy --offline -p
 oxidize-pdf --all-targets --features compression -- -D warnings` y
 `git diff --check` pasaron. No se ejecutaron tests en esta pasada. La cobertura
-normativa/diferencial completa sigue pendiente; el worktree continúa sin commit.
+normativa/diferencial completa sigue pendiente.
 
 Continuación: la API bounded ahora valida `DecodeParms` antes del dispatch:
 acepta diccionario para un filtro, arrays de la longitud exacta con entradas
@@ -135,8 +188,7 @@ Validación focal: ocho pruebas `ccitt_bounded::tests` pasan; `cargo fmt
 --check` y `git diff --check` pasan.
 
 Group 4 continúa parcial por falta de corpus diferencial amplio. Group 3 1D/2D
-y JBIG2 también mantienen cobertura normativa/diferencial pendiente. Sin staging
-ni commit.
+y JBIG2 también mantienen cobertura normativa/diferencial pendiente.
 
 ### Continuación CCITT y estado de implementación — 2026-11-20
 
@@ -151,9 +203,8 @@ Validación focal actual: `cargo test --offline --jobs 1 -p oxidize-pdf
 -- --check` y `git diff --check` pasan. La matriz se actualizó, pero CCITT sigue
 parcial mientras falte un corpus diferencial más amplio.
 
-Los cambios anteriores de #882 se registraron en `e697fa84` y `f28b5ed6`. El
-worktree actual contiene el incremento CCITT descrito aquí sin commit. La suite
-completa no tiene resultado de cierre todavía.
+Los cambios anteriores de #882 se registraron en `e697fa84` y `f28b5ed6`. La
+suite completa no tiene resultado de cierre todavía.
 
 La verificación adicional de JBIG2 encontró que `decode_bounded_byte_filter`
 convertía límites de allocation/work de Flate en datos inválidos al agregar
