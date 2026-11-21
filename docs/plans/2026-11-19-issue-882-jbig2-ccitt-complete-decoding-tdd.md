@@ -2,21 +2,21 @@
 
 Issue: #882 — Support bounded CCITT and JBIG2 stream decoding — https://github.com/bzsanti/oxidizePdf/issues/882
 
-## Handoff de cierre — 2026-11-20 23:52 UTC
+## Handoff de cierre — 2026-11-21 00:07 UTC
 
 **Estado:** trabajo incompleto; ejecución sigue autorizada. Vibeduck revisión 23:
 `ccitt-conformance` y `jbig2-conformance` están `in_progress`, y
 `full-suite-closeout` está `pending`. No marcar #882 como terminado.
 
-- Base de cierre: rama `develop`, HEAD `a3e714a0`; cuatro commits locales por
+- Base de cierre: rama `develop`, HEAD `d57f75b0`; cinco commits locales por
   delante de `origin/develop`, sin push. El worktree estaba limpio antes de
-  esta edición. Commits: `e697fa84` (decodificación
-  acotada JBIG2/CCITT), `f28b5ed6` (contratos Flate), `e519def3` (presupuestos
-  de filtros/vectores CCITT) y `a3e714a0` (evidencia diferencial temporal).
+  esta edición. Commits: `e697fa84` (decodificación acotada JBIG2/CCITT),
+  `f28b5ed6` (contratos Flate), `e519def3` (presupuestos de filtros/vectores
+  CCITT), `a3e714a0` (evidencia diferencial temporal) y `d57f75b0` (este
+  handoff de cierre).
 - Esta sesión no cambió código. Retiró trazas de depuración temporales y
-  añadió evidencia al informe de cobertura y a este plan. `git diff --check`
-  pasó antes del último commit. Antes de editar este handoff el worktree estaba
-  limpio; esta actualización es el único cambio pendiente y no está en commit.
+  añadió evidencia al informe y al handoff; `git diff --check` pasó. El
+  handoff quedó guardado en `d57f75b0` y el worktree estaba limpio al cierre.
 - Se construyó en `/tmp/jbig2dec-master` el decoder de referencia Artifex con
   `make -f Makefile.unix -j2`. En `codeStreamTest1_TT1.jb2`, el software de
   muestra genera el BMP esperado, mientras `jbig2dec` advierte seis instancias
