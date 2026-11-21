@@ -8,6 +8,14 @@ Issue: #882 — Support bounded CCITT and JBIG2 stream decoding — https://gith
 `ccitt-conformance` y `jbig2-conformance` están `in_progress`, y
 `full-suite-closeout` está `pending`. No marcar #882 como terminado.
 
+**Primera tarea de la próxima sesión — petición explícita del usuario:** auditar
+el repositorio para localizar material generado por el agente que se haya
+añadido sin autorización explícita y retirar lo confirmado como innecesario o
+no deseado. Revisar la procedencia en los cambios/commits recientes y el diff
+completo; conservar modificaciones del usuario y evidencia todavía necesaria.
+No se ejecutó esta auditoría durante el cierre actual. Al terminar, resumir qué
+se encontró y qué se borró antes de retomar #882.
+
 - Cierre en rama `develop`, con commits locales sin push; el worktree queda
   limpio. Incluye `e697fa84`
   (decodificación acotada JBIG2/CCITT), `f28b5ed6` (contratos Flate),
