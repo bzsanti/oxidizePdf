@@ -2675,3 +2675,66 @@ acotada coincide byte a byte bajo perfil 3. El generador incorpora
 página, PDF y muestras para la nueva variante. JBG-05 conserva otras
 esquinas, operadores, strips y tablas pendientes; no se hizo commit
 parcial.
+
+## Secuencia de cierre obligatoria — 2026-11-23
+
+Esta sección rige #882 al reanudarlo. La fuente de los requisitos es
+`docs/reports/2026-11-19-issue-882-test-contract.md`; la evidencia actual
+y sus límites están en `docs/reports/2026-11-19-issue-882-coverage-audit.md`.
+Los tests aprobados y los commits no sustituyen el cierre de un criterio.
+
+**Regla:** solo hay un criterio activo: el primer ID de la tabla que no esté
+demostrado. No se cambia ni se empieza otro hasta completar todos sus casos,
+oráculos y regresión pertinente. Un bloqueo se investiga y registra dentro
+del criterio actual; no autoriza saltarlo. Cambiar el orden o el alcance
+requiere decisión explícita del usuario y actualización de esta lista y de
+Vibeduck. Los commits de avance pueden hacerse por incrementos coherentes,
+incluidas las eliminaciones presentes.
+
+Las dependencias indicadas son funcionales; **cada fila depende además de
+la anterior** por la regla de avance. `Pendiente` significa que la evidencia
+actual no demuestra el contrato completo, aunque existan implementación y
+pruebas parciales. Para marcar `Demostrado` se anotarán aquí los casos, el
+oráculo, los hashes aplicables y la ejecución sobre el estado actual. Un
+contraejemplo posterior reabre la fila afectada antes de continuar.
+
+| Orden | ID | Dependencia funcional | Estado y brecha/bloqueo conocido | Evidencia de cierre |
+|---:|---|---|---|---|
+| 1 | CCF-01 | Ninguna | Pendiente: tablas y combinaciones de carreras incompletas; sin bloqueo externo identificado. | Todas las tablas blancas/negras, cero/makeup, EOL/RTC/alineación y píxeles libtiff/fax. |
+| 2 | JBG-01 | Ninguna | Pendiente: organizaciones, longitudes y retención sin matriz completa. | Secuencial/aleatorio, límites de campos y raster externo cuando aplique. |
+| 3 | JBG-02 | JBG-01 | Pendiente: referencias y wrap/anchura de número. | Vectores válidos/inválidos de §7.3.1 y error exacto. |
+| 4 | JBG-09 | JBG-01/02 | Pendiente: valores/escapes B.1–B.15 y tablas personalizadas. | Vectores normativos por tabla, tipo 53 y códigos/referencias inválidos. |
+| 5 | JBG-10 | JBG-01/02 | Pendiente: estados MQ, IA/IAID y truncamiento. | Annex A/E, reset/persistencia, predicción y terminación con oráculo. |
+| 6 | CCF-02 | CCF-01 | Pendiente: modos T.4 y extensión sin compresión. | Pass/H/V, K, errores de fila y píxeles frente a decoder independiente. |
+| 7 | CCF-03 | CCF-02 | Pendiente: cruce de filas T.6 sin segundo decoder conforme confirmado; bloqueo de oráculo documentado. | Resolver discrepancia de extensión y completar EOFB/modos/límites con píxeles independientes. |
+| 8 | CCF-04 | CCF-01/02/03 | Pendiente: parámetros, RTC, recuperación y alineación combinados. | Tipos/rangos/defaults, filas dañadas, referencias posteriores y bytes exactos. |
+| 9 | CCF-05 | CCF-01/02/03/04 | Pendiente: topes y trabajo/carga de todas las rutas. | Límite exacto/uno menos de entrada, scratch, output, recovery y EOD. |
+| 10 | CCF-06 | CCF-01/02/03/04/05 | Pendiente: órdenes y parámetros de cadenas PDF. | DecodeParms por índice/referencia, polaridad, presupuesto común y raster externo. |
+| 11 | JBG-03 | JBG-01/02/10, CCF-03 | Pendiente: dimensiones, AT, TP y terminación genérica. | Plantillas 0–3/extendida, MMR/MQ, límites y raster por variante. |
+| 12 | JBG-08 | JBG-03 | Pendiente: geometrías, conteos y límites de patrones. | MMR/MQ 0–3, collective split, GRAYMAX y overflow; cada patrón exacto. |
+| 13 | JBG-07 | JBG-03/08 | Pendiente: grids/HSKIP y operadores; Poppler discrepa en ciertos HSKIP. | MMR/MQ y geometrías con raster normativo; resolver discrepancias externas. |
+| 14 | JBG-06 | JBG-03/09/10 | Pendiente: clases, exportación, refinamiento y agregación. | Cada bitmap y orden exportado, referencias/conteos/errores y oráculos reproducibles. |
+| 15 | JBG-04 | JBG-03/10 | Pendiente: referencias, offsets y stripes de refinamiento. | Tipos 40/42/43, plantillas, TPGRON, geometrías y raster externo. |
+| 16 | JBG-05 | JBG-04/06/09/10 | Pendiente: strips, tablas y variantes de texto; perfil 3, esquina y transposición ya tienen positivos. | Tipos 4/6/7, aritmética/Huffman, OOB, refinamiento, colocación y errores. |
+| 17 | JBG-11 | JBG-03/04/05/07 | Pendiente: páginas, stripes, operadores y cierres restantes. | Page info primero, multipágina, composición, EOS/EOP/EOF y píxeles exactos. |
+| 18 | JBG-13 | JBG-01/02/11 | Pendiente: globals PDF y órdenes/referencias restantes. | Streams embebidos, globals compartidos, DecodeParms, errores y renderer externo. |
+| 19 | JBG-12 | JBG-03/05/07/11 | Pendiente: perfiles/color T.45 y texto intermedio; falta oráculo cromático externo confirmado. | Perfiles, comentarios, paletas y composición con norma y diferencial. |
+| 20 | JBG-14 | JBG-03–13 | Pendiente: límites de todas las rutas, incluidas color/stripes. | Exacto/uno menos de input/output/allocation/work, segmentos, símbolos y contextos. |
+| 21 | JBG-15 | JBG-01–14 | Pendiente: errores/recuperaciones de todas las familias sin auditoría integrada. | Truncamientos tipados y solo reparaciones normativas; nunca éxito parcial. |
+| 22 | API-03 | CCF-01–06 | Pendiente de cierre integrado. | CCITT público con límite exacto, stride/polaridad y raster externo. |
+| 23 | API-01 | JBG-01–15 | Pendiente de cierre integrado. | Página JBIG2 completa, límite exacto y bytes esperados. |
+| 24 | API-02 | API-01 | Pendiente de cierre integrado. | Mismo stream con límite uno menos falla antes de excederlo. |
+| 25 | API-04 | CCF-06, JBG-13 | Pendiente de cierre integrado. | Cadena de filtros en orden PDF con presupuesto único. |
+| 26 | API-05 | API-04 | Pendiente de cierre integrado. | DecodeParms nombre/array/indirectos, ciclos y tipos inválidos. |
+| 27 | API-06 | JBG-13, API-05 | Pendiente de cierre integrado. | Globals indirectos válidos, compartidos y limitados una sola vez. |
+| 28 | API-07 | API-06 | Pendiente de cierre integrado. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
+| 29 | API-08 | CCF-05, JBG-14 | Pendiente de cierre integrado. | Recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. |
+| 30 | API-09 | JBG-15, API-08 | Pendiente de cierre integrado. | Entrada truncada/malformada/reservada y recuperación autorizada registrada. |
+| 31 | API-10 | API-09 | Pendiente de cierre integrado. | Sin página completa se devuelve error, nunca `[0]` sintético. |
+
+**Puerta final:** tras API-10, conciliar los 31 cierres con la matriz y
+ejecutar suite completa, formato, Clippy y puertas aplicables sobre el
+mismo estado; registrar resultados y cerrar #882 solo si no falta
+evidencia. La última suite completa quedó interrumpida, así que no se
+contabiliza como aprobada. El objetivo permanece pausado hasta que el
+usuario lo reanude.
