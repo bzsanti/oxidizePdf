@@ -2736,7 +2736,8 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 ejecutar suite completa, formato, Clippy y puertas aplicables sobre el
 mismo estado; registrar resultados y cerrar #882 solo si no falta
 evidencia. La última suite completa quedó interrumpida, así que no se
-contabiliza como aprobada. El objetivo está activo en CCF-01.
+contabiliza como aprobada. El criterio activo se identifica en la tabla y
+secciones siguientes.
 
 ### CCF-01: verificaciones necesarias para cerrar el criterio activo
 
@@ -2761,10 +2762,10 @@ activo es JBG-01.
 
 | Caso del contrato | Estado actual | Evidencia requerida para cerrarlo |
 |---|---|---|
-| Cabecera de archivo y organizaciones standalone | Parcial: hay archivos de dos páginas en orden secuencial y aleatorio, con raster igual a `jbig2dec`; se rechazan números de segmento descendentes. | Matriz de flags, recuento de páginas conocido/desconocido, organizaciones, orden de segmentos y EOF válido/ausente/seguido de datos. |
-| Cabeceras de segmento: referencias cortas/largas y anchuras | Parcial: `header.rs` prueba los recuentos cortos 0–4, la forma larga de 5 y 8 referencias, formas reservadas 5/6, límites 256/65536, flags de retención que cruzan un byte y prefijos truncados. Pasan 6/6 pruebas focales de cabecera. | Ampliar las fronteras de forma larga y cotejar los campos con vectores normativos o un parser independiente antes del cierre. |
+| Cabecera de archivo y organizaciones standalone | Parcial: archivos de dos páginas en ambos órdenes coinciden con `jbig2dec`; contratos públicos comprueban flags reservados, recuento conocido/desconocido y desigual, números descendentes, EOF y ausencia de salida parcial en todo prefijo secuencial o aleatorio. | Conciliar combinaciones de flags válidos y orden de segmentos con vectores normativos; completar la matriz EOF por organización. |
+| Cabeceras de segmento: referencias cortas/largas y anchuras | Parcial: `header.rs` prueba los recuentos cortos 0–4, la forma larga de 5 y 8 referencias, formas reservadas 5/6, límites 256/65536, flags de retención que cruzan un byte y prefijos truncados. El ejemplo 1 de [T.88 §7.2.8](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-200002-S%21%21PDF-E&lang=e&type=items) se comprueba campo por campo. Un archivo con forma larga de siete referencias y raster 8×1 coincide con `jbig2dec` 0.20. | Completar las fronteras de forma larga. `jbig2dec` 0.20 tiene una discrepancia al calcular los bytes de retención para 5/6 y 8–14 referencias; usar la norma y un oráculo alternativo para esas variantes. |
 | Asociación de página y retención | Parcial: pruebas de asociación de 1/4 bytes y bits de retención, más diccionario global compartido en ambas organizaciones. | Matriz de asociación global/página, retención inmediata/diferida y eliminación tras uso, incluido oráculo diferencial cuando cambie el raster. |
-| Longitudes y fronteras de payload | Pendiente de conciliar: `segment_body` maneja longitudes determinadas e indeterminadas; la organización aleatoria rechaza indeterminadas. | Vectores positivos/negativos por tipo permitido, truncamiento en cada frontera, ausencia de lectura del cuerpo siguiente y datos finales exactos. |
+| Longitudes y fronteras de payload | Parcial: `segment_body` maneja longitudes determinadas e indeterminadas; aleatorio rechaza indeterminadas. `random_access_payload_boundaries_and_all_prefixes_are_exact` rechaza todos los prefijos incompletos y longitudes declaradas ±1 en los dos cuerpos observables. Pasan 119/119 contratos públicos JBIG2 tras la nueva prueba de cabecera larga. | Completar límites y oráculo de longitudes indeterminadas, más casos donde el cuerpo siguiente puede confundirse con el actual. |
 | Organización embebida y oráculo integral | Parcial: un vector procesa una referencia lógica cuyo cuerpo aparece después; el corpus de dos páginas coincide con `jbig2dec`. | Más órdenes físicos permitidos, referencias y páginas con resultado de píxeles independiente; ejecutar regresión focal del criterio en el estado final. |
 
 No se iniciará JBG-02 hasta que estas cinco filas estén demostradas.

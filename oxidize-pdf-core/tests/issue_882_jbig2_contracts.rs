@@ -1027,6 +1027,64 @@ fn standalone_random_access_headers_and_data_parts_follow_annex_d() {
 }
 
 #[test]
+fn random_access_payload_boundaries_and_all_prefixes_are_exact() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
+
+    let file = random_access_file();
+    assert!(decode_file(&file, DecodeLimits::default()).is_ok());
+    for end in 8..file.len() {
+        assert!(
+            decode_file(&file[..end], DecodeLimits::default()).is_err(),
+            "prefix {end}"
+        );
+    }
+
+    for (length_offset, actual_length) in [(20, 13u32), (31, 19u32)] {
+        for declared_length in [actual_length - 1, actual_length + 1] {
+            let mut wrong = file.clone();
+            wrong[length_offset..length_offset + 4].copy_from_slice(&declared_length.to_be_bytes());
+            assert!(
+                decode_file(&wrong, DecodeLimits::default()).is_err(),
+                "header at {length_offset}, declared length {declared_length}"
+            );
+        }
+    }
+}
+
+#[test]
+fn long_form_seven_references_matches_jbig2dec_page() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits, PagePixels};
+
+    let fixture = include_bytes!("fixtures/issue882/long-header-seven-references.jb2");
+    let document = decode_file(fixture, DecodeLimits::default()).unwrap();
+    assert_eq!(document.pages.len(), 1);
+    let page = &document.pages[0];
+    assert_eq!((page.width, page.height), (8, 1));
+    assert_eq!(page.pixels, PagePixels::Bilevel { data: vec![0] });
+
+    // This fixture has seven global extensions, one extension referring to
+    // all seven with long-form retention, and page/EOP/EOF segments.
+    let limits = DecodeLimits {
+        max_segments: 11,
+        max_pages: 1,
+        max_output_bytes: 1,
+        ..DecodeLimits::default()
+    };
+    assert_eq!(
+        decode_file(fixture, limits).unwrap().pages[0].pixels,
+        page.pixels
+    );
+    assert!(decode_file(
+        fixture,
+        DecodeLimits {
+            max_segments: 10,
+            ..limits
+        }
+    )
+    .is_err());
+}
+
+#[test]
 fn two_page_files_match_independent_decoder_in_both_organizations() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_file, DecodeError, DecodeLimits, LimitKind,

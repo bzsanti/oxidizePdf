@@ -298,6 +298,21 @@ mod tests {
     }
 
     #[test]
+    fn t88_segment_header_example_one_preserves_fields() {
+        // T.88 7.2.8, Example 1 supplies the header through page association.
+        // Append a zero data length to form a complete parseable header.
+        let mut bytes = vec![0, 0, 0, 0x20, 0x86, 0x6b, 0x02, 0x1e, 0x05, 0x04];
+        bytes.extend_from_slice(&0u32.to_be_bytes());
+        let parsed = parse_inner(&bytes, usize::MAX).unwrap();
+        assert_eq!(parsed.header.segment_number, 32);
+        assert_eq!(parsed.header.segment_type, 6);
+        assert_eq!(parsed.header.page_association, 4);
+        assert_eq!(parsed.header.referred_to_segments, [2, 30, 5]);
+        assert_eq!(parsed.retention_flags, [true, true, false, true]);
+        assert_eq!(parsed.header.header_length, bytes.len());
+    }
+
+    #[test]
     fn bounded_header_charges_retention_flags_and_reference_vectors() {
         use crate::parser::filter_impls::decode_budget::{DecodeBudget, DecodeLimits};
         let mut header = 10u32.to_be_bytes().to_vec();

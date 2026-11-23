@@ -31,6 +31,14 @@
       "dimensions": [8193, 1],
       "oracle_scope": "group3_compound_runs_match_libtiff_pixels compares every source pixel across multiple white/black runs, including lengths above 2560, repeated makeup codes and zero-length runs."
     },
+    "jbig2-long-header-seven-references": {
+      "origin": "Project-written generate_jbig2_long_header_oracle.py creates seven optional global extensions, one long-form segment referring to all seven, then an 8x1 blank page, end-of-page and end-of-file",
+      "license": "MIT (original project generator and fixture)",
+      "generator_sha256": "74e1e58058b7421d5ff1d7cc80445c61423b88d0bb987a1f83472754efbe3951",
+      "fixture_sha256": "6c52c35cf51d59cf7d59ff5c72184179ce8cf3e460672311ff365908fb0fd681",
+      "oracle": "jbig2dec 0.20 produced P4 8 1 with one zero byte; PBM SHA-256 52abb2219383ea55db6a31b2d7e63d935e80ed91384abade2b5269c811da2cbd; long_form_seven_references_matches_jbig2dec_page compares the public decoder's exact page",
+      "oracle_limit": "jbig2dec 0.20 computes the long-form retention byte count using integer division of (reference count + 1) by 8. This fixture uses seven references, for which its result matches the normative rounded-up count. Five- and eight-reference headers are covered by local structural tests but this decoder cannot independently validate them."
+    },
     "annex-h": {
       "origin": {
         "global_segments": [

@@ -2634,3 +2634,17 @@ coincide en los 40 bytes bajo perfil 3. El generador registra el PDF,
 la página y el SHA-256 de las muestras. Las esquinas ensayadas sobre
 la variante transpuesta produjeron el mismo raster, por lo que no se
 registraron como evidencia de colocación distinta.
+
+JBG-01, fronteras y forma larga: `random_access_payload_boundaries_and_all_prefixes_are_exact`
+rechaza cada prefijo incompleto del archivo de acceso aleatorio y longitudes
+declaradas un byte menores o mayores para sus dos cuerpos observables. La
+suite de contratos públicos JBIG2 pasó 119/119 tras ese cambio y el
+[ejemplo 1 de T.88 §7.2.8](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-200002-S%21%21PDF-E&lang=e&type=items)
+se comprueba campo por campo; un archivo propio con siete referencias en
+forma larga produjo en `jbig2dec` 0.20 un PBM P4 de 8×1 con byte `00`
+(SHA-256 `52abb2219383ea55db6a31b2d7e63d935e80ed91384abade2b5269c811da2cbd`),
+idéntico a la ruta pública. El generador y fixture tienen hashes en
+`provenance.json`. Al ensayar cinco referencias, `jbig2dec` 0.20 falló:
+su cálculo `(R+1)/8` descarta el byte de retención requerido por T.88
+§7.2.4 para R=5/6 y también se queda corto para R=8–14. No se usa
+ese decoder como oráculo de esas variantes. JBG-01 sigue en curso.
