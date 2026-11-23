@@ -260,6 +260,44 @@ mod tests {
     }
 
     #[test]
+    fn all_short_reference_counts_and_cross_byte_long_retention_are_exact() {
+        for count in 0..=4u8 {
+            let mut bytes = 10u32.to_be_bytes().to_vec();
+            bytes.push(0);
+            let flags = (0..=count).fold(0u8, |bits, index| {
+                bits | (u8::from(index % 2 == 0) << index)
+            });
+            bytes.push((count << 5) | flags);
+            bytes.extend(0..count);
+            let parsed = parse_inner(&finish_header(bytes), usize::MAX).unwrap();
+            assert_eq!(parsed.header.referred_to_segments.len(), count as usize);
+            assert_eq!(
+                parsed.header.referred_to_segments,
+                (0..count).map(u32::from).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                parsed.retention_flags,
+                (0..=count).map(|index| index % 2 == 0).collect::<Vec<_>>()
+            );
+        }
+
+        let mut long = 10u32.to_be_bytes().to_vec();
+        long.push(0);
+        long.extend_from_slice(&0xe000_0008u32.to_be_bytes());
+        long.extend_from_slice(&[0xaa, 0x01]); // Nine flags cross the byte boundary.
+        long.extend(0..8);
+        let parsed = parse_inner(&finish_header(long), usize::MAX).unwrap();
+        assert_eq!(
+            parsed.header.referred_to_segments,
+            (0..8).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            parsed.retention_flags,
+            [false, true, false, true, false, true, false, true, true]
+        );
+    }
+
+    #[test]
     fn bounded_header_charges_retention_flags_and_reference_vectors() {
         use crate::parser::filter_impls::decode_budget::{DecodeBudget, DecodeLimits};
         let mut header = 10u32.to_be_bytes().to_vec();

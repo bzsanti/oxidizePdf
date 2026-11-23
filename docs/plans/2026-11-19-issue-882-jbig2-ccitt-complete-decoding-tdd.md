@@ -2701,7 +2701,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | Orden | ID | Dependencia funcional | Estado y brecha/bloqueo conocido | Evidencia de cierre |
 |---:|---|---|---|---|
 | 1 | CCF-01 | Ninguna | Demostrado el 2026-11-23; ver las cinco filas de evidencia siguientes. | 206 strips libtiff con inventario de palabras, seis strips compuestos, vector T.4 de negro cero, RTC/EOL/filas/fill y 51 pruebas focales verdes. |
-| 2 | JBG-01 | Ninguna | Pendiente: organizaciones, longitudes y retención sin matriz completa. | Secuencial/aleatorio, límites de campos y raster externo cuando aplique. |
+| 2 | JBG-01 | Ninguna | En curso: organizaciones, longitudes y retención sin matriz completa. | Secuencial/aleatorio, límites de campos y raster externo cuando aplique. |
 | 3 | JBG-02 | JBG-01 | Pendiente: referencias y wrap/anchura de número. | Vectores válidos/inválidos de §7.3.1 y error exacto. |
 | 4 | JBG-09 | JBG-01/02 | Pendiente: valores/escapes B.1–B.15 y tablas personalizadas. | Vectores normativos por tabla, tipo 53 y códigos/referencias inválidos. |
 | 5 | JBG-10 | JBG-01/02 | Pendiente: estados MQ, IA/IAID y truncamiento. | Annex A/E, reset/persistencia, predicción y terminación con oráculo. |
@@ -2756,3 +2756,15 @@ generador `0393ca04ea14268fba9f60b6275d357fb3b3079f0fff8b2967ac167bd9f6212e`
 y del fixture `0c0c4d2f7f2a013493dc935c66ccad4606e3a613fdec71812e63fbabf9b2643b`.
 La suite completa sigue reservada para la puerta final. El siguiente criterio
 activo es JBG-01.
+
+### JBG-01: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia requerida para cerrarlo |
+|---|---|---|
+| Cabecera de archivo y organizaciones standalone | Parcial: hay archivos de dos páginas en orden secuencial y aleatorio, con raster igual a `jbig2dec`; se rechazan números de segmento descendentes. | Matriz de flags, recuento de páginas conocido/desconocido, organizaciones, orden de segmentos y EOF válido/ausente/seguido de datos. |
+| Cabeceras de segmento: referencias cortas/largas y anchuras | Parcial: `header.rs` prueba los recuentos cortos 0–4, la forma larga de 5 y 8 referencias, formas reservadas 5/6, límites 256/65536, flags de retención que cruzan un byte y prefijos truncados. Pasan 6/6 pruebas focales de cabecera. | Ampliar las fronteras de forma larga y cotejar los campos con vectores normativos o un parser independiente antes del cierre. |
+| Asociación de página y retención | Parcial: pruebas de asociación de 1/4 bytes y bits de retención, más diccionario global compartido en ambas organizaciones. | Matriz de asociación global/página, retención inmediata/diferida y eliminación tras uso, incluido oráculo diferencial cuando cambie el raster. |
+| Longitudes y fronteras de payload | Pendiente de conciliar: `segment_body` maneja longitudes determinadas e indeterminadas; la organización aleatoria rechaza indeterminadas. | Vectores positivos/negativos por tipo permitido, truncamiento en cada frontera, ausencia de lectura del cuerpo siguiente y datos finales exactos. |
+| Organización embebida y oráculo integral | Parcial: un vector procesa una referencia lógica cuyo cuerpo aparece después; el corpus de dos páginas coincide con `jbig2dec`. | Más órdenes físicos permitidos, referencias y páginas con resultado de píxeles independiente; ejecutar regresión focal del criterio en el estado final. |
+
+No se iniciará JBG-02 hasta que estas cinco filas estén demostradas.
