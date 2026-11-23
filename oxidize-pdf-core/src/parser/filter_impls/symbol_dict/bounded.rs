@@ -393,6 +393,28 @@ mod export_tests {
     }
 
     #[test]
+    fn export_runs_preserve_selected_symbol_bitmaps_and_order() {
+        let symbols: Vec<_> = (0..4)
+            .map(|index| {
+                let mut bitmap = Bitmap::new(4, 1).unwrap();
+                bitmap.set_pixel(index, 0, 1);
+                Arc::new(bitmap)
+            })
+            .collect();
+        let mut runs = VecDeque::from([1, 1, 1, 1]);
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 0).unwrap();
+        let dictionary =
+            export_symbols(symbols, 2, &mut budget, |_| Ok(runs.pop_front().unwrap())).unwrap();
+        assert!(runs.is_empty());
+        let selected: Vec<_> = dictionary
+            .exported_symbols()
+            .iter()
+            .map(|bitmap| (0..4).map(|x| bitmap.get_pixel(x, 0)).collect::<Vec<_>>())
+            .collect();
+        assert_eq!(selected, [vec![0, 1, 0, 0], vec![0, 0, 0, 1]]);
+    }
+
+    #[test]
     fn zero_runs_are_stopped_by_the_work_budget() {
         let mut budget = DecodeBudget::configured(
             DecodeLimits {

@@ -2,10 +2,13 @@
 use super::*;
 use crate::parser::filter_impls::decode_budget::DecodeBudget;
 use crate::parser::filter_impls::jbig2::contracts::DecodeResult;
+mod colour;
 mod regions;
 
 struct BoundedDecoder {
     budget: DecodeBudget,
+    allow_extended_generic: bool,
+    allow_colour: bool,
     segments: HashMap<u32, DecodedSegment>,
     segment_metadata: HashMap<u32, SegmentMetadata>,
     deferred_target: Option<u32>,
@@ -14,6 +17,7 @@ struct BoundedDecoder {
     global_profiles: Option<Vec<u32>>,
     page_profiles: HashMap<u32, Vec<u32>>,
     pages: HashMap<u32, PageBuffer>,
+    coloured_regions: HashMap<u32, Vec<colour::ColourLayer>>,
 }
 
 #[derive(Clone, Copy)]
@@ -32,7 +36,7 @@ fn decode_pdf_internal(
     max_bytes: usize,
     budget: DecodeBudget,
 ) -> DecodeResult<Vec<u8>> {
-    let document = decode_embedded_with_budget(data, &globals, budget)?;
+    let document = decode_embedded_with_budget(data, &globals, budget, true)?;
     let PagePixels::Bilevel { mut data } = document.pages.into_iter().next().unwrap().pixels else {
         return Err(invalid("PDF adapter requires bilevel output"));
     };
@@ -74,7 +78,7 @@ pub fn decode_embedded(
             limit: limits.max_input_bytes,
         })?;
     let budget = DecodeBudget::configured(limits, input)?;
-    decode_embedded_with_budget(data, globals, budget)
+    decode_embedded_with_budget(data, globals, budget, false)
 }
 
 /// Decode a standalone JBIG2 file with explicit resource limits.
@@ -102,6 +106,8 @@ pub fn decode_file(data: &[u8], limits: DecodeLimits) -> DecodeResult<DecodedDoc
     };
     let mut decoder = BoundedDecoder {
         budget,
+        allow_extended_generic: flags & 4 != 0,
+        allow_colour: flags & 8 != 0,
         segments: HashMap::new(),
         segment_metadata: HashMap::new(),
         deferred_target: None,
@@ -110,9 +116,10 @@ pub fn decode_file(data: &[u8], limits: DecodeLimits) -> DecodeResult<DecodedDoc
         global_profiles: None,
         page_profiles: HashMap::new(),
         pages: HashMap::new(),
+        coloured_regions: HashMap::new(),
     };
     let last = if sequential {
-        decoder.strict_segments(&data[offset..], false, &mut HashSet::new())?
+        decoder.strict_segments_in_order(&data[offset..], false, &mut HashSet::new(), true)?
     } else {
         decoder.random_access_segments(&data[offset..])?
     };
@@ -122,16 +129,22 @@ pub fn decode_file(data: &[u8], limits: DecodeLimits) -> DecodeResult<DecodedDoc
     if count.is_some_and(|count| count as usize != decoder.pages.len()) {
         return Err(invalid("file page count does not match decoded pages"));
     }
-    finish_document(decoder)
+    if !decoder.pages.contains_key(&1) {
+        return Err(invalid("standalone JBIG2 file has no page 1"));
+    }
+    finish_document(decoder, false)
 }
 
 fn decode_embedded_with_budget(
     data: &[u8],
     globals: &[u8],
     budget: DecodeBudget,
+    pdf_mode: bool,
 ) -> DecodeResult<DecodedDocument> {
     let mut decoder = BoundedDecoder {
         budget,
+        allow_extended_generic: true,
+        allow_colour: true,
         segments: HashMap::new(),
         segment_metadata: HashMap::new(),
         deferred_target: None,
@@ -140,23 +153,58 @@ fn decode_embedded_with_budget(
         global_profiles: None,
         page_profiles: HashMap::new(),
         pages: HashMap::new(),
+        coloured_regions: HashMap::new(),
     };
     let mut seen = HashSet::new();
-    decoder.strict_segments(globals, true, &mut seen)?;
-    decoder.strict_segments(data, false, &mut seen)?;
+    decoder.strict_embedded_segments(globals, true, &mut seen, pdf_mode)?;
+    decoder.strict_embedded_segments(data, false, &mut seen, pdf_mode)?;
     if decoder.pages.len() != 1 {
         return Err(invalid("an embedded image must contain exactly one page"));
     }
-    finish_document(decoder)
+    finish_document(decoder, pdf_mode)
 }
 
-fn finish_document(mut decoder: BoundedDecoder) -> DecodeResult<DecodedDocument> {
+fn close_page(page: &mut PageBuffer, budget: &mut DecodeBudget) -> DecodeResult<()> {
+    if page.is_ended() {
+        return Err(invalid("duplicate end-of-page segment"));
+    }
+    if page.info.height == u32::MAX {
+        let last_y = page
+            .last_stripe_end()
+            .ok_or_else(|| invalid("unknown-height page has no end-of-stripe"))?;
+        if page.region_after_last_stripe() {
+            return Err(invalid("region follows the final end-of-stripe"));
+        }
+        let height = last_y
+            .checked_add(1)
+            .ok_or_else(|| invalid("striped page height overflow"))?;
+        page.trim_checked(height, budget)?;
+    }
+    page.mark_ended();
+    Ok(())
+}
+
+fn finish_document(mut decoder: BoundedDecoder, pdf_mode: bool) -> DecodeResult<DecodedDocument> {
     if decoder.pages.is_empty() {
         return Err(invalid("no decoded page"));
     }
-    if decoder.pages.values().any(|page| !page.is_ended()) {
+    if pdf_mode {
+        for page_number in decoder.pages.keys() {
+            decoder.ensure_no_unused_auxiliary_buffers(*page_number)?;
+        }
+        for page in decoder.pages.values_mut() {
+            close_page(page, &mut decoder.budget)?;
+        }
+    } else if decoder.pages.values().any(|page| !page.is_ended()) {
         return Err(invalid("page has no end-of-page segment"));
     }
+    let count = decoder.pages.len();
+    let sort_work = (count as u64)
+        .checked_mul(u64::from(
+            usize::BITS - count.saturating_sub(1).leading_zeros(),
+        ))
+        .ok_or_else(|| invalid("page sort work overflow"))?;
+    decoder.budget.reserve(&[(LimitKind::Work, sort_work)])?;
     let mut page_entries = decoder.budget.vector(decoder.pages.len())?;
     page_entries.extend(decoder.pages);
     page_entries.sort_unstable_by_key(|(number, _)| *number);
@@ -164,9 +212,28 @@ fn finish_document(mut decoder: BoundedDecoder) -> DecodeResult<DecodedDocument>
     for (number, page) in page_entries {
         let mut info = page.info.clone();
         info.height = page.current_height();
+        if info.may_contain_color {
+            let layers = decoder.coloured_regions.remove(&number).unwrap_or_default();
+            if page.has_composed_regions() && layers.is_empty() {
+                return Err(invalid("colour page region composition is not implemented"));
+            }
+            let pixels = colour::render(layers, info.width, info.height, &mut decoder.budget)?;
+            pages.push(DecodedPage {
+                number,
+                width: info.width,
+                height: info.height,
+                x_resolution: info.x_resolution,
+                y_resolution: info.y_resolution,
+                pixels,
+            });
+            continue;
+        }
         let mut data = page.into_finalize();
         if info.width % 8 != 0 {
             let stride = (info.width as usize).div_ceil(8);
+            decoder
+                .budget
+                .reserve(&[(LimitKind::Work, (data.len() / stride) as u64)])?;
             for row in data.chunks_exact_mut(stride) {
                 row[stride - 1] &= 0xff << (8 - info.width % 8);
             }
@@ -214,6 +281,11 @@ fn segment_body<'a>(
     let flags = *remaining
         .get(17)
         .ok_or_else(|| invalid("truncated indeterminate generic region header"))?;
+    if remaining.get(16).is_some_and(|flags| flags & 8 != 0) {
+        return Err(invalid(
+            "indeterminate colour region has no foreground ID boundary",
+        ));
+    }
     let is_mmr = flags & 1 != 0;
     let template = (flags >> 1) & 3;
     let is_extended = flags & 16 != 0;
@@ -267,10 +339,106 @@ fn segment_body<'a>(
 }
 
 impl BoundedDecoder {
+    fn ensure_no_unused_auxiliary_buffers(&self, page_number: u32) -> DecodeResult<()> {
+        // This scan runs once per page. Reserve its full traversal before
+        // examining metadata so many pages cannot evade the shared Work cap.
+        let mut budget = self.budget.clone();
+        budget.reserve(&[(LimitKind::Work, self.segment_metadata.len() as u64)])?;
+        if self.segment_metadata.values().any(|segment| {
+            segment.page == page_number
+                && is_intermediate_region(segment.kind)
+                && !segment.used_by_non_extension
+        }) {
+            return Err(invalid("page ends with an unused auxiliary buffer"));
+        }
+        Ok(())
+    }
+
+    fn strict_embedded_segments(
+        &mut self,
+        data: &[u8],
+        globals: bool,
+        seen: &mut HashSet<u32>,
+        pdf_mode: bool,
+    ) -> DecodeResult<Option<u8>> {
+        let mut pos = 0;
+        let mut pending = Vec::new();
+        while pos < data.len() {
+            self.budget
+                .reserve(&[(LimitKind::Segments, 1), (LimitKind::Work, 1)])?;
+            self.budget.charge(4096)?;
+            let parsed = header::parse_bounded(&data[pos..], &mut self.budget)?;
+            let number = parsed.header.segment_number;
+            seen.try_reserve(1)
+                .map_err(|_| DecodeError::AllocationFailed)?;
+            if !seen.insert(number) {
+                return Err(invalid("duplicate segment number"));
+            }
+            let start = pos
+                .checked_add(parsed.header.header_length)
+                .ok_or_else(|| invalid("segment header offset overflow"))?;
+            let remaining = data
+                .get(start..)
+                .ok_or_else(|| invalid("truncated segment header"))?;
+            let body = segment_body(&parsed.header, remaining, &mut self.budget)?;
+            pos = start
+                .checked_add(body.consumed)
+                .ok_or_else(|| invalid("segment data offset overflow"))?;
+            pending
+                .try_reserve(1)
+                .map_err(|_| DecodeError::AllocationFailed)?;
+            pending.push((parsed, body.payload, body.actual_rows));
+        }
+        let count = pending.len() as u64;
+        let sort_work = count
+            .checked_mul(u64::from(
+                usize::BITS - pending.len().saturating_sub(1).leading_zeros(),
+            ))
+            .ok_or_else(|| invalid("segment sort work overflow"))?;
+        self.budget.reserve(&[(LimitKind::Work, sort_work)])?;
+        pending.sort_unstable_by_key(|(parsed, _, _)| parsed.header.segment_number);
+        let last_index = pending.len().saturating_sub(1);
+        let mut last = None;
+        for (index, (parsed, body, actual_rows)) in pending.into_iter().enumerate() {
+            let header = &parsed.header;
+            if pdf_mode
+                && matches!(
+                    header.segment_type,
+                    segment_types::END_OF_PAGE | segment_types::END_OF_FILE
+                )
+            {
+                return Err(invalid("PDF JBIG2 stream contains an end marker"));
+            }
+            if pdf_mode && !globals && header.page_association == 0 {
+                return Err(invalid("global segment is outside JBIG2Globals"));
+            }
+            if header.segment_type == segment_types::END_OF_FILE && index != last_index {
+                return Err(invalid("segment follows end-of-file"));
+            }
+            let attached = self.prepare_deferred_segment(header);
+            self.segments
+                .try_reserve(1)
+                .map_err(|_| DecodeError::AllocationFailed)?;
+            self.budget
+                .reserve(&[(LimitKind::Work, header.referred_to_segments.len() as u64)])?;
+            for reference in &header.referred_to_segments {
+                if *reference >= header.segment_number || !self.segments.contains_key(reference) {
+                    return Err(invalid("missing or forward segment reference"));
+                }
+            }
+            self.validate_segment_header(header, globals)?;
+            self.strict_segment(header, body, actual_rows)?;
+            self.apply_retention(header, &parsed.retention_flags, attached)?;
+            last = Some(header.segment_type);
+        }
+        Ok(last)
+    }
+
     fn random_access_segments(&mut self, data: &[u8]) -> DecodeResult<Option<u8>> {
         let mut header_pos = 0usize;
         let mut headers = Vec::new();
         let mut seen = HashSet::new();
+        let mut previous_number = None;
         loop {
             if header_pos == data.len() {
                 return Err(invalid("random-access file is missing end-of-file header"));
@@ -289,6 +457,12 @@ impl BoundedDecoder {
             if !seen.insert(header.segment_number) {
                 return Err(invalid("duplicate segment number"));
             }
+            if previous_number.is_some_and(|previous| header.segment_number < previous) {
+                return Err(invalid("segment numbers are not increasing"));
+            }
+            previous_number = Some(header.segment_number);
+            self.budget
+                .reserve(&[(LimitKind::Work, header.referred_to_segments.len() as u64)])?;
             for reference in &header.referred_to_segments {
                 if *reference >= header.segment_number || !seen.contains(reference) {
                     return Err(invalid("missing or forward segment reference"));
@@ -317,6 +491,8 @@ impl BoundedDecoder {
             self.segments
                 .try_reserve(1)
                 .map_err(|_| DecodeError::AllocationFailed)?;
+            self.budget
+                .reserve(&[(LimitKind::Work, header.referred_to_segments.len() as u64)])?;
             for reference in &header.referred_to_segments {
                 if !self.segments.contains_key(reference) {
                     return Err(invalid("missing or forward segment reference"));
@@ -337,14 +513,26 @@ impl BoundedDecoder {
         Ok(headers.last().map(|parsed| parsed.header.segment_type))
     }
 
+    #[cfg(test)]
     fn strict_segments(
         &mut self,
         data: &[u8],
         globals: bool,
         seen: &mut HashSet<u32>,
     ) -> DecodeResult<Option<u8>> {
+        self.strict_segments_in_order(data, globals, seen, false)
+    }
+
+    fn strict_segments_in_order(
+        &mut self,
+        data: &[u8],
+        globals: bool,
+        seen: &mut HashSet<u32>,
+        enforce_order: bool,
+    ) -> DecodeResult<Option<u8>> {
         let mut pos = 0;
         let mut last = None;
+        let mut previous_number = None;
         while pos < data.len() {
             self.budget
                 .reserve(&[(LimitKind::Segments, 1), (LimitKind::Work, 1)])?;
@@ -361,7 +549,15 @@ impl BoundedDecoder {
             if !seen.insert(header.segment_number) {
                 return Err(invalid("duplicate segment number"));
             }
+            if enforce_order
+                && previous_number.is_some_and(|previous| header.segment_number < previous)
+            {
+                return Err(invalid("segment numbers are not increasing"));
+            }
+            previous_number = Some(header.segment_number);
             let attached = self.prepare_deferred_segment(&header);
+            self.budget
+                .reserve(&[(LimitKind::Work, header.referred_to_segments.len() as u64)])?;
             for reference in &header.referred_to_segments {
                 if *reference >= header.segment_number || !self.segments.contains_key(reference) {
                     return Err(invalid("missing or forward segment reference"));
@@ -391,6 +587,10 @@ impl BoundedDecoder {
         if retention_flags.len() != header.referred_to_segments.len() + 1 {
             return Err(invalid("inconsistent segment retention flags"));
         }
+        // Parsing charged the input flags; applying them traverses the
+        // references again and checks the current segment's own flag.
+        self.budget
+            .reserve(&[(LimitKind::Work, retention_flags.len() as u64)])?;
         for (reference, retained) in header
             .referred_to_segments
             .iter()
@@ -472,6 +672,26 @@ impl BoundedDecoder {
             return Err(invalid("invalid segment page association"));
         }
 
+        // Reference metadata is checked for page association, then for kind,
+        // then marked as used by a non-extension segment. Reserve each pass
+        // before any reference metadata can be mutated.
+        let references = header.referred_to_segments.len() as u64;
+        let kind_scan = match kind {
+            0 | 4 | 6 | 7 | 36 | 38 | 39 => references,
+            20 | 22 | 23 | 40 | 42 | 43 => u64::from(references == 1),
+            _ => 0,
+        };
+        let use_scan = if kind == segment_types::EXTENSION {
+            0
+        } else {
+            references
+        };
+        let work = references
+            .checked_add(kind_scan)
+            .and_then(|work| work.checked_add(use_scan))
+            .ok_or(DecodeError::AllocationFailed)?;
+        self.budget.reserve(&[(LimitKind::Work, work)])?;
+
         let mut table_count = 0usize;
         for reference in &header.referred_to_segments {
             let metadata = self
@@ -488,35 +708,43 @@ impl BoundedDecoder {
             }
         }
 
-        let reference_kinds_valid =
-            match kind {
-                0 => {
-                    table_count <= 4
-                        && header.referred_to_segments.iter().all(|reference| {
-                            matches!(self.segment_metadata[reference].kind, 0 | 53)
-                        })
-                }
-                4 | 6 | 7 => {
-                    table_count <= 8
-                        && header.referred_to_segments.iter().all(|reference| {
-                            matches!(self.segment_metadata[reference].kind, 0 | 53)
-                        })
-                }
-                20 | 22 | 23 => {
-                    header.referred_to_segments.len() == 1
-                        && self.segment_metadata[&header.referred_to_segments[0]].kind == 16
-                }
-                40 | 42 | 43 => {
-                    header.referred_to_segments.is_empty()
-                        || (header.referred_to_segments.len() == 1
-                            && is_intermediate_region(
-                                self.segment_metadata[&header.referred_to_segments[0]].kind,
-                            ))
-                }
-                36 | 38 | 39 => header.referred_to_segments.is_empty(),
-                62 => true,
-                _ => header.referred_to_segments.is_empty(),
-            };
+        let reference_kinds_valid = match kind {
+            0 => {
+                table_count <= 4
+                    && header
+                        .referred_to_segments
+                        .iter()
+                        .all(|reference| matches!(self.segment_metadata[reference].kind, 0 | 53))
+            }
+            4 | 6 | 7 => {
+                table_count <= 8
+                    && header.referred_to_segments.iter().all(|reference| {
+                        matches!(self.segment_metadata[reference].kind, 0 | 53 | 54)
+                    })
+            }
+            20 | 22 | 23 => {
+                header.referred_to_segments.len() == 1
+                    && self.segment_metadata[&header.referred_to_segments[0]].kind == 16
+            }
+            40 => {
+                header.referred_to_segments.len() == 1
+                    && is_intermediate_region(
+                        self.segment_metadata[&header.referred_to_segments[0]].kind,
+                    )
+            }
+            42 | 43 => {
+                header.referred_to_segments.is_empty()
+                    || (header.referred_to_segments.len() == 1
+                        && is_intermediate_region(
+                            self.segment_metadata[&header.referred_to_segments[0]].kind,
+                        ))
+            }
+            36 | 38 | 39 => header.referred_to_segments.iter().all(|reference| {
+                self.segment_metadata[reference].kind == segment_types::COLOUR_PALETTE
+            }),
+            62 => true,
+            _ => header.referred_to_segments.is_empty(),
+        };
         if !reference_kinds_valid {
             return Err(invalid("invalid segment reference type or count"));
         }
@@ -554,6 +782,21 @@ impl BoundedDecoder {
         data: &[u8],
         actual_rows: Option<u32>,
     ) -> DecodeResult<()> {
+        if header.page_association != 0
+            && header.segment_type != segment_types::PAGE_INFORMATION
+            && !self.pages.contains_key(&header.page_association)
+        {
+            return Err(invalid("page-associated segment precedes page information"));
+        }
+        if header.page_association != 0
+            && header.segment_type != segment_types::END_OF_PAGE
+            && self
+                .pages
+                .get(&header.page_association)
+                .is_some_and(PageBuffer::is_ended)
+        {
+            return Err(invalid("segment follows end-of-page"));
+        }
         match header.segment_type {
             segment_types::TABLES => {
                 let table = crate::parser::filter_impls::huffman_bounded::parse_custom(
@@ -591,8 +834,7 @@ impl BoundedDecoder {
                 let stripe_field = u16::from_be_bytes([data[17], data[18]]);
                 let is_striped = height == u32::MAX || stripe_field & 0x8000 != 0;
                 let max_stripe_size = u32::from(stripe_field & 0x7fff);
-                if flags & 0x20 != 0
-                    || width == 0
+                if width == 0
                     || (height == u32::MAX && stripe_field & 0x8000 == 0)
                     || (is_striped && max_stripe_size == 0)
                     || (height == 0 && !is_striped)
@@ -606,7 +848,16 @@ impl BoundedDecoder {
                 };
                 let budget = &mut self.budget;
                 let size = u64::from(width).div_ceil(8) * u64::from(initial_height);
-                let output = if height == u32::MAX { 0 } else { size };
+                let output = if height == u32::MAX {
+                    0
+                } else if flags & 0x80 != 0 {
+                    u64::from(width)
+                        .checked_mul(u64::from(height))
+                        .and_then(|pixels| pixels.checked_mul(5))
+                        .ok_or_else(|| invalid("colour page output size overflows"))?
+                } else {
+                    size
+                };
                 budget.reserve(&[(LimitKind::Pages, 1), (LimitKind::Output, output)])?;
                 let info = PageInfo {
                     width,
@@ -629,6 +880,8 @@ impl BoundedDecoder {
                     PageBuffer::from_checked_bitmap(
                         info.clone(),
                         budget.allocate_bitmap(width, initial_height, info.default_pixel)?,
+                        flags & 0x02 != 0,
+                        flags & 0x20 != 0,
                     ),
                 );
                 self.segments
@@ -667,23 +920,9 @@ impl BoundedDecoder {
                     return Err(invalid("invalid end segment"));
                 }
                 if header.segment_type == segment_types::END_OF_PAGE {
+                    self.ensure_no_unused_auxiliary_buffers(header.page_association)?;
                     let page = self.pages.get_mut(&header.page_association).unwrap();
-                    if page.is_ended() {
-                        return Err(invalid("duplicate end-of-page segment"));
-                    }
-                    if page.info.height == u32::MAX {
-                        let last_y = page
-                            .last_stripe_end()
-                            .ok_or_else(|| invalid("unknown-height page has no end-of-stripe"))?;
-                        if page.region_after_last_stripe() {
-                            return Err(invalid("region follows the final end-of-stripe"));
-                        }
-                        let height = last_y
-                            .checked_add(1)
-                            .ok_or_else(|| invalid("striped page height overflow"))?;
-                        page.trim_checked(height, &mut self.budget)?;
-                    }
-                    page.mark_ended();
+                    close_page(page, &mut self.budget)?;
                 } else if self.pages.values().any(|page| !page.is_ended()) {
                     return Err(invalid("end-of-file precedes a page end marker"));
                 }
@@ -707,23 +946,28 @@ impl BoundedDecoder {
                 let end_height = y
                     .checked_add(1)
                     .ok_or_else(|| invalid("striped page height overflow"))?;
-                let previous_end_height = page
-                    .last_stripe_end()
-                    .and_then(|previous| previous.checked_add(1))
-                    .unwrap_or(0);
-                let stripe_height = end_height
-                    .checked_sub(previous_end_height)
+                // T.88 §7.4.8.6 measures a stripe by the distance between
+                // end-row coordinates, using row zero for the first stripe.
+                let previous_end_row = page.last_stripe_end().unwrap_or(0);
+                let stripe_size = y
+                    .checked_sub(previous_end_row)
                     .ok_or_else(|| invalid("end-of-stripe rows are not increasing"))?;
-                if stripe_height == 0 || stripe_height > page.info.max_stripe_size {
+                if (page.last_stripe_end().is_some() && stripe_size == 0)
+                    || stripe_size > page.info.max_stripe_size
+                {
                     return Err(invalid("stripe exceeds declared maximum size"));
                 }
                 if page.info.height != u32::MAX && end_height > page.info.height {
                     return Err(invalid("end-of-stripe exceeds declared page height"));
                 }
+                if page
+                    .current_stripe_region_bottom()
+                    .is_some_and(|bottom| bottom > end_height)
+                {
+                    return Err(invalid("end-of-stripe closes before region bottom"));
+                }
                 if page.info.height == u32::MAX {
-                    let additional =
-                        u64::from(page.info.width).div_ceil(8) * u64::from(stripe_height);
-                    self.budget.reserve(&[(LimitKind::Output, additional)])?;
+                    page.reserve_output_height(end_height, &mut self.budget)?;
                     page.grow_checked(end_height, &mut self.budget)?;
                 }
                 page.record_stripe_end(y);
@@ -841,6 +1085,7 @@ impl BoundedDecoder {
         match extension_type {
             0x2000_0000 => {
                 if payload.last() != Some(&0)
+                    || (payload.len() != 1 && !payload.ends_with(&[0, 0]))
                     || payload.iter().filter(|byte| **byte == 0).count() % 2 != 1
                 {
                     return Err(invalid("invalid single-byte comment termination"));
@@ -850,6 +1095,7 @@ impl BoundedDecoder {
                 if payload.len() < 2
                     || payload.len() % 2 != 0
                     || payload[payload.len() - 2..] != [0, 0]
+                    || (payload.len() != 2 && !payload.ends_with(&[0, 0, 0, 0]))
                     || payload
                         .chunks_exact(2)
                         .filter(|unit| *unit == [0, 0])
@@ -876,8 +1122,58 @@ impl BoundedDecoder {
         if let Some(rows) = actual_rows {
             info.height = rows;
         }
-        if data[16] & !7 != 0 || data[16] & 7 > 4 {
+        let colour_extended = data[16] & 8 != 0;
+        if data[16] & !15 != 0 || data[16] & 7 > 4 {
             return Err(invalid("invalid region combination operator"));
+        }
+        if colour_extended {
+            if !matches!(header.segment_type, 4 | 6 | 7 | 36 | 38 | 39) {
+                return Err(invalid(
+                    "colour extension for this region type is not implemented",
+                ));
+            }
+            if info.combination_operator != CombinationOperator::Replace {
+                return Err(invalid("colour region requires REPLACE operator"));
+            }
+            if !self.allow_colour {
+                return Err(invalid(
+                    "colour extension is not declared in the JBIG2 file header",
+                ));
+            }
+            if !self
+                .pages
+                .get(&header.page_association)
+                .is_some_and(|page| page.info.may_contain_color)
+            {
+                return Err(invalid("colour region requires page colour capability"));
+            }
+        }
+        if is_intermediate_region(header.segment_type)
+            && self
+                .pages
+                .get(&header.page_association)
+                .is_some_and(|page| !page.may_use_auxiliary_buffers())
+        {
+            return Err(invalid("page does not permit auxiliary buffers"));
+        }
+        if matches!(header.segment_type, 40 | 42 | 43)
+            && self
+                .pages
+                .get(&header.page_association)
+                .is_some_and(|page| !page.may_contain_refinements())
+        {
+            return Err(invalid("page does not permit refinement regions"));
+        }
+        if matches!(header.segment_type, 4 | 6 | 7 | 20 | 22 | 23 | 36 | 38 | 39)
+            && self
+                .pages
+                .get(&header.page_association)
+                .is_some_and(|page| {
+                    !page.info.default_operator_override
+                        && info.combination_operator != page.info.combination_operator
+                })
+        {
+            return Err(invalid("region operator differs from page default"));
         }
         if matches!(header.segment_type, 6 | 7 | 22 | 23 | 38 | 39 | 42 | 43)
             && !self.pages.contains_key(&header.page_association)

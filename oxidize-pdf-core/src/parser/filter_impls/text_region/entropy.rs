@@ -11,7 +11,7 @@ use crate::parser::filter_impls::{
     refinement_bounded::{Geometry, Refinement},
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 #[repr(usize)]
 pub(crate) enum Integer {
     StripT,
@@ -253,7 +253,9 @@ impl<'a> Entropy<'a> {
                 _ => i32::try_from(number).is_ok(),
             };
             if !valid {
-                return Err(invalid("integer exceeds its declared field range"));
+                return Err(invalid(&format!(
+                    "{kind:?} integer {number} exceeds its declared field range"
+                )));
             }
         }
         Ok(value)

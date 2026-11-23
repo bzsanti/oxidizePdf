@@ -1583,8 +1583,6 @@ mod tests {
         stream.extend_from_slice(&7200u32.to_be_bytes());
         stream.push(0); // page flags
         stream.extend_from_slice(&0u16.to_be_bytes());
-        stream.extend_from_slice(&segment_header(1, 49, 1, 0));
-        stream.extend_from_slice(&segment_header(2, 51, 0, 0));
         stream
     }
 
@@ -1599,7 +1597,71 @@ mod tests {
 
         let decoded = decode_stream_with_limit(&stream, &dict, &ParseOptions::default(), 8)
             .expect("bounded JBIG2 must decode a valid 8x8 page");
-        assert_eq!(decoded.len(), 8);
+        assert_eq!(decoded, [0xff; 8]);
+    }
+
+    #[test]
+    fn test_bounded_pdf_jbig2_closes_unknown_height_at_final_stripe() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("JBIG2Decode".into())),
+        );
+        let mut stream = minimal_jbig2_page_stream(8, u32::MAX);
+        stream[28..30].copy_from_slice(&0x8002u16.to_be_bytes());
+        assert!(decode_stream_with_limit(&stream, &dict, &ParseOptions::default(), 2).is_err());
+        stream.extend_from_slice(&[0, 0, 0, 1, 50, 0, 1, 0, 0, 0, 4, 0, 0, 0, 1]);
+        assert_eq!(
+            decode_stream_with_limit(&stream, &dict, &ParseOptions::default(), 2).unwrap(),
+            [0xff; 2]
+        );
+    }
+
+    #[test]
+    fn test_bounded_pdf_jbig2_rejects_embedded_end_markers() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("JBIG2Decode".into())),
+        );
+        for marker in [
+            [0, 0, 0, 1, 49, 0, 1, 0, 0, 0, 0],
+            [0, 0, 0, 1, 51, 0, 0, 0, 0, 0, 0],
+        ] {
+            let mut stream = minimal_jbig2_page_stream(8, 8);
+            stream.extend_from_slice(&marker);
+            assert!(decode_stream_with_limit(&stream, &dict, &ParseOptions::default(), 8).is_err());
+        }
+    }
+
+    #[test]
+    fn test_bounded_pdf_jbig2_requires_global_segments_in_globals_stream() {
+        use crate::parser::objects::PdfStream;
+
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("JBIG2Decode".into())),
+        );
+        let mut stream = minimal_jbig2_page_stream(8, 8);
+        stream[3] = 1;
+        let global = [0, 0, 0, 0, 62, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0];
+        stream.extend_from_slice(&global);
+        assert!(decode_stream_with_limit(&stream, &dict, &ParseOptions::default(), 8).is_err());
+        stream.truncate(30);
+        let mut params = PdfDictionary::new();
+        params.insert(
+            "JBIG2Globals".into(),
+            PdfObject::Stream(PdfStream {
+                dict: PdfDictionary::new(),
+                data: global.to_vec(),
+            }),
+        );
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        assert_eq!(
+            decode_stream_with_limit(&stream, &dict, &ParseOptions::default(), 8).unwrap(),
+            [0xff; 8]
+        );
     }
 
     #[test]
@@ -1637,6 +1699,125 @@ mod tests {
     }
 
     #[test]
+    fn test_bounded_ccitt_unknown_rows_honors_exact_output_limit() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(0));
+        params.insert("Columns".into(), PdfObject::Integer(8));
+        params.insert("Rows".into(), PdfObject::Integer(0));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+
+        // Two five-bit white rows, followed by EOD fill to the byte boundary.
+        let encoded = [0x9c, 0xc0];
+        assert_eq!(
+            decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 2).unwrap(),
+            [0xff; 2]
+        );
+        assert!(decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 1).is_err());
+    }
+
+    #[test]
+    fn test_bounded_ccitt_stops_at_eod_before_declared_rows() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(0));
+        params.insert("Columns".into(), PdfObject::Integer(8));
+        params.insert("Rows".into(), PdfObject::Integer(2));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+
+        // One complete white row in five bits; the stream ends before Rows=2.
+        assert_eq!(
+            decode_stream_with_limit(&[0x98], &dict, &ParseOptions::default(), 1).unwrap(),
+            [0xff]
+        );
+        assert!(
+            decode_stream_with_limit(&[0x98, 0x00], &dict, &ParseOptions::default(), 2).is_err()
+        );
+    }
+
+    #[test]
+    fn bounded_ccitt_rejects_unaligned_codes_after_explicit_eol() {
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(0));
+        params.insert("Columns".into(), PdfObject::Integer(8));
+        params.insert("Rows".into(), PdfObject::Integer(2));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("EncodedByteAlign".into(), PdfObject::Boolean(true));
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        for required in [true, false] {
+            params.insert("EndOfLine".into(), PdfObject::Boolean(required));
+            dict.insert("DecodeParms".into(), PdfObject::Dictionary(params.clone()));
+            assert_eq!(
+                decode_stream_with_limit(
+                    &[0, 1, 0x98, 0, 1, 0x98],
+                    &dict,
+                    &ParseOptions::default(),
+                    2,
+                )
+                .unwrap(),
+                [0xff; 2]
+            );
+            let error = decode_stream_with_limit(
+                &[0, 1, 0x98, 0, 3, 0x30],
+                &dict,
+                &ParseOptions::default(),
+                2,
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("byte aligned"), "{error}");
+        }
+    }
+
+    #[test]
+    fn bounded_ccitt_public_filter_recovers_damaged_row_with_exact_limit() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(0));
+        params.insert("Columns".into(), PdfObject::Integer(8));
+        params.insert("Rows".into(), PdfObject::Integer(3));
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        params.insert("DamagedRowsBeforeError".into(), PdfObject::Integer(1));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params.clone()));
+
+        // Same strip as generate_ccitt_recovery_oracle.py: black, damaged, white.
+        let valid = [0x00, 0x13, 0x51, 0x40, 0x06, 0x60, 0x03, 0x30];
+        assert_eq!(
+            decode_stream_with_limit(&valid, &dict, &ParseOptions::default(), 3).unwrap(),
+            [0xff, 0x00, 0x00]
+        );
+        let encoded = [0x00, 0x13, 0x51, 0x40, 0x07, 0xfc, 0x00, 0x66];
+        assert_eq!(
+            decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 3).unwrap(),
+            [0xff, 0xff, 0x00]
+        );
+        assert!(decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 2).is_err());
+
+        params.insert("DamagedRowsBeforeError".into(), PdfObject::Integer(0));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        assert!(decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 3).is_err());
+    }
+
+    #[test]
     fn test_bounded_filter_chain_uses_decode_params_for_matching_filter() {
         let mut image_params = PdfDictionary::new();
         image_params.insert("K".into(), PdfObject::Integer(0));
@@ -1663,6 +1844,357 @@ mod tests {
         assert_eq!(
             decode_stream_with_limit(b"98>", &dict, &ParseOptions::default(), 1).unwrap(),
             [0xFF]
+        );
+    }
+
+    #[test]
+    fn bounded_ccitt_run_length_chain_uses_third_filter_parameters() {
+        let mut image_params = PdfDictionary::new();
+        image_params.insert("K".into(), PdfObject::Integer(0));
+        image_params.insert("Columns".into(), PdfObject::Integer(8));
+        image_params.insert("Rows".into(), PdfObject::Integer(1));
+        image_params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+
+        // ASCIIHex -> RunLength (literal 0x98, EOD) -> CCITT white-8.
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Array(PdfArray(vec![
+                PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+                PdfObject::Name(PdfName("RunLengthDecode".into())),
+                PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+            ])),
+        );
+        let decode_params = PdfArray(vec![
+            PdfObject::Null,
+            PdfObject::Null,
+            PdfObject::Dictionary(image_params),
+        ]);
+        dict.insert(
+            "DecodeParms".into(),
+            PdfObject::Array(decode_params.clone()),
+        );
+        let encoded = b"009880>";
+        // The largest intermediate is the three-byte RunLength stream.
+        assert_eq!(
+            decode_stream_with_limit(encoded, &dict, &ParseOptions::default(), 3).unwrap(),
+            [0xff]
+        );
+        let error = decode_stream_with_limit(encoded, &dict, &ParseOptions::default(), 2)
+            .expect_err("the three-byte intermediate must exceed the limit");
+        assert!(error.to_string().contains("Output limit"), "{error}");
+
+        let mut wrong_params = decode_params.0.clone();
+        wrong_params.swap(1, 2);
+        dict.insert(
+            "DecodeParms".into(),
+            PdfObject::Array(PdfArray(wrong_params)),
+        );
+        let error = decode_stream_with_limit(encoded, &dict, &ParseOptions::default(), 3)
+            .expect_err("CCITT must not inherit the preceding filter's parameters");
+        assert!(error.to_string().contains("CCITT"), "{error}");
+
+        // RunLength -> ASCIIHex -> CCITT: the byte filters must run in the
+        // declared order, since swapping them changes the encoded bytes.
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Array(PdfArray(vec![
+                PdfObject::Name(PdfName("RunLengthDecode".into())),
+                PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+                PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+            ])),
+        );
+        dict.insert(
+            "DecodeParms".into(),
+            PdfObject::Array(decode_params.clone()),
+        );
+        let reversed = [2, b'9', b'8', b'>', 128];
+        assert_eq!(
+            decode_stream_with_limit(&reversed, &dict, &ParseOptions::default(), 3).unwrap(),
+            [0xff]
+        );
+        let error = decode_stream_with_limit(&reversed, &dict, &ParseOptions::default(), 2)
+            .expect_err("the three-byte ASCIIHex intermediate must exceed the limit");
+        assert!(error.to_string().contains("Output limit"), "{error}");
+        let mut wrong_params = decode_params.0.clone();
+        wrong_params.swap(1, 2);
+        dict.insert(
+            "DecodeParms".into(),
+            PdfObject::Array(PdfArray(wrong_params)),
+        );
+        let error = decode_stream_with_limit(&reversed, &dict, &ParseOptions::default(), 3)
+            .expect_err("CCITT must use its own DecodeParms entry");
+        assert!(error.to_string().contains("CCITT"), "{error}");
+    }
+
+    #[test]
+    fn bounded_ccitt_flate_and_asciihex_chains_keep_filter_order_and_parameters() {
+        use flate2::{write::ZlibEncoder, Compression};
+        use std::io::Write;
+
+        let mut image_params = PdfDictionary::new();
+        image_params.insert("K".into(), PdfObject::Integer(0));
+        image_params.insert("Columns".into(), PdfObject::Integer(8));
+        image_params.insert("Rows".into(), PdfObject::Integer(1));
+        image_params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "DecodeParms".into(),
+            PdfObject::Array(PdfArray(vec![
+                PdfObject::Null,
+                PdfObject::Null,
+                PdfObject::Dictionary(image_params),
+            ])),
+        );
+        let filters = |first: &str, second: &str| {
+            PdfObject::Array(PdfArray(vec![
+                PdfObject::Name(PdfName(first.into())),
+                PdfObject::Name(PdfName(second.into())),
+                PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+            ]))
+        };
+
+        // Flate -> ASCIIHex -> CCITT: the Flate stream expands to "98>".
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(b"98>").unwrap();
+        let flate_asciihex = encoder.finish().unwrap();
+        dict.insert("Filter".into(), filters("FlateDecode", "ASCIIHexDecode"));
+        assert_eq!(
+            decode_stream_with_limit(&flate_asciihex, &dict, &ParseOptions::default(), 3).unwrap(),
+            [0xff]
+        );
+        assert!(
+            decode_stream_with_limit(&flate_asciihex, &dict, &ParseOptions::default(), 2).is_err()
+        );
+
+        // ASCIIHex -> Flate -> CCITT: the hex stream expands to zlib bytes.
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&[0x98]).unwrap();
+        let compressed_fax = encoder.finish().unwrap();
+        let asciihex_flate = format!(
+            "{}>",
+            compressed_fax
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+        dict.insert("Filter".into(), filters("ASCIIHexDecode", "FlateDecode"));
+        assert_eq!(
+            decode_stream_with_limit(
+                asciihex_flate.as_bytes(),
+                &dict,
+                &ParseOptions::default(),
+                compressed_fax.len()
+            )
+            .unwrap(),
+            [0xff]
+        );
+        assert!(decode_stream_with_limit(
+            asciihex_flate.as_bytes(),
+            &dict,
+            &ParseOptions::default(),
+            compressed_fax.len() - 1
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn bounded_ccitt_filter_chain_preserves_non_aligned_pixels_and_polarity() {
+        use fax::{encoder::Encoder, Color, VecWriter};
+
+        let pixels = [
+            Color::Black,
+            Color::White,
+            Color::Black,
+            Color::White,
+            Color::Black,
+        ];
+        let mut encoder = Encoder::new(VecWriter::new());
+        encoder.encode_line(pixels.into_iter(), 5).unwrap();
+        let encoded = encoder.finish().unwrap().finish();
+        let ascii_hex = format!(
+            "{}>",
+            encoded
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+
+        for (black_is_one, expected) in [(true, 0xa8), (false, 0x50)] {
+            let mut image_params = PdfDictionary::new();
+            image_params.insert("K".into(), PdfObject::Integer(-1));
+            image_params.insert("Columns".into(), PdfObject::Integer(5));
+            image_params.insert("Rows".into(), PdfObject::Integer(0));
+            image_params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+            image_params.insert("BlackIs1".into(), PdfObject::Boolean(black_is_one));
+
+            let mut dict = PdfDictionary::new();
+            dict.insert(
+                "Filter".into(),
+                PdfObject::Array(PdfArray(vec![
+                    PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+                    PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+                ])),
+            );
+            dict.insert(
+                "DecodeParms".into(),
+                PdfObject::Array(PdfArray(vec![
+                    PdfObject::Null,
+                    PdfObject::Dictionary(image_params),
+                ])),
+            );
+            assert_eq!(
+                decode_stream_with_limit(
+                    ascii_hex.as_bytes(),
+                    &dict,
+                    &ParseOptions::default(),
+                    encoded.len(),
+                )
+                .unwrap(),
+                [expected],
+                "BlackIs1={black_is_one}"
+            );
+        }
+    }
+
+    #[test]
+    fn bounded_ccitt_accepts_libtiff_fill_bits_before_group3_eol() {
+        let fixture = include_str!("../../tests/fixtures/issue882/ccitt-group3-libtiff.txt");
+        let line = fixture
+            .lines()
+            .find(|line| line.starts_with("mode=0 align=1 width=1 "))
+            .unwrap();
+        let mut fields = line.split_whitespace().skip(3);
+        let decode_hex = |value: &str| {
+            value
+                .as_bytes()
+                .chunks_exact(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let encoded = decode_hex(fields.next().unwrap().strip_prefix("encoded=").unwrap());
+        let expected = decode_hex(fields.next().unwrap().strip_prefix("expected=").unwrap());
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(0));
+        params.insert("Columns".into(), PdfObject::Integer(1));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("EncodedByteAlign".into(), PdfObject::Boolean(true));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        for rows in [0, 12] {
+            let mut image_params = params.clone();
+            image_params.insert("Rows".into(), PdfObject::Integer(rows));
+            let mut dict = PdfDictionary::new();
+            dict.insert(
+                "Filter".into(),
+                PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+            );
+            dict.insert("DecodeParms".into(), PdfObject::Dictionary(image_params));
+            assert_eq!(
+                decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), expected.len())
+                    .unwrap(),
+                expected,
+                "Rows={rows}"
+            );
+            assert!(decode_stream_with_limit(
+                &encoded,
+                &dict,
+                &ParseOptions::default(),
+                expected.len() - 1
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn bounded_ccitt_mixed_group3_accepts_rows_without_optional_eol() {
+        // One 1D white row followed by one 2D V(0) white row, without EOLs.
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(2));
+        params.insert("Columns".into(), PdfObject::Integer(8));
+        params.insert("Rows".into(), PdfObject::Integer(2));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params.clone()));
+        assert_eq!(
+            decode_stream_with_limit(&[0b1100_1101], &dict, &ParseOptions::default(), 2).unwrap(),
+            [0xff, 0xff]
+        );
+        // Poppler's image extraction of the same 1D/2D strip yields these
+        // contrasting white/black rows without an EOL marker.
+        assert_eq!(
+            decode_stream_with_limit(&[0xcc, 0x4d, 0x45], &dict, &ParseOptions::default(), 2,)
+                .unwrap(),
+            [0xff, 0x00]
+        );
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params.clone()));
+        assert!(
+            decode_stream_with_limit(&[0b1100_1101], &dict, &ParseOptions::default(), 2).is_err()
+        );
+        assert!(
+            decode_stream_with_limit(&[0xcc, 0x4d, 0x45], &dict, &ParseOptions::default(), 2)
+                .is_err()
+        );
+        params.insert("EndOfLine".into(), PdfObject::Boolean(false));
+        params.insert("EncodedByteAlign".into(), PdfObject::Boolean(true));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        assert_eq!(
+            decode_stream_with_limit(
+                &[0xcc, 0x13, 0x51, 0x40],
+                &dict,
+                &ParseOptions::default(),
+                2,
+            )
+            .unwrap(),
+            [0xff, 0x00]
+        );
+        assert!(decode_stream_with_limit(
+            &[0xce, 0x13, 0x51, 0x40],
+            &dict,
+            &ParseOptions::default(),
+            2,
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("nonzero encoded byte alignment bit"));
+    }
+
+    #[test]
+    fn bounded_ccitt_group4_optional_eol_matches_extracted_pixels() {
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(-1));
+        params.insert("Columns".into(), PdfObject::Integer(8));
+        params.insert("Rows".into(), PdfObject::Integer(2));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params.clone()));
+        // Both strips extract as white then black with Poppler 24.02.0.
+        let without_eol = [0x93, 0x51, 0x40];
+        let with_eol = [0x00, 0x18, 0x00, 0x93, 0x51, 0x40];
+        for encoded in [without_eol.as_slice(), with_eol.as_slice()] {
+            assert_eq!(
+                decode_stream_with_limit(encoded, &dict, &ParseOptions::default(), 2).unwrap(),
+                [0xff, 0x00]
+            );
+        }
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        assert!(
+            decode_stream_with_limit(&without_eol, &dict, &ParseOptions::default(), 2).is_err()
+        );
+        assert_eq!(
+            decode_stream_with_limit(&with_eol, &dict, &ParseOptions::default(), 2).unwrap(),
+            [0xff, 0x00]
         );
     }
 

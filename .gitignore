@@ -138,8 +138,7 @@ Thumbs.db
 *_old.rs
 
 # Test output logs
-test_output.log
-*_test.log
+*.log
 
 # Keep GitHub workflows
 !.github/
@@ -151,7 +150,6 @@ tools/pdf-analysis/
 pdf_analysis_*.json
 pdf_compatibility_*.json
 test_render_output.png
-batch_analysis_output.log
 
 # Temporary analysis outputs
 analysis_*.txt

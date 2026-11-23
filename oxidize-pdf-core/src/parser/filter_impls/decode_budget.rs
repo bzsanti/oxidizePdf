@@ -212,6 +212,18 @@ impl DecodeBudget {
         self.budget.borrow().remaining(resource)
     }
 
+    pub fn ensure_available(&self, resource: LimitKind, amount: u64) -> DecodeResult<()> {
+        let budget = self.budget.borrow();
+        let resource_limit = limit(budget.limits, resource);
+        if amount > budget.remaining(resource) {
+            return Err(DecodeError::ResourceLimit {
+                resource,
+                limit: resource_limit,
+            });
+        }
+        Ok(())
+    }
+
     pub fn charge(&mut self, bytes: usize) -> DecodeResult<()> {
         self.reserve(&[(LimitKind::Allocation, bytes as u64)])
     }

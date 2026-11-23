@@ -9,6 +9,7 @@ pub(super) fn decode(data: &[u8], budget: &mut DecodeBudget) -> DecodeResult<Vec
         .get(cursor)
         .ok_or_else(|| invalid("truncated colour palette flags"))?;
     cursor += 1;
+    budget.reserve(&[(super::LimitKind::Work, 1)])?;
     if first_flags & 0xe0 != 0 {
         return Err(invalid("reserved colour palette flags"));
     }
@@ -21,16 +22,12 @@ pub(super) fn decode(data: &[u8], budget: &mut DecodeBudget) -> DecodeResult<Vec
     // Later flag octets are reserved by Amendment 3. Accept the extensible
     // field only when those currently undefined bits are zero.
     let mut flags = first_flags;
-    let mut extension_octets = 0;
     while flags & 1 != 0 {
-        if extension_octets == 7 {
-            return Err(invalid("colour palette flags exceed eight octets"));
-        }
         flags = *data
             .get(cursor)
             .ok_or_else(|| invalid("truncated extended colour palette flags"))?;
         cursor += 1;
-        extension_octets += 1;
+        budget.reserve(&[(super::LimitKind::Work, 1)])?;
         if flags & !1 != 0 {
             return Err(invalid("reserved extended colour palette flags"));
         }
@@ -39,6 +36,7 @@ pub(super) fn decode(data: &[u8], budget: &mut DecodeBudget) -> DecodeResult<Vec
     let header = data
         .get(cursor..cursor + 6)
         .ok_or_else(|| invalid("truncated colour palette header"))?;
+    budget.reserve(&[(super::LimitKind::Work, 6)])?;
     let components = usize::from(header[0]);
     let component_bytes = usize::from(header[1]);
     let values = u32::from_be_bytes(header[2..6].try_into().unwrap()) as usize;
@@ -60,7 +58,7 @@ pub(super) fn decode(data: &[u8], budget: &mut DecodeBudget) -> DecodeResult<Vec
     }
     budget.reserve(&[(
         super::LimitKind::Work,
-        u64::try_from(value_count).map_err(|_| DecodeError::AllocationFailed)?,
+        u64::try_from(payload_bytes).map_err(|_| DecodeError::AllocationFailed)?,
     )])?;
 
     let mut palette = budget.vector(values)?;
@@ -121,6 +119,59 @@ mod tests {
     }
 
     #[test]
+    fn wide_palette_components_charge_every_payload_byte() {
+        let cases: &[(&[u8], u64)] = &[
+            (
+                &[0, 3, 2, 0, 0, 0, 1, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc],
+                13,
+            ),
+            (
+                &[0, 3, 4, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3],
+                19,
+            ),
+        ];
+        for &(data, exact_work) in cases {
+            let limits = DecodeLimits {
+                max_work: exact_work - 1,
+                ..DecodeLimits::default()
+            };
+            assert!(matches!(
+                decode_with_limits(data, limits),
+                Err(DecodeError::ResourceLimit {
+                    resource: super::super::LimitKind::Work,
+                    ..
+                })
+            ));
+            let limits = DecodeLimits {
+                max_work: exact_work,
+                ..DecodeLimits::default()
+            };
+            assert_eq!(decode_with_limits(data, limits).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn colour_palette_header_charges_all_six_bytes_of_work() {
+        let data = [0, 3, 1, 0, 0, 0, 1, 1, 2, 3];
+        let limits = DecodeLimits {
+            max_work: 9,
+            ..DecodeLimits::default()
+        };
+        assert!(matches!(
+            decode_with_limits(&data, limits),
+            Err(DecodeError::ResourceLimit {
+                resource: super::super::LimitKind::Work,
+                ..
+            })
+        ));
+        let limits = DecodeLimits {
+            max_work: 10,
+            ..DecodeLimits::default()
+        };
+        assert_eq!(decode_with_limits(&data, limits).unwrap().len(), 1);
+    }
+
+    #[test]
     fn rejects_truncation_bad_lengths_reserved_flags_and_work_overflow() {
         let valid = [0x00, 3, 1, 0, 0, 0, 1, 1, 2, 3];
         let extended_flags = [0x01, 0x00, 3, 1, 0, 0, 0, 1, 1, 2, 3];
@@ -137,5 +188,26 @@ mod tests {
         let mut no_work = DecodeLimits::default();
         no_work.max_work = 2;
         assert!(decode_with_limits(&valid, no_work).is_err());
+    }
+
+    #[test]
+    fn accepts_long_extended_flags_with_bounded_work() {
+        let mut data = vec![1; 9];
+        data.push(0);
+        data.extend_from_slice(&[3, 1, 0, 0, 0, 1, 1, 2, 3]);
+        let palette = decode_with_limits(&data, DecodeLimits::default()).unwrap();
+        assert_eq!(palette[0].samples, ComponentSamples::U8([1, 2, 3]));
+
+        let mut limits = DecodeLimits::default();
+        limits.max_work = 18;
+        assert!(matches!(
+            decode_with_limits(&data, limits),
+            Err(DecodeError::ResourceLimit {
+                resource: super::super::LimitKind::Work,
+                limit: 18
+            })
+        ));
+        limits.max_work = 19;
+        assert!(decode_with_limits(&data, limits).is_ok());
     }
 }

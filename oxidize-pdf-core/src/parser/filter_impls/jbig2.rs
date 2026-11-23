@@ -162,6 +162,7 @@ enum DecodedSegment {
     RegionBitmap {
         info: RegionSegmentInfo,
         bitmap: Bitmap,
+        colour: Option<PaletteColor>,
     },
     /// Extension payload accepted according to the bounded extension rules.
     Extension,

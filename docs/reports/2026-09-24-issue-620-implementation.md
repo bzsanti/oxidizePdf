@@ -2,6 +2,9 @@
 
 Issue: [#620](https://github.com/bzsanti/oxidizePdf/issues/620).
 
+Historical note: this report describes the local state before PR #628 was
+merged as `410358d8`. The core integration is present in `develop` and `main`.
+
 Implementation is complete locally in `fix/issue-620-serialization`, based on
 `e1792e83dbf0fdb42f65742fbc705dc8de906e25`. The user created this worktree next
 to the original repository and explicitly authorized edits to the affected

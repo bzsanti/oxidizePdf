@@ -71,7 +71,9 @@ impl BoundedDecoder {
         for reference in references {
             let dict = match self.segments.get(reference) {
                 Some(DecodedSegment::SymbolDictionary(dict)) => dict,
-                Some(DecodedSegment::HuffmanTable(_)) => continue,
+                Some(DecodedSegment::HuffmanTable(_) | DecodedSegment::ColourPalette(_)) => {
+                    continue
+                }
                 _ => return Err(invalid("expected dictionary or Huffman table reference")),
             };
             count = count
@@ -87,18 +89,36 @@ impl BoundedDecoder {
         Ok(symbols)
     }
 
-    fn store_region(
+    pub(super) fn store_region(
         &mut self,
         header: &Jbig2SegmentHeader,
         info: RegionSegmentInfo,
         bitmap: Bitmap,
+        colour: Option<colour::ColourLayerPixels>,
     ) -> DecodeResult<()> {
         match header.segment_type {
             4 | 20 | 36 | 40 => {
                 // All intermediate regions share the same bitmap representation.
+                let colour = match colour {
+                    Some(colour::ColourLayerPixels::Uniform(colour))
+                        if matches!(header.segment_type, 36 | 40) =>
+                    {
+                        Some(colour)
+                    }
+                    Some(_) => {
+                        return Err(invalid(
+                            "intermediate colour region composition is not implemented",
+                        ));
+                    }
+                    None => None,
+                };
                 self.segments.insert(
                     header.segment_number,
-                    DecodedSegment::RegionBitmap { info, bitmap },
+                    DecodedSegment::RegionBitmap {
+                        info,
+                        bitmap,
+                        colour,
+                    },
                 );
             }
             _ => {
@@ -106,13 +126,83 @@ impl BoundedDecoder {
                     .pages
                     .get_mut(&header.page_association)
                     .ok_or_else(|| invalid("region has no associated page"))?;
-                let operator = if page.info.default_operator_override {
+                let operator = if matches!(header.segment_type, 42 | 43)
+                    || page.info.default_operator_override
+                {
                     info.combination_operator
                 } else {
                     page.info.combination_operator
                 };
+                let colour = if page.info.may_contain_color && colour.is_none() {
+                    if operator != CombinationOperator::Replace {
+                        return Err(invalid("colour page region composition is not implemented"));
+                    }
+                    // A bilevel immediate region has black foreground and
+                    // transparent background on a colour-capable page.
+                    Some(colour::ColourLayerPixels::Uniform(colour::black()))
+                } else {
+                    colour
+                };
+                let region_bottom = if page.info.is_striped
+                    && info.x < page.info.width
+                    && info.y < page.info.height
+                {
+                    Some(
+                        info.y
+                            .checked_add(bitmap.height())
+                            .ok_or_else(|| invalid("region height overflows striped page"))?,
+                    )
+                } else {
+                    None
+                };
+                if let Some(bottom) = region_bottom {
+                    if page.last_stripe_end().is_some_and(|last| info.y <= last) {
+                        return Err(invalid("region modifies a closed stripe"));
+                    }
+                    let clipped_bottom = bottom.min(page.info.height);
+                    page.record_region_bottom(clipped_bottom);
+                    if page.info.height == u32::MAX {
+                        page.reserve_output_height(bottom, &mut self.budget)?;
+                        page.grow_checked(bottom, &mut self.budget)?;
+                    }
+                }
+                let composed_pixels = if info.x > i32::MAX as u32 || info.y > i32::MAX as u32 {
+                    0
+                } else {
+                    let visible_width = bitmap.width().min(page.info.width.saturating_sub(info.x));
+                    let visible_height = bitmap
+                        .height()
+                        .min(page.current_height().saturating_sub(info.y));
+                    u64::from(visible_width) * u64::from(visible_height)
+                };
+                self.budget.reserve(&[(LimitKind::Work, composed_pixels)])?;
                 page.compose_region(&bitmap, info.x, info.y, operator);
                 page.mark_region_after_stripe();
+                if let Some(colour) = colour {
+                    if !self.coloured_regions.contains_key(&header.page_association) {
+                        self.budget
+                            .charge(std::mem::size_of::<(u32, Vec<colour::ColourLayer>)>() + 128)?;
+                        self.coloured_regions
+                            .try_reserve(1)
+                            .map_err(|_| DecodeError::AllocationFailed)?;
+                        self.coloured_regions
+                            .insert(header.page_association, Vec::new());
+                    }
+                    let layers = self
+                        .coloured_regions
+                        .get_mut(&header.page_association)
+                        .unwrap();
+                    self.budget
+                        .charge(std::mem::size_of::<colour::ColourLayer>() + 128)?;
+                    layers
+                        .try_reserve(1)
+                        .map_err(|_| DecodeError::AllocationFailed)?;
+                    layers.push(colour::ColourLayer {
+                        info,
+                        bitmap,
+                        pixels: colour,
+                    });
+                }
             }
         }
         Ok(())
@@ -217,6 +307,29 @@ impl BoundedDecoder {
             Vec::new()
         };
         let num_instances = fields.integer()?;
+        let (entropy_data, colours) = if data[16] & 8 != 0 {
+            let (entropy_data, ids) =
+                colour::text_colour_ids(fields.0, num_instances, &mut self.budget)?;
+            let mut colours = self.budget.vector(ids.len())?;
+            for id in ids {
+                colours.push(self.generic_colour(header, u32::from(id))?);
+            }
+            (entropy_data, Some(colours))
+        } else {
+            (fields.0, None)
+        };
+        if colours.is_none()
+            && header.referred_to_segments.iter().any(|reference| {
+                matches!(
+                    self.segments.get(reference),
+                    Some(DecodedSegment::ColourPalette(_))
+                )
+            })
+        {
+            return Err(invalid(
+                "bilevel text region cannot refer to colour palettes",
+            ));
+        }
         let available_symbols = self.referred_symbols(&header.referred_to_segments)?;
         let custom = referred_tables(
             &self.segments,
@@ -235,8 +348,25 @@ impl BoundedDecoder {
             at_pixels,
             huffman_tables,
         };
-        let bitmap = text_region::decode_with_tables(fields.0, &params, &custom, &mut self.budget)?;
-        self.store_region(header, info, bitmap)
+        if let Some(colours) = colours {
+            let (bitmap, pixels) = text_region::bounded::decode_with_colours(
+                entropy_data,
+                &params,
+                &custom,
+                &colours,
+                &mut self.budget,
+            )?;
+            self.store_region(
+                header,
+                info,
+                bitmap,
+                Some(colour::ColourLayerPixels::Indexed(pixels)),
+            )
+        } else {
+            let bitmap =
+                text_region::decode_with_tables(entropy_data, &params, &custom, &mut self.budget)?;
+            self.store_region(header, info, bitmap, None)
+        }
     }
 
     pub(super) fn process_pattern_dict(
@@ -279,7 +409,7 @@ impl BoundedDecoder {
             dict,
             &mut self.budget,
         )?;
-        self.store_region(header, info, bitmap)
+        self.store_region(header, info, bitmap, None)
     }
 
     pub(super) fn process_generic_region(
@@ -308,6 +438,11 @@ impl BoundedDecoder {
         {
             return Err(invalid("unsupported generic region flags"));
         }
+        if is_extended && !self.allow_extended_generic {
+            return Err(invalid(
+                "extended generic template is not declared in the JBIG2 file header",
+            ));
+        }
         let at_pixels = if is_mmr {
             Vec::new()
         } else if is_extended {
@@ -324,6 +459,25 @@ impl BoundedDecoder {
             at_pixels,
             default_pixel: 0,
         };
+        let colour = if data[16] & 8 != 0 {
+            let bytes = fields
+                .0
+                .get(fields.0.len().saturating_sub(4)..)
+                .filter(|bytes| bytes.len() == 4)
+                .ok_or_else(|| invalid("truncated generic foreground colour ID"))?;
+            let id = u32::from_be_bytes(bytes.try_into().unwrap());
+            fields.0 = &fields.0[..fields.0.len() - 4];
+            Some(colour::ColourLayerPixels::Uniform(
+                self.generic_colour(header, id)?,
+            ))
+        } else {
+            if !header.referred_to_segments.is_empty() {
+                return Err(invalid(
+                    "bilevel generic region cannot refer to colour palettes",
+                ));
+            }
+            None
+        };
         let bitmap = if info.height == 0 {
             self.budget.charge(128)?;
             Bitmap::new(info.width, 0)?
@@ -334,7 +488,7 @@ impl BoundedDecoder {
                 generic_bounded::decode(fields.0, &params, &mut self.budget)?
             }
         };
-        self.store_region(header, info, bitmap)
+        self.store_region(header, info, bitmap, colour)
     }
 
     pub(super) fn process_refinement_region(
@@ -356,10 +510,13 @@ impl BoundedDecoder {
             Vec::new()
         };
 
-        let reference = if let Some(&reference_number) = header.referred_to_segments.first() {
+        let (reference, reference_colour) = if let Some(&reference_number) =
+            header.referred_to_segments.first()
+        {
             let Some(DecodedSegment::RegionBitmap {
                 info: reference_info,
                 bitmap,
+                colour,
             }) = self.segments.get(&reference_number)
             else {
                 return Err(invalid(
@@ -383,13 +540,14 @@ impl BoundedDecoder {
                     "refinement region differs from its reference region",
                 ));
             }
+            self.budget.pixels(info.width, info.height)?;
             let mut reference_copy = self.budget.allocate_bitmap(info.width, info.height, 0)?;
             for y in 0..info.height {
                 for x in 0..info.width {
                     reference_copy.set_pixel(x, y, bitmap.get_pixel(x, y));
                 }
             }
-            reference_copy
+            (reference_copy, colour.clone())
         } else {
             if info.combination_operator != CombinationOperator::Replace {
                 return Err(invalid(
@@ -400,7 +558,10 @@ impl BoundedDecoder {
                 .pages
                 .get(&header.page_association)
                 .ok_or_else(|| invalid("refinement region has no associated page"))?;
-            let mut reference = self.budget.allocate_bitmap(info.width, info.height, 0)?;
+            self.budget.pixels(info.width, info.height)?;
+            let mut reference =
+                self.budget
+                    .allocate_bitmap(info.width, info.height, page.info.default_pixel)?;
             for y in 0..info.height {
                 for x in 0..info.width {
                     let source_x = u64::from(info.x) + u64::from(x);
@@ -416,7 +577,7 @@ impl BoundedDecoder {
                     }
                 }
             }
-            reference
+            (reference, None)
         };
 
         let mut decoder = MQDecoder::new_strict(fields.0)?;
@@ -434,7 +595,12 @@ impl BoundedDecoder {
             &mut self.budget,
         )?;
         decoder.ensure_terminated()?;
-        self.store_region(header, info, bitmap)
+        self.store_region(
+            header,
+            info,
+            bitmap,
+            reference_colour.map(colour::ColourLayerPixels::Uniform),
+        )
     }
 }
 

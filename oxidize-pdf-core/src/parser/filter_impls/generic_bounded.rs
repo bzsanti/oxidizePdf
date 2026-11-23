@@ -2,7 +2,7 @@
 use super::decode_budget::{invalid, DecodeBudget};
 use super::generic_region::{AtPixel, Bitmap, GenericRegionParams, Template};
 use super::mq_coder::{MQContext, MQDecoder};
-use crate::parser::filter_impls::jbig2::contracts::DecodeResult;
+use crate::parser::filter_impls::jbig2::{contracts::DecodeResult, LimitKind};
 use crate::parser::objects::{PdfDictionary, PdfObject};
 
 pub(super) fn context_bits(template: Template) -> usize {
@@ -226,7 +226,9 @@ fn decode_mode(
             return Err(invalid("extended template is not valid with MMR"));
         }
         let size = budget.bitmap(params.width, params.height)?;
-        budget.charge(4 * params.width as usize + 4)?;
+        let scratch = super::ccitt_bounded::scratch_bytes(params.width as usize)?;
+        budget.charge(scratch)?;
+        budget.reserve(&[(LimitKind::Work, (data.len() as u64).saturating_mul(8))])?;
         let mut dict = PdfDictionary::new();
         dict.insert("K".into(), PdfObject::Integer(-1));
         dict.insert(
@@ -236,7 +238,7 @@ fn decode_mode(
         dict.insert("Rows".into(), PdfObject::Integer(i64::from(params.height)));
         dict.insert("EndOfBlock".into(), PdfObject::Boolean(false));
         dict.insert("BlackIs1".into(), PdfObject::Boolean(true));
-        let packed = super::ccitt_bounded::decode(data, Some(&dict), size)?;
+        let packed = super::ccitt_bounded::decode_jbig2_mmr(data, Some(&dict), size)?;
         if packed.len() != size {
             return Err(invalid("generic MMR size mismatch"));
         }
@@ -333,5 +335,90 @@ mod allocation_tests {
             (bitmap.width(), bitmap.height(), bitmap.data().len()),
             (70_000, 1, 8_750)
         );
+    }
+
+    #[test]
+    fn mmr_primitive_accounts_for_wide_transition_tables() {
+        let params = GenericRegionParams {
+            width: 8,
+            height: 1,
+            is_mmr: true,
+            ..Default::default()
+        };
+        // One bitmap byte plus its 128-byte reservation; the row and two
+        // ten-entry u32 transition tables require another 88 bytes.
+        for (limit, success) in [(216, false), (217, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_allocation_bytes: limit,
+                    ..DecodeLimits::default()
+                },
+                1,
+            )
+            .unwrap();
+            let result = decode(&[0x80], &params, &mut budget);
+            if success {
+                assert_eq!(result.unwrap().data(), &[0]);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Allocation,
+                        ..
+                    })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn jbig2_mmr_rejects_t6_uncompressed_extension() {
+        // T.6 extension 111, followed by raw pixels and a valid exit. The
+        // PDF CCITT decoder accepts this row; T.88 §6.2.6 forbids extensions.
+        let data = [0x03, 0xd0, 0x03, 0x39, 0xa8];
+        let params = GenericRegionParams {
+            width: 8,
+            height: 1,
+            is_mmr: true,
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        assert!(matches!(
+            decode(&data, &params, &mut budget),
+            Err(DecodeError::InvalidData(_))
+        ));
+    }
+
+    #[test]
+    fn jbig2_mmr_charges_encoded_input_work() {
+        let data = [0x80]; // T.6 V(0), one white row.
+        let params = GenericRegionParams {
+            width: 8,
+            height: 1,
+            is_mmr: true,
+            ..Default::default()
+        };
+        for (work, success) in [(15, false), (16, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: work,
+                    ..DecodeLimits::default()
+                },
+                data.len(),
+            )
+            .unwrap();
+            let result = decode(&data, &params, &mut budget);
+            if success {
+                assert_eq!(result.unwrap().data(), &[0]);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+            }
+        }
     }
 }

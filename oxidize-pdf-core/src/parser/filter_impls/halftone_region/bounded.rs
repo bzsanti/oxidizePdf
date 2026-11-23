@@ -1,5 +1,6 @@
 use super::*;
 use crate::parser::filter_impls::jbig2::contracts::DecodeResult;
+use crate::parser::filter_impls::jbig2::{DecodeError, LimitKind};
 use crate::parser::filter_impls::{
     decode_budget::{invalid, DecodeBudget},
     generic_bounded::{arithmetic_pixels, context_bits},
@@ -11,16 +12,22 @@ pub(crate) fn decode_patterns(
     flags: &PatternDictFlags,
     budget: &mut DecodeBudget,
 ) -> DecodeResult<PatternDictionary> {
-    let count = flags
-        .gray_max
-        .checked_add(1)
-        .filter(|count| *count <= 65_535)
-        .ok_or_else(|| invalid("pattern count exceeds limit"))?;
+    let count64 = u64::from(flags.gray_max) + 1;
     let pw = u32::from(flags.pattern_width);
     let ph = u32::from(flags.pattern_height);
-    let width = pw
-        .checked_mul(count)
-        .ok_or_else(|| invalid("collective pattern width overflow"))?;
+    if pw == 0 || ph == 0 {
+        return Err(invalid("zero pattern dimension"));
+    }
+    let width64 = u64::from(pw) * count64;
+    budget.ensure_available(LimitKind::Work, width64 * u64::from(ph))?;
+    let width = u32::try_from(width64).map_err(|_| DecodeError::ResourceLimit {
+        resource: LimitKind::Work,
+        limit: u64::from(u32::MAX),
+    })?;
+    let count = u32::try_from(count64).map_err(|_| DecodeError::ResourceLimit {
+        resource: LimitKind::Work,
+        limit: u64::from(u32::MAX),
+    })?;
     let collective = if flags.uses_mmr {
         let params = GenericRegionParams {
             width,
@@ -54,6 +61,7 @@ pub(crate) fn decode_patterns(
         decoder.ensure_terminated()?;
         collective
     };
+    budget.reserve(&[(LimitKind::Work, u64::from(width) * u64::from(ph))])?;
     let mut dict = PatternDictionary::new(flags.pattern_width, flags.pattern_height);
     dict.patterns = budget.vector(count as usize)?;
     for i in 0..count {
@@ -85,8 +93,12 @@ pub(crate) fn decode_halftone(
     if f.uses_mmr && (f.enable_skip || f.template != Template::Template0) {
         return Err(invalid("invalid MMR halftone flags"));
     }
+    let cells = u64::from(gw) * u64::from(gh);
+    let size = usize::try_from(cells).map_err(|_| DecodeError::ResourceLimit {
+        resource: LimitKind::Allocation,
+        limit: usize::MAX as u64,
+    })?;
     let mut previous = budget.allocate_bitmap(gw, gh, 0)?;
-    let size = gw as usize * gh as usize;
     let position = |x: u32, y: u32| {
         let rx = i64::from(f.grid_vector_x);
         let ry = i64::from(f.grid_vector_y);
@@ -98,6 +110,7 @@ pub(crate) fn decode_halftone(
     let first = patterns.get_pattern(0).unwrap();
     let mut skip = budget.repeat(size, false)?;
     if f.enable_skip {
+        budget.reserve(&[(LimitKind::Work, cells)])?;
         for y in 0..gh {
             for x in 0..gw {
                 let (px, py) = position(x, y);
@@ -109,10 +122,17 @@ pub(crate) fn decode_halftone(
         }
     }
     let planes = usize::BITS - (count - 1).leading_zeros();
+    if f.uses_mmr && planes > 0 {
+        budget.reserve(&[(LimitKind::Work, (data.len() as u64).saturating_mul(8))])?;
+    }
     let mut values = budget.repeat(size, 0u32)?;
     let mut offset = 0;
     let context_count = 1 << context_bits(f.template);
-    let mut contexts = budget.repeat(context_count, MQContext::new())?;
+    let mut contexts = if f.uses_mmr || planes == 0 {
+        Vec::new()
+    } else {
+        budget.repeat(context_count, MQContext::new())?
+    };
     let mut arithmetic = if !f.uses_mmr && planes > 0 {
         Some(MQDecoder::new_strict(data)?)
     } else {
@@ -158,8 +178,8 @@ pub(crate) fn decode_halftone(
             }
             dict.insert("BlackIs1".into(), PdfObject::Boolean(true));
             let packed_size = budget.bitmap(gw, gh)?;
-            budget.charge(gw as usize * 4 + 4)?;
-            let (bytes, consumed) = super::super::ccitt_bounded::decode_with_consumed(
+            budget.charge(super::super::ccitt_bounded::scratch_bytes(gw as usize)?)?;
+            let (bytes, consumed) = super::super::ccitt_bounded::decode_jbig2_mmr_with_consumed(
                 &data[offset..],
                 Some(&dict),
                 packed_size,
@@ -170,6 +190,10 @@ pub(crate) fn decode_halftone(
             offset += consumed;
             Bitmap::from_budgeted_data(gw, gh, bytes)
         };
+        budget.reserve(&[
+            (LimitKind::Work, plane.data().len() as u64),
+            (LimitKind::Work, cells),
+        ])?;
         for (byte, previous) in plane.data_mut().iter_mut().zip(previous.data()) {
             *byte ^= *previous;
         }
@@ -184,7 +208,11 @@ pub(crate) fn decode_halftone(
     if let Some(decoder) = arithmetic.as_ref() {
         decoder.ensure_terminated()?;
     }
+    if (f.uses_mmr || planes == 0) && offset != data.len() {
+        return Err(invalid("trailing halftone data"));
+    }
     let mut bitmap = budget.allocate_bitmap(width, height, f.default_pixel)?;
+    budget.reserve(&[(LimitKind::Work, cells)])?;
     for y in 0..gh {
         for x in 0..gw {
             let index = y as usize * gw as usize + x as usize;
@@ -202,4 +230,383 @@ pub(crate) fn decode_halftone(
         }
     }
     Ok(bitmap)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::filter_impls::jbig2::{DecodeError, DecodeLimits, LimitKind};
+
+    #[test]
+    fn pattern_count_above_16_bits_is_limited_by_resources() {
+        let flags = PatternDictFlags {
+            uses_mmr: true,
+            pattern_width: 1,
+            pattern_height: 1,
+            gray_max: 65_535,
+            ..PatternDictFlags::default()
+        };
+        let mut budget = DecodeBudget::configured(
+            DecodeLimits {
+                max_work: 65_535,
+                ..DecodeLimits::default()
+            },
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            decode_patterns(&[], &flags, &mut budget),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Work,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn maximum_graymax_is_a_resource_case() {
+        let flags = PatternDictFlags {
+            uses_mmr: true,
+            pattern_width: 1,
+            pattern_height: 1,
+            gray_max: u32::MAX,
+            ..PatternDictFlags::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 0).unwrap();
+        assert!(matches!(
+            decode_patterns(&[], &flags, &mut budget),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Work,
+                limit: 268_435_456
+            })
+        ));
+
+        let mut unlimited_work = DecodeBudget::configured(
+            DecodeLimits {
+                max_work: u64::MAX,
+                ..DecodeLimits::default()
+            },
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            decode_patterns(&[], &flags, &mut unlimited_work),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Work,
+                limit: 4_294_967_295
+            })
+        ));
+    }
+
+    #[test]
+    fn arithmetic_pattern_dictionary_accepts_65536_patterns() {
+        // ITU T.88 sample MQ encoder (2018), H.2 calibrated: 65,536
+        // context-zero decisions of zero, followed by Figure E.11 termination.
+        let data = [0xab, 0xff, 0x7f, 0xff, 0xac];
+        let flags = PatternDictFlags {
+            uses_mmr: false,
+            template: Template::Template3,
+            pattern_width: 1,
+            pattern_height: 1,
+            gray_max: 65_535,
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        let patterns = decode_patterns(&data, &flags, &mut budget).unwrap();
+        assert_eq!(patterns.pattern_count(), 65_536);
+        assert!(patterns
+            .patterns
+            .iter()
+            .all(|pattern| pattern.get_pixel(0, 0) == 0));
+    }
+
+    #[test]
+    fn mmr_pattern_dictionary_accepts_65536_patterns() {
+        // T.6 vertical-0 mode for an all-white row, padded to one byte.
+        let data = [0x80];
+        let flags = PatternDictFlags {
+            uses_mmr: true,
+            pattern_width: 1,
+            pattern_height: 1,
+            gray_max: 65_535,
+            ..PatternDictFlags::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        let patterns = decode_patterns(&data, &flags, &mut budget).unwrap();
+        assert_eq!(patterns.pattern_count(), 65_536);
+        assert!(patterns
+            .patterns
+            .iter()
+            .all(|pattern| pattern.get_pixel(0, 0) == 0));
+    }
+
+    #[test]
+    fn pattern_dictionary_charges_collective_bitmap_split_work() {
+        let flags = PatternDictFlags {
+            uses_mmr: true,
+            pattern_width: 1,
+            pattern_height: 1,
+            gray_max: 0,
+            ..PatternDictFlags::default()
+        };
+        // One white T.6 row. Decoding and allocating consume ten work units;
+        // extracting the pattern consumes one more.
+        for (limit, succeeds) in [(10, false), (11, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: limit,
+                    ..DecodeLimits::default()
+                },
+                1,
+            )
+            .unwrap();
+            let result = decode_patterns(&[0x80], &flags, &mut budget);
+            if succeeds {
+                assert_eq!(result.unwrap().get_pattern(0).unwrap().get_pixel(0, 0), 0);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn libtiff_mmr_collective_bitmap_splits_into_sixteen_patterns() {
+        let data = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/pattern-mmr-4x4x16.mmr"
+        ));
+        let flags = PatternDictFlags {
+            uses_mmr: true,
+            pattern_width: 4,
+            pattern_height: 4,
+            gray_max: 15,
+            ..PatternDictFlags::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        let dictionary = decode_patterns(data, &flags, &mut budget).unwrap();
+        assert_eq!(dictionary.pattern_count(), 16);
+        for pattern_index in 0..16 {
+            let pattern = dictionary.get_pattern(pattern_index).unwrap();
+            for y in 0..4 {
+                for x in 0..4 {
+                    let expected = ((pattern_index >> ((x + y) % 4)) & 1) as u8;
+                    assert_eq!(
+                        pattern.get_pixel(x, y),
+                        expected,
+                        "pattern {pattern_index}, ({x},{y})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mmr_halftone_charges_transition_tables_without_mq_contexts() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let flags = HalftoneRegionFlags {
+            uses_mmr: true,
+            grid_width: 1,
+            grid_height: 1,
+            ..HalftoneRegionFlags::default()
+        };
+        // One T.6 white row and EOFB; no arithmetic contexts are needed.
+        let data = [0x80, 0x08, 0x00, 0x80];
+        for (limit, success) in [(672, false), (673, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_allocation_bytes: limit,
+                    ..DecodeLimits::default()
+                },
+                data.len(),
+            )
+            .unwrap();
+            let result = decode_halftone(&data, 1, 1, &flags, &patterns, &mut budget);
+            if success {
+                assert_eq!(result.unwrap().get_pixel(0, 0), 0);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Allocation,
+                        ..
+                    })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn mmr_halftone_charges_encoded_input_and_plane_merge_work() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let flags = HalftoneRegionFlags {
+            uses_mmr: true,
+            grid_width: 1,
+            grid_height: 1,
+            ..HalftoneRegionFlags::default()
+        };
+        let data = [0x80, 0x08, 0x00, 0x80];
+        // The packed XOR, plane merge, and final grid traversal consume one unit each.
+        for (work, success) in [(38, false), (39, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: work,
+                    ..DecodeLimits::default()
+                },
+                data.len(),
+            )
+            .unwrap();
+            let result = decode_halftone(&data, 1, 1, &flags, &patterns, &mut budget);
+            if success {
+                assert_eq!(result.unwrap().get_pixel(0, 0), 0);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn single_pattern_halftone_does_not_allocate_unused_mq_contexts() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let flags = HalftoneRegionFlags {
+            grid_width: 1,
+            grid_height: 1,
+            ..HalftoneRegionFlags::default()
+        };
+        for (limit, succeeds) in [(518, false), (519, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_allocation_bytes: limit,
+                    ..DecodeLimits::default()
+                },
+                0,
+            )
+            .unwrap();
+            let result = decode_halftone(&[], 1, 1, &flags, &patterns, &mut budget);
+            if succeeds {
+                assert_eq!(result.unwrap().get_pixel(0, 0), 0);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Allocation,
+                        ..
+                    })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn skipped_halftone_grid_charges_mask_and_render_scans() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let flags = HalftoneRegionFlags {
+            enable_skip: true,
+            grid_width: 1,
+            grid_height: 1,
+            grid_offset_x: 512,
+            ..HalftoneRegionFlags::default()
+        };
+        for (limit, succeeds) in [(3, false), (4, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: limit,
+                    ..DecodeLimits::default()
+                },
+                0,
+            )
+            .unwrap();
+            let result = decode_halftone(&[], 1, 1, &flags, &patterns, &mut budget);
+            if succeeds {
+                assert_eq!(result.unwrap().get_pixel(0, 0), 0);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn zero_plane_halftone_rejects_unused_payload() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let flags = HalftoneRegionFlags {
+            grid_width: 1,
+            grid_height: 1,
+            ..HalftoneRegionFlags::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 1).unwrap();
+        assert!(matches!(
+            decode_halftone(&[0x42], 1, 1, &flags, &patterns, &mut budget),
+            Err(DecodeError::InvalidData(message)) if message.contains("trailing halftone data")
+        ));
+    }
+
+    #[test]
+    fn mmr_halftone_rejects_data_after_last_plane() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let flags = HalftoneRegionFlags {
+            uses_mmr: true,
+            grid_width: 1,
+            grid_height: 1,
+            ..HalftoneRegionFlags::default()
+        };
+        let data = [0x80, 0x08, 0x00, 0x80, 0x42];
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        assert!(matches!(
+            decode_halftone(&data, 1, 1, &flags, &patterns, &mut budget),
+            Err(DecodeError::InvalidData(message)) if message.contains("trailing halftone data")
+        ));
+    }
+
+    #[test]
+    fn mmr_halftone_rejects_t6_extension() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let flags = HalftoneRegionFlags {
+            uses_mmr: true,
+            grid_width: 8,
+            grid_height: 1,
+            ..HalftoneRegionFlags::default()
+        };
+        let data = [0x03, 0xd0, 0x03, 0x39, 0xa8];
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        let error = decode_halftone(&data, 8, 1, &flags, &patterns, &mut budget).unwrap_err();
+        assert!(error.to_string().contains("extensions are forbidden"));
+
+        let dict_flags = PatternDictFlags {
+            uses_mmr: true,
+            pattern_width: 8,
+            pattern_height: 1,
+            gray_max: 0,
+            ..PatternDictFlags::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        let error = decode_patterns(&data, &dict_flags, &mut budget).unwrap_err();
+        assert!(error.to_string().contains("extensions are forbidden"));
+    }
 }

@@ -32,11 +32,21 @@ pub(super) fn parse_bounded(
         }
         _ => return Err(DecodeError::InvalidData("reserved reference count".into())),
     };
-    let retention_bytes = (count + 1).div_ceil(8);
+    // The parser retains one bool per flag, not a packed bitset, alongside
+    // the u32 reference vector. Match the two vector envelopes in the budget.
+    let allocation = count
+        .checked_mul(4)
+        .and_then(|bytes| bytes.checked_add(count + 1))
+        .and_then(|bytes| bytes.checked_add(2 * 128))
+        .ok_or(DecodeError::AllocationFailed)?;
+    let work = count
+        .checked_mul(2)
+        .and_then(|work| work.checked_add(1))
+        .ok_or(DecodeError::AllocationFailed)?;
     budget.reserve(&[
         (LimitKind::References, count),
-        (LimitKind::Allocation, count * 4 + retention_bytes),
-        (LimitKind::Work, count),
+        (LimitKind::Allocation, allocation),
+        (LimitKind::Work, work),
     ])?;
     // Every reference occupies at least one input byte; check before allocating.
     if count > data.len() as u64 {
@@ -247,6 +257,60 @@ mod tests {
         let parsed = parse_inner(&finish_header(long), usize::MAX).unwrap();
         assert_eq!(parsed.header.referred_to_segments, [0, 1, 2, 3, 4]);
         assert_eq!(parsed.retention_flags, [true; 6]);
+    }
+
+    #[test]
+    fn bounded_header_charges_retention_flags_and_reference_vectors() {
+        use crate::parser::filter_impls::decode_budget::{DecodeBudget, DecodeLimits};
+        let mut header = 10u32.to_be_bytes().to_vec();
+        header.extend_from_slice(&[0, 0x23, 9]); // One reference, two retention flags.
+        let header = finish_header(header);
+        for (allocation, work, should_succeed) in [(261, 3, false), (262, 2, false), (262, 3, true)]
+        {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_allocation_bytes: allocation,
+                    max_work: work,
+                    ..DecodeLimits::default()
+                },
+                header.len(),
+            )
+            .unwrap();
+            let result = parse_bounded(&header, &mut budget);
+            if should_succeed {
+                let parsed = result.unwrap();
+                assert_eq!(parsed.retention_flags, [true, true]);
+                assert_eq!(parsed.header.referred_to_segments, [9]);
+            } else {
+                assert!(matches!(result, Err(DecodeError::ResourceLimit { .. })));
+            }
+        }
+        let mut long = 10u32.to_be_bytes().to_vec();
+        long.push(0);
+        long.extend_from_slice(&0xe000_0005u32.to_be_bytes());
+        long.extend_from_slice(&[0x3f, 0, 1, 2, 3, 4]);
+        let long = finish_header(long);
+        for (allocation, work, should_succeed) in
+            [(281, 11, false), (282, 10, false), (282, 11, true)]
+        {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_allocation_bytes: allocation,
+                    max_work: work,
+                    ..DecodeLimits::default()
+                },
+                long.len(),
+            )
+            .unwrap();
+            let result = parse_bounded(&long, &mut budget);
+            if should_succeed {
+                let parsed = result.unwrap();
+                assert_eq!(parsed.retention_flags, [true; 6]);
+                assert_eq!(parsed.header.referred_to_segments, [0, 1, 2, 3, 4]);
+            } else {
+                assert!(matches!(result, Err(DecodeError::ResourceLimit { .. })));
+            }
+        }
     }
 
     #[test]

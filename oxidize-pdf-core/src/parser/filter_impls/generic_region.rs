@@ -2261,6 +2261,35 @@ mod tests {
     }
 
     #[test]
+    fn clipped_pattern_uses_visible_source_bits_at_negative_one() {
+        let mut dst = Bitmap::new(4, 1).unwrap();
+        let mut src = Bitmap::new(4, 1).unwrap();
+        src.set_pixel(1, 0, 1);
+        src.set_pixel(3, 0, 1);
+        dst.combine(&src, CombinationOperator::Or, -1, 0);
+        assert_eq!(
+            (0..4).map(|x| dst.get_pixel(x, 0)).collect::<Vec<_>>(),
+            [1, 0, 1, 0]
+        );
+    }
+
+    #[test]
+    fn and_patterns_preserve_each_half_byte_at_byte_boundary() {
+        let mut dst = Bitmap::new_with_default(8, 1, 1).unwrap();
+        let mut left = Bitmap::new(4, 1).unwrap();
+        let mut right = Bitmap::new(4, 1).unwrap();
+        for x in [0, 2] {
+            left.set_pixel(x, 0, 1);
+        }
+        for x in [1, 3] {
+            right.set_pixel(x, 0, 1);
+        }
+        dst.combine(&left, CombinationOperator::And, 0, 0);
+        dst.combine(&right, CombinationOperator::And, 4, 0);
+        assert_eq!(dst.data(), &[0xa5]);
+    }
+
+    #[test]
     fn test_bitmap_data_access() {
         let bm = Bitmap::new(8, 2).unwrap();
         assert_eq!(bm.data().len(), 2);
