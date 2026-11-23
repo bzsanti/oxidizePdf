@@ -20,7 +20,16 @@
       "strips": 206,
       "dimensions": [2561, 1],
       "run_lengths": "1-63 and every multiple of 64 from 64 through 2560, with a leading white or black run",
-      "oracle_scope": "group3_run_tables_match_libtiff_for_terminal_and_makeup_lengths compares each decoded bitmap with the generator's source pixels. The bitmap families exercise all positive terminal lengths and the 64-pixel makeup grid; they do not prove every terminating code or all extended makeup codewords were emitted."
+      "oracle_scope": "group3_run_tables_match_libtiff_for_terminal_and_makeup_lengths compares each decoded bitmap with the generator's source pixels and inventories the actual codewords in every strip. It asserts emission of white terminal 0-63, black terminal 1-63, and all white/black makeup values 64-2560; black terminal 0 has a separate normative vector."
+    },
+    "ccitt-group3-compound-libtiff": {
+      "origin": "Project-written generate_ccitt_group3_compound_libtiff.c encodes six 8193-pixel rows with libtiff 4.5.1 Group 3 1D, TIFF MINISWHITE and MSB-first fill order; TIFFReadEncodedStrip is checked against the source pixels before emitting raw strips",
+      "license": "MIT (original project generator and bitmaps)",
+      "generator_sha256": "0393ca04ea14268fba9f60b6275d357fb3b3079f0fff8b2967ac167bd9f6212e",
+      "fixture_sha256": "0c0c4d2f7f2a013493dc935c66ccad4606e3a613fdec71812e63fbabf9b2643b",
+      "strips": 6,
+      "dimensions": [8193, 1],
+      "oracle_scope": "group3_compound_runs_match_libtiff_pixels compares every source pixel across multiple white/black runs, including lengths above 2560, repeated makeup codes and zero-length runs."
     },
     "annex-h": {
       "origin": {

@@ -2700,7 +2700,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 
 | Orden | ID | Dependencia funcional | Estado y brecha/bloqueo conocido | Evidencia de cierre |
 |---:|---|---|---|---|
-| 1 | CCF-01 | Ninguna | Pendiente: tablas y combinaciones de carreras incompletas; sin bloqueo externo identificado. | Todas las tablas blancas/negras, cero/makeup, EOL/RTC/alineación y píxeles libtiff/fax. |
+| 1 | CCF-01 | Ninguna | Demostrado el 2026-11-23; ver las cinco filas de evidencia siguientes. | 206 strips libtiff con inventario de palabras, seis strips compuestos, vector T.4 de negro cero, RTC/EOL/filas/fill y 51 pruebas focales verdes. |
 | 2 | JBG-01 | Ninguna | Pendiente: organizaciones, longitudes y retención sin matriz completa. | Secuencial/aleatorio, límites de campos y raster externo cuando aplique. |
 | 3 | JBG-02 | JBG-01 | Pendiente: referencias y wrap/anchura de número. | Vectores válidos/inválidos de §7.3.1 y error exacto. |
 | 4 | JBG-09 | JBG-01/02 | Pendiente: valores/escapes B.1–B.15 y tablas personalizadas. | Vectores normativos por tabla, tipo 53 y códigos/referencias inválidos. |
@@ -2736,5 +2736,23 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 ejecutar suite completa, formato, Clippy y puertas aplicables sobre el
 mismo estado; registrar resultados y cerrar #882 solo si no falta
 evidencia. La última suite completa quedó interrumpida, así que no se
-contabiliza como aprobada. El objetivo permanece pausado hasta que el
-usuario lo reanude.
+contabiliza como aprobada. El objetivo está activo en CCF-01.
+
+### CCF-01: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia requerida para cerrarlo |
+|---|---|---|
+| Tablas T.4 blancas y negras: terminales 0–63 y maquillaje 64–2560 | Demostrado: inventario de palabras realmente emitidas en 206 strips libtiff con píxeles exactos para terminales blancos 0–63, negros 1–63 y maquillaje de ambos colores 64–2560; negro cero tiene un vector T.4 con referencia 2D. | Ninguno. |
+| Carreras cero, terminal + maquillaje, maquillaje múltiple y alternancia | Demostrado: seis strips libtiff de 8193 píxeles, el vector de negro cero y 60 strips Group 3 1D de 12 filas con patrones alternos (dentro del corpus de 150 strips). El generador nuevo coteja TIFFReadEncodedStrip con los píxeles fuente. | Ninguno. |
+| EOL y RTC/EOB | Demostrado: EOL opcional/obligatorio, seis EOL RTC consecutivos, RTC truncado, rechazo de relleno intermedio y EOB que prevalece sobre Rows; `group3_1d_termination_obeys_eob_rows_and_final_fill` y `group3_rtc_requires_consecutive_eol_words_after_initial_fill`. | Ninguno. |
+| Alineación y número de filas | Demostrado: alineación con/sin EOL, relleno válido/inválido, filas conocidas y desconocidas, parada por Rows y prefijos libtiff de 1/6/12 filas. | Ninguno. |
+| Bits finales | Demostrado: relleno cero tras la última fila sin EOB, rechazo de bit no cero que iniciaría otra fila, rechazo de RTC truncado y terminación en RTC aun si el byte terminal contiene bits posteriores al marcador. [T.4 §4.1.4](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.4-200307-I%21%21PDF-E&lang=e&type=items) define RTC como fin de transmisión de imagen; [PDF 1.7 §3.3.5](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.7old.pdf) define EndOfBlock como terminación que prevalece sobre Rows. | Ninguno. |
+
+La regresión sobre este estado pasó: `cargo test -p oxidize-pdf --lib
+ccitt_bounded::tests` (51/51), `cargo test -p oxidize-pdf --lib
+bounded_ccitt` (14/14), `cargo fmt --all -- --check` y `git diff --check`.
+El fixture compuesto se regeneró dos veces idéntico (`cmp`): SHA-256 del
+generador `0393ca04ea14268fba9f60b6275d357fb3b3079f0fff8b2967ac167bd9f6212e`
+y del fixture `0c0c4d2f7f2a013493dc935c66ccad4606e3a613fdec71812e63fbabf9b2643b`.
+La suite completa sigue reservada para la puerta final. El siguiente criterio
+activo es JBG-01.

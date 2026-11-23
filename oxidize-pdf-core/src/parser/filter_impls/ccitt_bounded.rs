@@ -1872,6 +1872,42 @@ mod tests {
     }
 
     #[test]
+    fn group3_1d_termination_obeys_eob_rows_and_final_fill() {
+        let eol = "000000000001";
+        let row = format!("{eol}10011"); // Eight white pixels.
+        let one_row_rtc = encoded_bits(&format!("{row}{}", eol.repeat(6)));
+        let two_row_rtc = encoded_bits(&format!("{row}{row}{}", eol.repeat(6)));
+        let mut params = parameters(0);
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+        params.insert("Rows".into(), PdfObject::Integer(2));
+        assert_eq!(decode(&one_row_rtc, Some(&params), 2).unwrap(), [0xff]);
+        let mut post_rtc_bits = one_row_rtc.clone();
+        *post_rtc_bits.last_mut().unwrap() |= 1;
+        assert_eq!(decode(&post_rtc_bits, Some(&params), 2).unwrap(), [0xff]);
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        assert_eq!(decode(&two_row_rtc, Some(&params), 2).unwrap(), [0xff; 2]);
+        assert!(decode(&two_row_rtc, Some(&params), 1).is_err());
+        let missing_required_eol = encoded_bits(&format!("10011{}", eol.repeat(6)));
+        assert!(decode(&missing_required_eol, Some(&params), 1).is_err());
+
+        let truncated = encoded_bits(&format!("{row}{}", eol.repeat(5)));
+        assert!(decode(&truncated, Some(&params), 2).is_err());
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        assert_eq!(decode(&two_row_rtc, Some(&params), 1).unwrap(), [0xff]);
+
+        params.insert("EndOfLine".into(), PdfObject::Boolean(false));
+        params.insert("Rows".into(), PdfObject::Integer(0));
+        let final_zero_fill = encoded_bits("1001110011");
+        assert_eq!(
+            decode(&final_zero_fill, Some(&params), 2).unwrap(),
+            [0xff; 2]
+        );
+        let nonzero_trailing_bit = encoded_bits("10011100111");
+        assert!(decode(&nonzero_trailing_bit, Some(&params), 2).is_err());
+    }
+
+    #[test]
     fn group3_2d_decodes_vertical_shifts_from_1d_reference() {
         // First row is 1-D (white 3, black 2, white 3); the second is 2-D
         // with V(-1), V(-1), moving its black run one pixel left.
@@ -2257,6 +2293,8 @@ mod tests {
 
     #[test]
     fn group3_run_tables_match_libtiff_for_terminal_and_makeup_lengths() {
+        use std::collections::BTreeSet;
+
         let fixture = include_str!("../../../tests/fixtures/issue882/ccitt-run-table-libtiff.txt");
         let mut params = parameters(0);
         params.insert("Columns".into(), PdfObject::Integer(2561));
@@ -2264,6 +2302,8 @@ mod tests {
         params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
         params.insert("BlackIs1".into(), PdfObject::Boolean(true));
         let mut cases = 0;
+        let mut white_codes = BTreeSet::new();
+        let mut black_codes = BTreeSet::new();
         for line in fixture.lines() {
             let mut fields = line.split_whitespace();
             let black_run = fields.next().unwrap().strip_prefix("black_run=").unwrap() == "1";
@@ -2281,6 +2321,33 @@ mod tests {
                 .chunks_exact(2)
                 .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
                 .collect();
+            let mut codes = Bits {
+                data: &encoded,
+                pos: 0,
+            };
+            codes.eol().unwrap();
+            let mut x = 0;
+            let mut black = false;
+            while x < 2561 {
+                loop {
+                    let value = if black {
+                        maps::black::decode(&mut codes).unwrap()
+                    } else {
+                        maps::white::decode(&mut codes).unwrap()
+                    };
+                    if black {
+                        black_codes.insert(value);
+                    } else {
+                        white_codes.insert(value);
+                    }
+                    x += usize::from(value);
+                    if value < 64 {
+                        break;
+                    }
+                }
+                black = !black;
+            }
+            assert_eq!(x, 2561, "black_run={black_run} length={length}");
             let mut expected = vec![0; 2561_usize.div_ceil(8)];
             for x in 0..2561 {
                 if (x < length) == black_run {
@@ -2295,6 +2362,65 @@ mod tests {
             cases += 1;
         }
         assert_eq!(cases, 206);
+        for value in 1..64 {
+            assert!(
+                white_codes.contains(&value),
+                "missing white terminal {value}"
+            );
+            assert!(
+                black_codes.contains(&value),
+                "missing black terminal {value}"
+            );
+        }
+        assert!(white_codes.contains(&0), "missing white zero terminal");
+        for value in (64..=2560).step_by(64) {
+            assert!(white_codes.contains(&value), "missing white makeup {value}");
+            assert!(black_codes.contains(&value), "missing black makeup {value}");
+        }
+    }
+
+    #[test]
+    fn group3_compound_runs_match_libtiff_pixels() {
+        let fixture =
+            include_str!("../../../tests/fixtures/issue882/ccitt-group3-compound-libtiff.txt");
+        let mut params = parameters(0);
+        params.insert("Columns".into(), PdfObject::Integer(8193));
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        let mut cases = 0;
+        for line in fixture.lines() {
+            let (runs_field, hex) = line.split_once(" encoded=").unwrap();
+            let runs = runs_field
+                .strip_prefix("runs=")
+                .unwrap()
+                .split(',')
+                .map(|run| run.parse::<usize>().unwrap())
+                .collect::<Vec<_>>();
+            let encoded = hex
+                .as_bytes()
+                .chunks_exact(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect::<Vec<_>>();
+            let mut expected = vec![0; 8193_usize.div_ceil(8)];
+            let mut x = 0;
+            for (index, length) in runs.iter().copied().enumerate() {
+                for _ in 0..length {
+                    if index % 2 == 1 {
+                        expected[x / 8] |= 0x80 >> (x % 8);
+                    }
+                    x += 1;
+                }
+            }
+            assert_eq!(x, 8193, "{runs_field}");
+            assert_eq!(
+                decode(&encoded, Some(&params), expected.len()).unwrap(),
+                expected,
+                "{runs_field}"
+            );
+            cases += 1;
+        }
+        assert_eq!(cases, 6);
     }
 
     #[test]
