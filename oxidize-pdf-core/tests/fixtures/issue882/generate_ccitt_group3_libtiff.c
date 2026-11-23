@@ -10,10 +10,12 @@
 #include <stdlib.h>
 
 int main(void) {
-  const uint32_t widths[] = {1, 2, 3, 5, 7, 8, 9, 16, 17, 31, 32, 33, 63, 64, 65, 127};
+  const uint32_t widths[] = {1, 2, 3, 5, 7, 8, 9, 16, 17, 20, 24, 31, 32, 33, 48, 63,
+                             64, 65, 127, 128, 129, 255, 256, 257, 511, 1024, 1728,
+                             1729, 2048, 4096};
   const uint32_t height = 12;
   // mode 0: Group 3 1D; mode 1: Group 3 mixed; mode 2: Group 4.
-  for (int mode = 0; mode < 3; mode++) for (int align = 0; align < 2; align++) for (int wi = 0; wi < 16; wi++) {
+  for (int mode = 0; mode < 3; mode++) for (int align = 0; align < 2; align++) for (size_t wi = 0; wi < sizeof(widths) / sizeof(widths[0]); wi++) {
     if (mode == 2 && align) continue;
     uint32_t width = widths[wi], stride = (width + 7) / 8;
     uint8_t *raw = calloc(height * stride, 1); if (!raw) return 5;

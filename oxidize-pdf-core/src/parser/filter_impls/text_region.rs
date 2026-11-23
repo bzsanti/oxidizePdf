@@ -45,7 +45,7 @@ pub struct TextRegionFlags {
     pub uses_refinement: bool,
     /// Log2 of strip size
     pub log_strip_size: u8,
-    /// Reference corner (0=TOPLEFT, 1=TOPRIGHT, 2=BOTTOMLEFT, 3=BOTTOMRIGHT)
+    /// Encoded reference corner (0=BOTTOMLEFT, 1=TOPLEFT, 2=BOTTOMRIGHT, 3=TOPRIGHT)
     pub ref_corner: u8,
     /// Transposed mode (swap S and T axes)
     pub is_transposed: bool,
@@ -282,13 +282,13 @@ fn decode_text_region_arith(data: &[u8], params: &TextRegionParams) -> ParseResu
             // Look up symbol bitmap
             if let Some(symbol) = params.available_symbols.get(symbol_id) {
                 // Calculate placement position
-                let (place_x, place_y) = if params.flags.is_transposed {
-                    // Transposed: S is vertical, T is horizontal
-                    compute_placement(t, cur_s, symbol, params.flags.ref_corner, true)
-                } else {
-                    // Normal: S is horizontal, T is vertical
-                    compute_placement(cur_s, t, symbol, params.flags.ref_corner, false)
-                };
+                let (place_x, place_y) = compute_placement(
+                    cur_s,
+                    t,
+                    symbol,
+                    params.flags.ref_corner,
+                    params.flags.is_transposed,
+                );
 
                 // Place symbol on the region bitmap
                 bitmap.combine(symbol, params.flags.combination_operator, place_x, place_y);
@@ -393,11 +393,13 @@ fn decode_text_region_huffman(data: &[u8], params: &TextRegionParams) -> ParseRe
 
             // Place symbol
             if let Some(symbol) = params.available_symbols.get(symbol_id) {
-                let (place_x, place_y) = if params.flags.is_transposed {
-                    compute_placement(t, cur_s, symbol, params.flags.ref_corner, true)
-                } else {
-                    compute_placement(cur_s, t, symbol, params.flags.ref_corner, false)
-                };
+                let (place_x, place_y) = compute_placement(
+                    cur_s,
+                    t,
+                    symbol,
+                    params.flags.ref_corner,
+                    params.flags.is_transposed,
+                );
 
                 bitmap.combine(symbol, params.flags.combination_operator, place_x, place_y);
             }
@@ -437,25 +439,25 @@ fn compute_placement(
     ref_corner: u8,
     is_transposed: bool,
 ) -> (i32, i32) {
-    let sw = symbol.width() as i32;
-    let sh = symbol.height() as i32;
+    let sw = symbol.width() as i32 - 1;
+    let sh = symbol.height() as i32 - 1;
 
     if is_transposed {
         // S is vertical, T is horizontal
         match ref_corner {
-            0 => (t, s),           // TOPLEFT
-            1 => (t - sw, s),      // TOPRIGHT
-            2 => (t, s - sh),      // BOTTOMLEFT
-            3 => (t - sw, s - sh), // BOTTOMRIGHT
+            0 => (t, s - sh),      // BOTTOMLEFT
+            1 => (t, s),           // TOPLEFT
+            2 => (t - sw, s - sh), // BOTTOMRIGHT
+            3 => (t - sw, s),      // TOPRIGHT
             _ => (t, s),
         }
     } else {
         // S is horizontal, T is vertical
         match ref_corner {
-            0 => (s, t),           // TOPLEFT
-            1 => (s - sw, t),      // TOPRIGHT
-            2 => (s, t - sh),      // BOTTOMLEFT
-            3 => (s - sw, t - sh), // BOTTOMRIGHT
+            0 => (s, t - sh),      // BOTTOMLEFT
+            1 => (s, t),           // TOPLEFT
+            2 => (s - sw, t - sh), // BOTTOMRIGHT
+            3 => (s - sw, t),      // TOPRIGHT
             _ => (s, t),
         }
     }
@@ -735,22 +737,36 @@ mod tests {
     #[test]
     fn test_compute_placement_topleft() {
         let symbol = Bitmap::new(8, 8).unwrap();
-        let (x, y) = compute_placement(10, 20, &symbol, 0, false);
+        let (x, y) = compute_placement(10, 20, &symbol, 1, false);
         assert_eq!((x, y), (10, 20));
     }
 
     #[test]
     fn test_compute_placement_bottomleft() {
         let symbol = Bitmap::new(8, 8).unwrap();
-        let (x, y) = compute_placement(10, 20, &symbol, 2, false);
-        assert_eq!((x, y), (10, 12)); // 20 - 8 = 12
+        let (x, y) = compute_placement(10, 20, &symbol, 0, false);
+        assert_eq!((x, y), (10, 13));
     }
 
     #[test]
     fn test_compute_placement_transposed() {
         let symbol = Bitmap::new(8, 8).unwrap();
-        let (x, y) = compute_placement(10, 20, &symbol, 0, true);
+        let (x, y) = compute_placement(10, 20, &symbol, 1, true);
         assert_eq!((x, y), (20, 10)); // S=10 -> y, T=20 -> x
+    }
+
+    #[test]
+    fn test_compute_placement_all_encoded_corners() {
+        let symbol = Bitmap::new(3, 5).unwrap();
+        for (corner, expected) in [
+            (0, (10, 16)), // BOTTOMLEFT
+            (1, (10, 20)), // TOPLEFT
+            (2, (8, 16)),  // BOTTOMRIGHT
+            (3, (8, 20)),  // TOPRIGHT
+        ] {
+            assert_eq!(compute_placement(10, 20, &symbol, corner, false), expected);
+        }
+        assert_eq!(compute_placement(10, 20, &symbol, 3, true), (18, 10));
     }
 
     // ========================================================================

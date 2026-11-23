@@ -2,7 +2,223 @@
 
 Issue: #882 — Support bounded CCITT and JBIG2 stream decoding — https://github.com/bzsanti/oxidizePdf/issues/882
 
+Continuación 2026-11-23, JBG-07/HSKIP de dos planos: un nuevo fixture
+combina tres patrones rectangulares MMR, dos planos aritméticos y un grid
+con una celda omitida y otra visible. T.88 §6.6.5.1 omite la primera;
+la reconstrucción XOR selecciona el patrón diagonal de 2×3. La ruta
+acotada y `jbig2dec` 0.20 producen filas `80 40 80`; el filtro PDF
+devuelve `7f bf 7f` con límite 3 y rechaza 2. Poppler 24.02.0 deja la
+página blanca por su cálculo conocido de `HSKIP`; su salida no es oráculo
+positivo. El generador, PDF y hashes están en `provenance.json`. JBG-07
+sigue parcial por más geometrías, planos y variantes.
+
+Continuación 2026-11-23, JBG-07/HSKIP mixto: un grid aritmético de dos
+celdas y dos patrones omite la celda x=-1 y decodifica en x=0 el patrón
+negro. El stream `arithmetic-halftone-skip-mixed-page.jb2` reproduce P4
+1×1 `0x80` con `jbig2dec` 0.20. El filtro PDF acotado devuelve `0x7f`;
+Poppler 24.02.0 deja la página blanca por su cálculo de `HSKIP`, aunque
+no avisa de error. `qpdf --check` acepta el PDF. El contrato
+público comprueba también Output 1/0. Los hashes, el generador y la
+configuración están en `provenance.json`. Los tres fixtures anteriores
+del mismo generador conservan sus hashes tras regenerarse. La matriz
+JBG-07 sigue parcial por otros patrones, grids y planos.
+
+Continuación 2026-11-23, JBG-07/JBG-14: si `HENABLESKIP` deja todas las
+celdas del grid fuera de la región, la ruta aritmética ya no reserva planos,
+índices ni contextos MQ innecesarios. Sigue comprobando la terminación MQ y
+devuelve el bitmap inicial. Una prueba RED/GREEN fija la frontera de
+asignación en 258/259 bytes para dos patrones y dos celdas descartadas;
+una terminación truncada falla. La matriz de semitonos sigue parcial.
+
+Continuación 2026-11-23, CCF-05: se quitó el límite fijo de entrada de
+64 MiB y el recorte fijo de salida de 256 MiB de las rutas CCITT acotadas.
+Los límites predeterminados conservan esos valores; los presupuestos
+configurados mayores ahora se respetan. Una prueba RED/GREEN decodifica
+una fila T.6 de un stream de 64 MiB + 1 byte con presupuesto suficiente y
+comprueba que la API de compatibilidad conserva el rechazo anterior.
+La matriz CCF-05 sigue parcial por las demás fronteras y dimensiones.
+
+Continuación 2026-11-23, JBG-04/TT8: `probe_t88_colour_oracle.py` normaliza
+la sección T.45 del ZIP oficial de triples RGB directos a cinco IDs y una
+paleta tipo 54, después de reparar IAEX/referencias/flags/EOF. La ruta acotada
+ya pasa NCOMP/COMPLEN y falla en `RefineFlag=-3806`. Una variante sin color
+con idéntica entropía de texto falla también en `jbig2dec` 0.20 con
+`reference image dimensions negative`. El BMP de TT8 no es un oráculo
+positivo para texto coloreado; la sonda y los hashes quedan en la auditoría.
+
+Continuación 2026-11-23, CCF-03/T.6 sin compresión: [T.6 §2.3.1](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.6-198811-I%21%21PDF-E&lang=e&type=items)
+concatena los últimos píxeles de una fila con los primeros de la siguiente.
+Un vector de tabla 4 con cinco blancos atraviesa tres filas de dos píxeles;
+otro código de salida con cuatro blancos atraviesa cuatro filas de un píxel.
+El segundo falló en RED porque el bit final de relleno detenía el bucle antes
+de emitir los píxeles pendientes. La ruta ahora espera a vaciar ese estado.
+Además, con `EndOfBlock=false` y `Rows=4`, PDF 1.7 §3.3.5 permite detenerse
+tras cuatro filas aunque el código sin compresión contenga la quinta; el
+decoder ya no exige el código de salida en ese corte. `Rows=0`, truncamiento
+y límite de salida se prueban por separado. `oxiarc-tiff` 0.4.2 declara
+soporte de modo sin compresión, pero su decoder rechaza un código que excede
+el ancho de la fila; no sirve como oráculo diferencial de este cruce. Los
+vectores son normativos derivados de la tabla, sin atribuirles concordancia
+independiente.
+
+Continuación 2026-11-23, JBG-02/JBG-04/Work: la importación de símbolos
+recorre dos veces las referencias y clona los símbolos exportados; la
+selección de tablas Huffman recorre otra vez las referencias. Esos recorridos
+ahora reservan Work antes de ejecutarse. La regresión RED/GREEN de dos
+referencias fija las fronteras 3/4 para símbolos y 1/2 para tablas; el
+contrato de un símbolo real ajustó su frontera 471/472 a 475/476. Pasan
+los 71 contratos públicos JBIG2. El soporte de color intermedio indexado
+permanece pendiente: su refinamiento requiere semántica verificable de
+propagación de color.
+
+Continuación 2026-11-23, CCF-01/02/04: el generador libtiff original
+incluye ahora seis anchos adicionales (128, 256, 511, 1728, 1729, 2048).
+El fixture reproducido con libtiff 4.5.1 contiene 110 strips de 12 filas:
+44 Group 3 1D, 44 Group 3 mixtos y 22 Group 4. La prueba diferencial
+`group3_and_group4_match_libtiff_across_widths_and_row_patterns` pasa para
+todos los anchos y combinaciones existentes de parámetros. El SHA-256 nuevo
+del fixture es `feaea74ca71199120bea8e74b01c9788b95aeea1520ea4a084cf5a6a7ea539bb`.
+La cobertura CCITT sigue parcial para otras variantes y errores.
+
+Continuación 2026-11-23, CCF-01/02/04: ocho anchos adicionales (20, 24,
+48, 129, 255, 257, 1024 y 4096) llevan el corpus libtiff a 150 strips de
+12 filas: 60 Group 3 1D, 60 Group 3 mixtos y 30 Group 4. La prueba
+`group3_and_group4_match_libtiff_across_widths_and_row_patterns` pasa con
+los nuevos casos. SHA-256 del fixture:
+`72a4550826aef9b57370a543d28407da73475f4fb6c513a984e779a6fba5e756`.
+La matriz conserva estado parcial por los modos y errores que aún carecen de
+oráculos independientes.
+
 ## Estado actual y relevo — 2026-11-22
+
+Continuación 2026-11-23, JBG-04/color/TT8: tras recodificar IAEX y reparar
+metadatos en una copia temporal, el parser alcanza la sección T.45 de texto
+y rechaza `NCOMP=3`. T.88 §6.4.12.2 exige `NCOMP=1`, `COMPLEN=1` para los
+IDs de paleta de texto JBIG2. TT8 no es oráculo positivo de la extensión
+normativa; falta un stream cromático externo conforme. La validación se
+mantiene estricta.
+
+Continuación 2026-11-23, JBG-02/JBG-03/TT7: el script de reparación admite
+el caso de plantilla extendida. Corrige IAEX, referencia, retención y EOF,
+y activa el bit 2 standalone requerido para 12 AT. El stream SHA-256
+`b8cc3c15fd7c1f15b979b9ccb83d27616028f1bfe300363043c1d4bfff5868a2`
+produce 448 bytes idénticos entre `decode_file` y el BMP del ZIP tras
+invertir filas. `jbig2dec` 0.20 rechaza 12 AT como NYI; queda un solo
+oráculo externo y la licencia de los datos sigue sin verificarse.
+
+Continuación 2026-11-23, JBG-02/TT5: tras corregir IAEX y las referencias
+en una copia temporal, el segundo diccionario sigue inválido: RA1 del
+refinamiento está en `(0,0)`, el píxel actual que T.88 §6.3.5.3 prohíbe.
+`decode_file` lo rechaza y `jbig2dec` 0.20 informa que el píxel adaptativo
+está fuera del campo. Recodificar con RA1 `(-1,-1)` revela otra omisión:
+la rama de refinamiento de `Jbig2ENC.cpp` tiene comentada la emisión OOB
+de `IADW`; `jbig2dec` avisa que falta el fin de clase y `decode_file`
+rechaza símbolos excesivos. Activar temporalmente esa emisión cambia dos
+bytes MQ pero no resuelve el fallo diferencial. No se modifica el decoder;
+hay que rastrear agregación/entropía y construir un vector conforme.
+
+Continuación 2026-11-23, JBG-02/TT3 y TT4 reparados: un script reproducible
+(`repair_t88_symbol_oracles.py`) transforma ambos archivos del ZIP oficial
+sin incorporar bytes ajenos al repositorio. Corrige IAEX `[0,3]`, retención
+del diccionario, referencia de texto y EOF. Los streams SHA-256
+`e43a4b52708eb0b8fe8e4bdbfaddf80c5c4995d3b863341b6f547025003d77a9`
+y `23d7d6cc8d6e9969c5eb482755c7b0e6a081e0e3d421a9025a8bf7dff5e13032`
+producen 64×56/448 bytes idénticos entre `decode_file`, `jbig2dec` 0.20 y
+sus BMP del paquete tras ordenar las filas. `jbig2dec` avisa de terminación
+MQ; la licencia de los datos no se verificó. Quedan otras clases de altura,
+refinamiento/aggregación y oráculos normativos antes de cerrar JBG-02.
+
+Continuación 2026-11-23, JBG-02/IAEX: auditoría de TT3/TT4/TT5/TT7, TT6
+y TT8 del ZIP oficial T.88. Los diccionarios declaran 2–3 símbolos
+nuevos/exportados y usan la rama aritmética sin refinamiento;
+`Jbig2ENC.cpp` codifica solo dos runs IAEX cero y termina MQ. T.88 §6.5.10
+requiere que los runs alcancen todos los símbolos. El decoder de muestra lee
+esos valores sin aplicarlos; `jbig2dec` produce para TT3 un PBM distinto del
+BMP del ZIP. La relación entre fuente y archivos se infiere de las cabeceras
+del mismo paquete, sin traza bit a bit. Estos archivos no son oráculos
+positivos de exportación. La fila symbol dictionary continúa parcial; hacen
+falta vectores conformes de más clases de altura y refinamiento/aggregación.
+
+Continuación 2026-11-23, CCF-06/API de documento: los valores escalares
+indirectos dentro de `DecodeParms` (p. ej. `Columns` y `EndOfBlock`) llegaban
+sin resolver al decoder CCITT. La prueba falló en RED con “Columns must be an
+integer”; ahora `PdfDocument` resuelve las referencias de parámetros
+reconocidos antes del filtro y conserva el rechazo de ciclos/tipos inválidos.
+El strip T.4 de una fila decodifica `ff` con Output 1; Output 0 falla.
+Los parámetros directos de la ruta sin documento mantienen su contrato.
+
+Continuación 2026-11-23, JBG-07/grid MMR fraccionario: el grid 3×2
+`101/010` con origen `(256,256)` y vectores `(384,128)` sobre página 5×4
+produce bitmap nativo `08,40,10,00` y samples PDF `f7,bf,ef,ff`.
+Poppler 24.02.0 y `jbig2dec` 0.20 coinciden; el contrato público verifica
+ambas salidas y Output 3 falla/4 pasa. Fixture y hashes en `provenance.json`.
+JBG-07 sigue parcial para skip y otras combinaciones de planos y vectores.
+
+Continuación 2026-11-23, JBG-07/grid MMR rotado: la cuadrícula 3×2
+`101/010` con origen fijo `(512,512)` y vectores `(0,256)/(256,0)` sobre
+página 4×3 produce raster nativo `20,10,20` y samples PDF `df,ef,df`.
+Poppler 24.02.0 y `jbig2dec` 0.20 coinciden; `qpdf --check` acepta el PDF.
+El contrato público verifica ambas salidas y Output 2 falla/3 pasa. El
+fixture y hashes están en `provenance.json`. JBG-07 sigue parcial para
+skip, vectores fraccionarios y combinaciones restantes de planos.
+
+Continuación 2026-11-23, JBG-07/grid MMR desplazado: una variante del
+grid 3×2 usa origen fijo `(256,256)` sobre página 4×3. Poppler 24.02.0
+extrae samples `ff,af,df` y `jbig2dec` 0.20 bitmap nativo `00,50,20`;
+la ruta pública coincide con ambos y fija Output 2 falla/3 pasa. El
+fixture, PDF y hashes de oráculos están en `provenance.json`. El modo
+original del generador conserva su hash. JBG-07 sigue parcial para otros
+offsets, vectores, skip y combinaciones de planos. En CCF-03, un PDF
+temporal con el strip T.6 que cruza filas fue rechazado por Poppler con
+`Bad two dim code`; su salida parcial no cuenta como oráculo positivo.
+
+Continuación 2026-11-23, CCF-06/predictor: `lzw-predictor-ccitt.pdf` coloca
+un predictor PNG 15 en `DecodeParms[0]` de LZW y los parámetros de CCITT
+en `DecodeParms[1]`. LZW entrega `00 98`; el predictor deja `98` para una
+fila T.4 blanca 8×1. `qpdf --check` pasa y Poppler 24.02.0 extrae PNG con
+scanline `00 ff`; la ruta acotada devuelve `0xff` con límite 2 y falla con
+1. El PDF y PNG tienen hashes en `provenance.json`; las cadenas anteriores
+conservan sus hashes. CCF-06 sigue parcial por otros órdenes y predictores.
+
+Continuación 2026-11-23, JBG-13/API-05-06/`Filter` indirecto: una nueva
+variante del PDF de dos imágenes sitúa `/FlateDecode` en el objeto 11 y
+lo refiere desde el stream global 9; `DecodeParms` PNG sigue en 10.
+`qpdf --check` pasa y Poppler 24.02.0 extrae `bf` y `5f,bf`. La ruta
+Rust fallaba en RED con `invalid JBIG2Globals Filter type`.
+`PdfDocument` ahora resuelve nombres y arrays de `Filter` en los streams
+normales y globales, incluidos elementos indirectos de array, con rechazo
+de ciclos y tipos erróneos. El PDF previo con nombre directo conserva su
+hash. JBG-13 y API-05 siguen parciales por las otras variantes.
+
+Continuación 2026-11-23, API-05/`DecodeParms` nulo indirecto: un documento
+PDF puede referir indirectamente a un valor `null` válido para indicar
+ausencia de parámetros. `resolve_decode_parms_entry` rechazaba ese caso
+aunque aceptaba el `null` directo. Una prueba RED con un filtro único y
+otra entrada nula dentro de un array de dos filtros reprodujeron la brecha;
+el helper ahora acepta el `null` resuelto. Ambas rutas producen `0x98` y
+conservan los límites de salida. Referencia normativa: PDF Reference 1.7
+§3.3.7. API-05 sigue parcial para las demás combinaciones.
+
+Continuación 2026-11-23, JBG-13/API-05-06/globals filtrados: una variante
+del PDF de dos imágenes comparte el stream global 9, comprimido con Flate
+y predictor PNG cuyos `DecodeParms` están en el objeto indirecto 10.
+Poppler 24.02.0 extrae los mismos samples `bf` y `5f,bf`, y `qpdf --check`
+pasa. Una prueba RED mostró que `PdfDocument` resolvía la referencia al
+stream global pero pasaba su `DecodeParms` interno sin resolver al filtro.
+`resolve_jbig2_globals` resuelve ahora esos parámetros con el mismo helper
+que los streams normales. La prueba pública abre el PDF y verifica ambos
+XObjects y el límite intermedio 22 falla/23 pasa. El generador conserva
+byte a byte el PDF anterior. JBG-13 sigue parcial por más combinaciones.
+
+Continuación 2026-11-23, CCF-06/ASCII85+LZW: se añadieron dos órdenes de
+tres filtros, `ASCII85Decode→LZWDecode→CCITTFaxDecode` y el inverso, con
+`DecodeParms` de CCITT en índice 2. Un codificador original de códigos LZW
+de 9 bits (Clear, literal, EOD) permite reproducir ambos PDF. `qpdf --check`
+los acepta y Poppler 24.02.0 extrae una fila blanca 8×1 (`00 ff` en PNG)
+en los dos; los hashes constan en `provenance.json`. La ruta pública produce
+`0xff` con límite intermedio 4 y falla con 3. Los cuatro PDF de cadenas
+anteriores conservan sus hashes. CCF-06 sigue parcial por otras
+combinaciones y predictores.
 
 Continuación 2026-11-23, JBG-01/JBG-02/JBG-11/JBG-14/reutilización: una
 variante del archivo de dos páginas usa un único diccionario de patrones
@@ -1588,3 +1804,874 @@ límites exactos de salida (1/0 y 2/1). El mismo contrato abre el PDF con
 `decode_stream_with_limit`, que resuelve la referencia indirecta al objeto
 global 9. JBG-13 sigue parcial: faltan otras combinaciones de segmentos
 entre streams.
+
+### Continuación 2026-11-23 — presupuesto del despacho de filtros
+
+La ruta acotada y la decodificación de `JBIG2Globals` cargan ahora al
+presupuesto compartido el almacenamiento de la lista de nombres de filtros
+y una unidad de Work por cada etapa. Una regresión RED/GREEN fija la frontera
+de Allocation de un `ASCIIHexDecode` global vacío en
+`256 + size_of::<&str>()` y la de Work en 4; las pruebas existentes de
+cadenas se actualizaron con ese coste. Pasan las 12 pruebas focales de
+globals y la suite `--lib` completa (6977 correctas, 3 ignoradas). API-06
+y JBG-13 permanecen parciales según la matriz de cobertura.
+
+### Continuación 2026-11-23 — plantillas aritméticas de halftone
+
+El generador del subconjunto Annex H crea variantes de plantilla halftone
+0, 2 y 3, con y sin HENABLESKIP y grid desplazado. Las tres variantes sin
+skip coinciden en 448 bytes de raster entre la ruta pública, Poppler 24.02.0
+y `jbig2dec` 0.20. Las variantes con skip para plantillas 2 y 3 coinciden
+con `jbig2dec`, pero Poppler informa bytes sobrantes y da píxeles distintos.
+La variante de plantilla 0 con skip deja bytes aritméticos sin consumir;
+la ruta acotada la rechaza. Los hashes y el alcance de cada sonda constan
+en la auditoría. JBG-07 continúa parcial: se necesita codificar una muestra
+que omita celdas en el propio stream aritmético y contrastar su salida con
+oráculos independientes antes de cerrar HENABLESKIP.
+Pasan los 73 contratos públicos JBIG2, formato, Clippy con `-D warnings`
+y `git diff --check`. Una ejecución de la suite completa del paquete con
+`--features compression` no emitió resultados tras varios minutos y se
+interrumpió; no se registra como validación de este estado.
+La suite de biblioteca del estado actual sí termina: 6979 pruebas correctas,
+3 ignoradas, 0 fallos (`cargo test --offline --jobs 1 -p oxidize-pdf
+--features compression --lib --quiet`). Se ensayó recortar entre uno y cuatro
+bytes finales de la región con plantilla 2 y skip: Poppler deja de avisar
+por bytes sobrantes al quitar dos, pero `jbig2dec` advierte entonces que no
+encuentra el marcador aritmético de terminación y sus píxeles siguen sin
+coincidir. El recorte no constituye un oráculo válido ni se incorporó al
+repositorio.
+
+### Continuación 2026-11-23 — puerta de integración Flate
+
+La primera repetición global con cuatro jobs llegó a las pruebas de
+integración y encontró un fallo en
+`caller_limit_cannot_raise_the_absolute_flate_cap`: la ruta acotada
+agotaba Work a 256 MiB por el cargo del despacho de filtro antes de emitir
+el error de Output que esperaba la aserción. La prueba se ajustó para aceptar
+ambos límites en esa ruta; la ruta heredada conserva su expectativa exacta
+de Output. La prueba focal pasó.
+La repetición terminó con código 0:
+`cargo test --offline --jobs 4 -p oxidize-pdf --features compression --quiet`
+pasó biblioteca, integración y documentación; en biblioteca fueron 6979
+correctas y 3 ignoradas. La prueba de integración lenta
+`test_complete_matrix_preserves_nested_shape_actualtext_and_sparse_mcids`
+también terminó correctamente. Formato y `git diff --check` pasan.
+
+### Continuación 2026-11-23 — amplitud diferencial CCITT Group 4
+
+La prueba de ida y vuelta con el codificador y decodificador `fax` amplía
+su matriz de 11 a 138 anchos, con doce filas cambiantes y ambas polaridades
+para la ruta acotada. Pasa el caso focal. Una sonda temporal activó las
+opciones de extensión sin compresión de libtiff para el corpus de 110 strips,
+pero produjo bytes idénticos; no se incorporó como oráculo de esa extensión.
+El lector libtiff 4.5.1 aplicado a un TIFF temporal de la extensión T.6
+entre filas informó `Uncompressed data (not supported)`; tampoco aporta
+un oráculo para el cruce. Formato, Clippy y `git diff --check` pasan después
+de ampliar la prueba de anchos.
+
+### Continuación 2026-11-23 — cierre de diccionarios Huffman
+
+Una prueba pública añadió un byte `0x5a` al cuerpo del diccionario Huffman
+del fixture de exportación y actualizó la longitud del segmento. El decoder
+lo aceptaba en RED porque `decode_huffman` devolvía los símbolos tras los
+runs de exportación sin verificar la posición final del lector. Ahora descarta
+solo los bits restantes del último byte, como prescribe T.88 §7.1, y rechaza
+los bytes completos posteriores. Pasan la regresión, el fixture original y
+las 35 pruebas focales de diccionarios. `jbig2dec` 0.20 tolera el byte extra;
+el rechazo es una validación estricta propia. La fila JBG-02 sigue parcial.
+
+### Continuación 2026-11-23 — cierre de regiones de texto Huffman
+
+La misma mutación de un byte adicional, aplicada a la región de texto 18
+del fixture de exportación, falló en RED: `Entropy` solo verificaba el fin
+de bloques aritméticos. El cierre común comprueba ahora la posición del
+lector Huffman, sin examinar los bits de relleno del último byte. La prueba
+GREEN y los fixtures originales pasan; el mismo cierre alcanza los
+diccionarios Huffman con refinamiento. Pasan 75 contratos públicos JBIG2,
+6979 pruebas de biblioteca (3 ignoradas), formato, Clippy con `-D warnings`
+y `git diff --check`. La suite global completa con compresión se repitió
+después del segundo ajuste y terminó con código 0, incluidos integración y
+documentación. JBG-04 sigue parcial.
+
+### Continuación 2026-11-23 — región genérica de cero filas
+
+Una región genérica MMR de longitud indeterminada con cero filas reales y
+sin datos codificados continúa siendo válida. Al insertar un byte antes
+del marcador, la ruta lo descartaba porque el caso `height=0` omitía el
+decoder. La regresión falló en RED y pasa tras rechazar datos codificados
+cuando no hay filas. Pasan los tres contratos focales de esta familia.
+La suite completa con compresión terminó con código 0 después del cambio;
+pasaron 6980 pruebas de biblioteca, 3 ignoradas y los 75 contratos públicos
+JBIG2. También pasan formato, Clippy y `git diff --check`. JBG-03 permanece
+parcial por otras variantes de framing.
+
+### Continuación 2026-11-23 — cierre MMR genérico con longitud conocida
+
+T.88 §6.2.6 permite EOFB opcional cuando se conoce la longitud del bloque.
+La ruta genérica MMR consumía las filas y descartaba el resto del segmento.
+Una regresión pública añadió `0x5a` tras el bitmap de una región genérica
+auxiliar 1×1; falló en RED y pasa al exigir que el resto sea exclusivamente
+un EOFB opcional o los bits del último byte, sin bytes completos extra
+cuando no hay EOFB. Una variante con el EOFB de
+24 bits tras el código de fila sigue decodificando el mismo píxel. El
+consumo de planos halftone permanece separado. Pasan 77 contratos públicos
+JBIG2 y 6980 pruebas de biblioteca (3 ignoradas). La suite completa con
+compresión terminó con código 0 después de este cambio; formato, Clippy y
+`git diff --check` también pasan. JBG-03 sigue parcial.
+El modo `--generic-eofb` del generador auxiliar reproduce el stream temporal
+(SHA-256 `433404ef66e1af645e491a642afab029b294c8d8dec45ecc24d158082ea5ee86`)
+y su PDF (SHA-256
+`eac6ea32b3f079f6843cde4521f32eebc9a49c9654f2a82e3740d0f9d1230097`).
+`qpdf --check` pasa y Poppler 24.02.0 extrae un píxel negro. `jbig2dec`
+0.20 rechaza el segmento genérico intermedio como no implementado; el
+oráculo externo positivo de esta variante es Poppler.
+
+### Continuación 2026-11-23 — EOFB obligatorio en planos MMR
+
+T.88 §6.2.6 exige EOFB en los planos de gris de halftone, ya que la
+longitud de cada plano se determina por ese marcador. Los fixtures libtiff
+conservan sus EOFB. Nuevas mutaciones del marcador en regiones de uno y
+dos planos se rechazan como datos inválidos; los cinco contratos focales
+siguen pasando. La ruta existente con `EndOfBlock=true` y `Rows=0` ya
+cumplía esa condición. JBG-07 sigue parcial por el resto de sus variantes.
+
+### Continuación 2026-11-23 — MMR de patrones sin EOFB
+
+T.88 §6.2.6 permite omitir EOFB en diccionarios de patrones porque la
+longitud del bloque MMR se conoce por el segmento. Los contratos públicos
+confirman el mismo raster al retirar el marcador de dos diccionarios
+libtiff (2 patrones 1×1 y 16 patrones 4×4) y rechazan un byte completo
+añadido a cada bloque sin EOFB; con EOFB, el byte restante se salta. El
+modo `pattern_no_eofb` del generador reproduce
+un PDF que Poppler 24.02.0 renderiza como P4 2×1 con raster `0x40`, igual
+que la ruta acotada. El PDF y el stream temporal tienen SHA-256
+`3dcfdfd999c896c393aa98c4a76a4fa7cb54ae00329280881c170fcdddd2c4f8`
+y `d123868d63316e6e536bb6c1208630ce5bb12beee80fbd0df9de4f9be95c12ce`,
+respectivamente. JBG-08 permanece parcial por las demás combinaciones.
+
+### Continuación 2026-11-23 — relleno bruto de diccionario Huffman
+
+T.88 §6.5.9 exige bits de relleno cero en cada fila de un bitmap colectivo
+sin compresión (`BMSIZE=0`). Un contrato público deriva del fixture MMR
+un diccionario Huffman con tabla B.1 y símbolo 2×1 bruto `0x80`;
+el raster no cambia. La mutación `0x81` del último byte pasaba en RED
+porque los bits sobrantes se ignoraban. La ruta acotada comprueba ahora
+el último byte de cada fila y rechaza esa mutación. Una variante de dos
+filas acepta la segunda fila `0x00` y rechaza `0x01` en esa fila, incluso
+cuando queda fuera de la página visible. Al ampliar la página y región
+a 2×2, dos filas brutas `0x80, 0x80` renderizan ambas filas y `0x81`
+en la segunda se rechaza. Una tercera variante cambia el
+ancho del símbolo a ocho píxeles: acepta `0xff` sin relleno y renderiza
+`0xc0` en la página de dos píxeles. Pasan los 77 contratos
+públicos JBIG2, 6980 pruebas de biblioteca con compresión (3 ignoradas),
+formato, Clippy y `git diff --check`. JBG-02 permanece parcial.
+
+### Continuación 2026-11-23 — perfiles duplicados en acceso aleatorio
+
+T.88 §7.4.12 permite como máximo un segmento de perfiles por página.
+La validación temprana capturaba duplicados secuenciales, pero un archivo
+de acceso aleatorio con perfiles 2 y 3 asociados a la misma página
+devolvía `Ok`: todas las cabeceras se examinaban antes de poblar el mapa
+de perfiles. La prueba pública falló en RED. `process_profiles` rechaza
+ahora el duplicado al comenzar el pase de datos, antes de reservar la lista;
+los casos secuencial y
+aleatorio pasan. Un archivo aleatorio de dos páginas con perfiles propios
+distintos mantiene ambas páginas idénticas al fixture original. Pasan 77
+contratos públicos JBIG2, 6980 pruebas de
+biblioteca con compresión (3 ignoradas), formato, Clippy y
+`git diff --check`. JBG-12 permanece parcial.
+
+### Continuación 2026-11-23 — MMR de longitud conocida tras EOFB
+
+T.88 §6.2.6 distingue bytes completos extra sin EOFB, que la ruta acotada
+sigue rechazando, de bytes que restan después de que EOFB haya terminado
+un bloque de longitud conocida. El caso `EOFB + 0x5a` falló en RED y ahora
+conserva el raster de una región genérica y de dos diccionarios de
+patrones. El cierre JBIG2 salta también los bits restantes del último
+byte; regiones genéricas y planos halftone con bits de relleno no nulos
+decodifican el mismo bitmap. Poppler 24.02.0 coincide para la región
+genérica con byte posterior y para los rellenos no nulos genérico y
+halftone. El modo `--generic-eofb-trailer` reproduce PDF SHA-256
+`15a01aef6f6ced8ae6544bd2a1872a9c774f611f5eaf293e4f1b05c6854d456d`
+y stream SHA-256
+`f46f9f6cc80cdedfde9881c88d799599724630199811c9ac4f771d1702c0f3d8`.
+Pasan 77 contratos públicos JBIG2, 6980 pruebas de biblioteca con
+compresión (3 ignoradas), formato, Clippy y `git diff --check`.
+JBG-03/JBG-07/JBG-08 continúan parciales.
+
+### Continuación 2026-11-23 — BMSIZE Huffman y EOFB
+
+El fixture de diccionario de símbolos MMR permite variar `BMSIZE` por
+su tabla Huffman personalizada sin alterar el resto del flujo. Un nuevo
+contrato público confirma el mismo raster con bloque de dos bytes sin
+EOFB y con bloque de seis bytes (`EOFB + 0x5a`), y rechaza un bloque de
+tres bytes que añade `0x5a` sin marcador. La regla de T.88 §6.2.6 queda
+probada en esta ruta además de regiones genéricas y patrones; falta
+oráculo externo para las mutaciones de símbolos. Pasan 78 contratos
+públicos JBIG2, formato y `git diff --check`; JBG-06 sigue parcial.
+
+### Continuación 2026-11-23 — tercer renglón de recuperación CCITT
+
+El probe C propio `probe_ccitt_recovery_libtiff.c` coloca los strips de
+`generate_ccitt_recovery_oracle.py` en TIFF Group 3 1D 8×3. Libtiff 4.5.1
+lee `ff 00 00` en el control y en el strip dañado, con advertencia de
+longitud 9 para su segunda fila. Confirma que la tercera fila codificada
+es blanca; no aplica la sustitución PDF de la segunda fila, por lo que
+no constituye un oráculo completo de `ff ff 00`. Fuente MIT, hashes y
+resultado constan en `provenance.json`. CCF-04 sigue parcial.
+
+### Continuación 2026-11-23 — stripes JBIG2 de tamaño máximo cero
+
+T.88 §7.4.8.6 permite que una página de altura conocida declare el bit
+`striped` sin usar `End of stripe`; también permite que la primera stripe
+de una página de altura desconocida termine en la fila cero cuando el
+máximo declarado es cero. Un contrato público falló en RED porque la
+ruta acotada rechazaba cualquier máximo cero. Ahora decodifica ambos
+casos, rechaza una stripe que termina en la fila uno y asigna inicialmente
+una sola fila a páginas de altura desconocida, independientemente del
+máximo declarado. Con máximo 32 767, la página de 8×1 cabe en un
+presupuesto de asignación de 20 000 bytes. Poppler confirma el raster de
+la variante de altura conocida en PDF; la de altura desconocida conserva
+solo la comprobación normativa porque Poppler informa `invalid width/height`.
+Pasan 79 contratos públicos JBIG2. JBG-11/JBG-14 permanecen parciales.
+
+### Continuación 2026-11-23 — caracteres UCS-2 en comentarios JBIG2
+
+T.88 §7.4.15.2 define los comentarios de dos bytes como UCS-2. La
+validación de terminadores admitía unidades sustitutas `D800–DFFF` en
+nombres y valores. Un contrato de página completa falló en RED y ahora
+rechaza esos casos, mientras acepta U+0438. Se corrigieron los dos casos
+negativos anteriores para que incluyan una página completa y comprueben
+el motivo de error; antes podían pasar solo porque faltaba la página.
+JBG-12 sigue parcial.
+Pasan 80 contratos públicos JBIG2 y 6980 pruebas de biblioteca con
+`compression` (3 ignoradas), además de formato, Clippy y `git diff --check`.
+
+### Continuación 2026-11-23 — límites CCITT de anchura y `K`
+
+El corpus libtiff de 110 strips confirma que `K=i64::MAX` decodifica
+igual que los demás valores positivos en Group 3 mixto y que
+`K=i64::MIN` conserva Group 4, conforme a PDF 1.7 tabla 3.9.
+Una fila T.6 V(0) de 500 000 píxeles falló en RED con
+`working buffers exceed the decoder limit` pese a disponer de scratch
+4 500 016, output 62 500 y Work 500 008 exactos. El tope interno de
+4 MiB se aplica ahora solo a la API sin presupuesto; `DecodeBudget`
+controla la ruta pública. La prueba comprueba límite exacto y uno menos
+en asignación, salida y trabajo. CCF-02/03/05 siguen parciales.
+Pasan 6981 pruebas de biblioteca con `compression` (3 ignoradas), 80
+contratos públicos JBIG2, formato, Clippy y `git diff --check`.
+
+### Continuación 2026-11-23 — scratch MMR compartido con JBIG2
+
+El helper T.6 también rechazaba una región JBIG2 MMR de 500 000×1
+después de que la ruta JBIG2 hubiera cargado sus 4 500 016 bytes de
+scratch al presupuesto. Un contrato público falló en RED con el tope
+fijo de 4 MiB. El helper recibe ahora explícitamente ese tope solo
+para las llamadas CCITT sin presupuesto; la región JBIG2 devuelve
+62 500 bytes blancos y un límite Allocation de 4 000 000 la rechaza.
+JBG-03/JBG-14 siguen parciales.
+Pasan 81 contratos públicos JBIG2 y 6981 pruebas de biblioteca con
+`compression` (3 ignoradas), además de formato, Clippy y `git diff --check`.
+
+### Continuación 2026-11-23 — tres patrones MMR 2×3
+
+Un generador C propio usa libtiff para codificar tres patrones 2×3 y
+dos planos MMR 3×1. El grid selecciona índices `[2,0,1]` de un
+diccionario con `GRAYMAX=2`, caso no potencia de dos. La ruta pública
+produce filas nativas `8c 4c 8c` y samples PDF `73 b3 73`, límite
+3 aceptado/2 rechazado. `qpdf --check` pasa y Poppler 24.02.0
+`pdfimages -png` extrae los mismos samples exactos. Se conserva el
+stream y los cuatro strips propios en fixtures; fuentes, hashes y alcance
+de oráculos constan en `provenance.json`. Un cuarto strip cambia el
+plano bajo para formar el índice inválido 3; se rechaza explícitamente
+sin imagen parcial. JBG-07/JBG-08 siguen parciales.
+Pasan 82 contratos públicos JBIG2, formato, JSON de procedencia y
+`git diff --check`; la última ejecución completa de biblioteca conserva
+6981 pruebas correctas y 3 ignoradas.
+
+### Continuación 2026-11-23 — operador efectivo en páginas de color
+
+El renderizador de páginas en color aplica REPLACE a sus capas. Una
+región binaria inmediata con operador OR en una página de color cuyo
+operador predeterminado también era OR llegaba a esa ruta y se devolvía
+como si fuera REPLACE. Se añadió una comprobación del operador efectivo
+antes de componer y un caso que exige rechazo explícito. Las regiones de
+color con REPLACE conservan sus píxeles y cobertura verificados. JBG-11
+y la cobertura completa de operadores de color siguen parciales.
+Pasan los 56 tests del módulo JBIG2 acotado, los 82 contratos públicos
+JBIG2, formato y `git diff --check`. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — halftone con grid vacío
+
+Dos fixtures reproducibles usan un diccionario de dos patrones MMR
+y un grid 0×1 en una página 2×1. El contrato público falló en RED
+por `zero bitmap dimension`; la ruta acotada devuelve ahora el bitmap
+regional predeterminado sin crear buffers de dimensión cero. Una
+revisión posterior de T.88 §6.2.6 y Annex C corrigió el caso MMR:
+su bitplane exige EOFB aunque no haya píxeles; el fixture actual lo
+contiene y el payload vacío se rechaza. El plano aritmético conserva
+su terminador `ff ac`. Poppler extrae samples PDF `ff`, pero advierte
+tres bytes extra para el EOFB MMR; `jbig2dec` rechaza el ancho cero.
+El resultado MMR no cuenta como oráculo diferencial conforme y
+JBG-07 permanece parcial. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — sintaxis halftone en la API heredada
+
+Se eliminaron tres aceptaciones incorrectas en la ruta pública heredada:
+`GRAYMAX=u32::MAX` ya no provoca un pánico por `+1`; el encabezado
+halftone exige los 21 bytes que incluyen los dos componentes del vector
+del grid; los operadores reservados 5–7 y los bits MMR de plantilla/skip
+se rechazan en lugar de convertirse en OR o decodificarse. Cada defecto
+se comprobó primero con un test RED. La ruta acotada ya validaba los
+campos de los segmentos. Pasan 25 tests del módulo halftone, 58 del
+módulo JBIG2 heredado y 83 contratos públicos JBIG2. JBG-07/JBG-08
+siguen parciales. La biblioteca completa pasa 6984/6987 pruebas
+(3 ignoradas); Clippy con `-D warnings`, formato y `git diff --check`
+pasan. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — flags de diccionario de patrones
+
+El parser público de `PatternDictFlags` valida los bits reservados,
+HDTEMPLATE=0 cuando HDMMR=1 y dimensiones de patrón positivas según
+T.88 §7.4.4.1. Dos tests antiguos de flags se ajustaron para usar
+patrones 1×1 válidos. Pasan 26 pruebas focales, 58 pruebas del JBIG2
+heredado y 83 contratos públicos; Clippy, formato y `git diff --check`
+pasan. JBG-08 sigue parcial. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — grid sin bitplanes con un solo patrón
+
+Con HNUMPATS=1, HBPP=0: la ruta halftone acotada dibuja ahora el
+patrón directamente en cada celda y deja de reservar los buffers de
+planos, índices y máscara. Un test RED exigió Allocation 129/128
+para una página 1×1, frente a los 519 bytes antes requeridos. Un
+fixture 4×1 con patrón MMR 2×1 repetido produce bitmap nativo `50`
+y samples PDF `af` en Poppler 24.02.0; `qpdf --check` pasa. El
+presupuesto Work sigue cubriendo recorrido, skip y composición.
+JBG-07/JBG-14 permanecen parciales. Pasan 84 contratos públicos
+JBIG2 y 6985 pruebas de biblioteca con `compression` (3 ignoradas),
+Clippy, formato, validación JSON y `git diff --check`. No se hizo
+commit parcial.
+
+### Continuación 2026-11-23 — máscara HSKIP solo cuando se usa
+
+La ruta acotada asigna ahora la máscara HSKIP únicamente si
+HENABLESKIP=1. Un test RED fijó el límite Allocation de 544/543
+para dos patrones MMR en grid 1×1; antes hacían falta 673 bytes.
+Los 13 tests focales de halftone y los 84 contratos públicos JBIG2
+pasan, también los casos aritméticos con skip. JBG-07/JBG-14
+permanecen parciales. La biblioteca completa pasa 6985 pruebas
+con `compression` (3 ignoradas); Clippy con `-D warnings`, formato
+y `git diff --check` pasan. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — esquinas de referencia en texto heredado
+
+La comparación con T.88 §7.4.3.1.1 descubrió que la ruta heredada de
+regiones de texto interpretaba REFCORNER como 0=TOPLEFT, 1=TOPRIGHT,
+2=BOTTOMLEFT, 3=BOTTOMRIGHT, mientras la codificación normativa es
+0=BOTTOMLEFT, 1=TOPLEFT, 2=BOTTOMRIGHT, 3=TOPRIGHT. Además restaba el ancho
+y alto completos y pasaba los ejes transpuestos en orden invertido. Cuatro
+pruebas de colocación fallaron en RED; ahora comprueban las cuatro esquinas,
+la diferencia de ancho/alto menos uno y un caso transpuesto. Pasan en GREEN,
+junto con 6989 pruebas de biblioteca (3 ignoradas), formato y
+`git diff --check`. La ruta acotada ya usaba el valor normativo TOPLEFT=1;
+esta corrección no cierra por sí sola las variantes pendientes de texto ni
+demuestra conformidad de la ruta heredada completa. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — cuatro esquinas Huffman contra dos oráculos
+
+Un contrato público deriva del segmento 3 del subset Huffman de Annex H las
+cuatro variantes de REFCORNER, cambiando únicamente los bits 4–5 del byte
+61. Los flags son big endian (`0c09`): el byte 60 es el alto y modificarlo
+cambia `SBDSOFFSET`, no REFCORNER. La primera mutación usó ese byte por
+error; sus conclusiones sobre REFCORNER se retiraron y los cuatro hashes
+se conservaron en un contrato de `SBDSOFFSET`, con offsets 3/7/11/15
+coincidentes entre `jbig2dec`, Poppler y la ruta acotada. Con el byte correcto,
+`jbig2dec` 0.20 y Poppler 24.02.0 coinciden en los 448 bytes de cada
+bitmap. Los SHA-256 están registrados en la auditoría y pasan en
+`huffman_text_reference_corners_match_jbig2dec_and_poppler`. La ruta acotada
+produce las cuatro variantes; las parejas 0/2 y 1/3 generan el mismo
+bitmap porque T.88 compensa el adelanto de CURS para esquinas derechas
+con el desplazamiento del punto de referencia. El vector añade evidencia
+diferencial JBG-05. JBG-05
+continúa parcial por las demás variantes exigidas. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — esquinas Huffman transpuestas
+
+El contrato público activa TRANSPOSED en el segmento 3 del subset Huffman
+de Annex H y recorre las cuatro esquinas. La ruta acotada reproduce los
+cuatro resultados de `jbig2dec` 0.20 al cambiar el bit 6 del byte 61.
+Poppler 24.02.0 discrepa en los cuatro casos y advierte sintaxis inválida
+en las esquinas 1/3; no es un oráculo positivo para estas variantes.
+Los cuatro resultados se agrupan en dos bitmaps por la compensación
+normativa de CURS en las esquinas superior/inferior. La auditoría conserva
+los hashes y la discrepancia. JBG-05 sigue parcial por strips, tablas y
+otras combinaciones. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — SBDSOFFSET firmado
+
+El contrato Huffman de Annex H extiende SBDSOFFSET a −16, −8, −1 y 0.
+La ruta acotada coincide en 448 bytes con `jbig2dec` 0.20 para los cuatro;
+Poppler 24.02.0 coincide en −16, −1 y 0, pero difiere en cinco bytes
+para −8. La auditoría conserva los SHA-256 y señala que −8 no tiene
+consenso diferencial. Las igualdades entre parejas de REFCORNER se
+explican ahora por la actualización normativa de CURS, no por recorte.
+JBG-05 sigue parcial. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — tamaños de strip y CURT Huffman
+
+El subset `huffman-export-first` se recodificó para LOGSBSTRIPS=0/1/2/3
+y CURT=0/1/2/3. Cada stream actualiza el ancho de CURT en bits y la longitud
+del segmento; mutar solo el flag desalineaba la entropía y los dos decoders
+externos advertían errores. `jbig2dec` 0.20 y Poppler 24.02.0 aceptan
+los cuatro streams recodificados y coinciden en las seis filas de 6 bits.
+La ruta acotada reproduce sus 24 bytes esperados en el contrato público
+`huffman_text_strip_sizes_and_within_strip_offsets_match_two_oracles`.
+JBG-05 sigue parcial por strips con varias instancias, transposición con
+CURT no nulo y otras variantes. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — dos instancias y cambio de strip
+
+Un texto Huffman derivado de `huffman-export-first` tiene ahora tres
+instancias en una región 12×12: dos comparten el primer strip de cuatro
+filas con CURT=0/1 y DS=1; la tercera llega tras DS=OOB y DT=1.
+El bitstream `00 00 a4 00 08` y la longitud del segmento se construyen
+en el contrato público. `jbig2dec` 0.20 y Poppler 24.02.0 coinciden en
+los 24 bytes del bitmap; `qpdf --check` acepta el PDF derivado. El test
+`huffman_text_multiple_instances_cross_strip_boundary_match_two_oracles`
+reproduce esos bytes. JBG-05 sigue parcial por transposición con CURT
+no nulo, otros operadores y tablas. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — texto transpuesto con CURT y varios strips
+
+El mismo stream Huffman de tres instancias activa ahora TRANSPOSED.
+`jbig2dec` 0.20 y Poppler 24.02.0 coinciden, sin advertencias, en el
+bitmap 12×12 de 24 bytes (`ff00 8880 8880 8880 ff00 8800 8800 8800
+7800 4400 4400 4400`). La ruta acotada reproduce los bytes exactos;
+`qpdf --check` acepta el PDF temporal. El contrato ya comprueba ambas
+orientaciones, CURT no nulo y el salto de strip. JBG-05 sigue parcial
+por otros operadores, tablas y combinaciones. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — operadores internos de texto Huffman
+
+El vector 12×12 de tres instancias se derivó con SBCOMBOP=OR/AND/XOR/XNOR
+en ambas orientaciones. `jbig2dec` 0.20 y Poppler 24.02.0 coinciden en
+los ocho bitmaps de 24 bytes, sin avisos; el contrato público conserva
+sus SHA-256 y la ruta acotada los reproduce. AND deja el bitmap a cero;
+XOR y XNOR ejercitan el solapamiento entre símbolos. JBG-05 sigue
+parcial por tablas, píxel predeterminado y variantes aritméticas.
+No se hizo commit parcial.
+
+### Continuación 2026-11-23 — píxel inicial de texto Huffman
+
+La matriz de tres instancias y cuatro operadores se amplió a
+SBDEFPIXEL=1, manteniendo las dos orientaciones. `jbig2dec` 0.20 y
+Poppler 24.02.0 coinciden en los ocho bitmaps de 12×12 sin avisos;
+la ruta acotada reproduce los ocho SHA-256 y conserva a cero los bits
+de relleno de cada fila. JBG-05 sigue parcial por otras tablas,
+regiones aritméticas y refinamiento más amplio. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — selección estándar FS/DS/DT
+
+El texto Huffman de tres instancias se recodificó para las 18
+combinaciones de FS=B.6/B.7, DS=B.8/B.9/B.10 y DT=B.11/B.12/B.13.
+Cada variante codifica FS=0, DS=1, OOB y DT=1 con su tabla y actualiza
+los selectores y la longitud del segmento. `jbig2dec` 0.20 y Poppler
+24.02.0 aceptan todas sin avisos y producen el mismo bitmap 12×12;
+la ruta acotada coincide en los 24 bytes. JBG-05 permanece parcial
+por rangos de valores, roles de refinamiento y ruta aritmética.
+No se hizo commit parcial.
+
+### Continuación 2026-11-23 — tablas de deltas de refinamiento
+
+El fixture `refinement-negative-delta-0` se recodificó con las 16
+selecciones B.14/B.15 de RDW/RDH/RDX/RDY, conservando los valores
+−1/1/−1/1 y los bytes aritméticos de refinamiento. Poppler 24.02.0
+acepta los 16 PDF sin avisos y entrega el mismo bitmap 10×10;
+`huffman_text_refinement_delta_selectors_match_poppler_pixels` pasa
+con la ruta acotada. `jbig2dec` 0.20 rechaza ya el fixture base por
+`unpopulated huffman table entry`, por lo que esta evidencia depende
+de un solo oráculo externo y no cierra JBG-05. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — refinamiento aritmético con dos oráculos
+
+La referencia original `annex-h-refinement` sí pasa en `jbig2dec` 0.20
+y Poppler 24.02.0. Sus flags de texto se derivaron para
+SBCOMBOP=OR/AND/XOR/XNOR y SBDEFPIXEL=0/1: ambos decodificadores
+coinciden en los ocho bitmaps de 37×8, sin avisos, y la ruta acotada
+reproduce sus SHA-256 y el padding de fila. El segmento contiene cuatro
+instancias, una refinada. La variante sintética de dos símbolos tampoco
+resolvió el rechazo de `jbig2dec` al otro fixture; no se afirma una causa
+concreta. JBG-05 sigue parcial. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — esquinas del texto aritmético refinado
+
+El segmento refinado original de Annex H se derivó para las cuatro
+esquinas REFCORNER con y sin TRANSPOSED. `jbig2dec` 0.20 y la ruta
+acotada coinciden en los ocho bitmaps 37×8. Poppler 24.02.0 coincide
+solo en los cuatro no transpuestos; con TRANSPOSED extrae una imagen
+vacía y advierte sintaxis de combinación inválida en dos esquinas.
+El contrato conserva los hashes de `jbig2dec` y la auditoría separa
+los casos con y sin consenso diferencial. JBG-05 sigue parcial.
+No se hizo commit parcial.
+
+### Continuación 2026-11-23 — prefijos y polaridad CCITT de libtiff
+
+El corpus de 150 strips independientes de libtiff ahora comprueba además
+prefijos de 1, 6 y 12 filas con `EndOfBlock=false` y `BlackIs1=false`
+para anchuras 1, 9 y 33, con y sin alineación cuando corresponde. La
+expectativa invierte solo los píxeles de cada fila y conserva en cero los
+bits de relleno del último byte. Los cortes exactos y un byte por debajo
+del límite pasan para Group 3 1D, mixto y Group 4. La prueba focal pasa;
+CCF-04/05 siguen parciales por las demás variantes del contrato.
+No se hizo commit parcial.
+
+### Continuación 2026-11-23 — carreras Group 3 1D de libtiff
+
+Un generador C propio y MIT produce 206 strips libtiff Group 3 1D
+de 2561×1: una primera carrera blanca o negra de longitud 1–63, y
+después cada múltiplo de 64 hasta 2560. La prueba focal compara los
+206 bitmaps con los píxeles fuente; pasa y la regeneración de la lista
+de strips es idéntica. `provenance.json` registra licencia y hashes.
+Un caso T.4 adicional cubre negro cero entre blanco 3 y blanco 5, y
+una fila 2D que hace Pass sobre las transiciones duplicadas; ambas
+filas resultan blancas. CCF-01 sigue parcial por verificación de las
+palabras de maquillaje emitidas y más variantes de EOL/EOB. No se
+hizo commit parcial.
+
+### Continuación 2026-11-23 — palabras RTC consecutivas
+
+T.4 §4.1.4/§4.2.4 exige seis EOL consecutivos en Group 3 1D, o
+seis EOL+1 en modo mixto. La ruta acotada aceptaba ceros de relleno
+entre esas palabras. Una regresión RED lo mostró para `K=0`; ahora
+solo permite relleno antes del primer EOL y exige las cinco palabras
+restantes exactas, incluyendo tags 1 cuando `K>0`. Pasan la regresión
+para ambos modos y las 48 pruebas CCITT focales. CCF-01/02 siguen
+parciales y no se hizo commit parcial.
+
+### Continuación 2026-11-23 — flags de extensiones de comentario
+
+T.88 §7.4.14 distingue los flags `Necessary` y `Dependent` del ID de
+formato. La ruta acotada tomaba el valor completo como tipo y omitía
+la validación de comentarios cuando `Dependent=1`; una regresión RED
+lo confirmó. Ahora los formatos 0x20000000/02 se reconocen con ambas
+combinaciones de flags. El contrato público valida comentarios de uno
+y dos bytes completos e incompletos en los tres estados adicionales,
+y conserva el error tipado para una extensión necesaria desconocida.
+JBG-12 sigue parcial. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — perfiles embebidos fuera de orden físico
+
+Un contrato público coloca `Page information` número 1 antes del
+perfil global número 0 en los bytes de un stream embebido, y cierra la
+página con el segmento número 2. La ruta acepta la página completa tras
+procesar por orden lógico, conforme a T.88 §7.1 para organización
+embebida. JBG-01/JBG-12 continúan parciales; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — terminación MQ finita y crecimiento de página
+
+Se revisó `MQDecoder::new_strict` frente a los 266 casos finitos del
+codificador ITU externo. El corpus incluye secuencias válidas terminadas
+en un solo byte `ff`, por lo que una regla de longitud mínima de dos bytes
+rechazaría entradas válidas. La prueba focal del corpus pasa. La ruta de
+altura desconocida reserva la salida acumulada antes de crecer, y su prueba
+de límite exacto/uno menos también pasa. La auditoría deja constancia de
+estas fronteras; JBG-10/JBG-14 siguen parciales por las demás variantes.
+No se hizo commit parcial.
+
+### Continuación 2026-11-23 — EOFB opcional en MMR de tamaño conocido
+
+T.88 §6.2.6 nota 2 permite que un bloque MMR cuyo tamaño se conoce omita
+EOFB o salte los bytes restantes cuando EOFB existe. Una prueba focal
+comprueba ambas formas positivas y rechaza un byte sobrante sin EOFB.
+El caso pasa; JBG-03/CCF-03 continúan parciales por otras variantes y
+oráculos. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — consumidor único de región intermedia
+
+Un contrato público aplica T.88 §7.3.1 a una región genérica intermedia
+tipo 36 referida por dos refinamientos tipo 40. El segundo se rechaza
+con la causa de consumidor duplicado ajeno a extensiones; la cadena válida
+con dos extensiones y un refinamiento sigue pasando. JBG-02/JBG-04
+permanecen parciales por las demás combinaciones de referencias y
+refinamiento. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — coordenadas de contexto genérico aritmético
+
+Una regresión RED mostró que `x = u32::MAX` se convertía en `-1` al
+formar el contexto y leía el píxel `(0,0)` de un bitmap pequeño desde
+la plantilla normal. El contexto resultaba 64 en lugar de cero. El
+muestreo amplía coordenadas a `i64`, comprueba límites y pasa para las
+plantillas normal y extendida. JBG-03/JBG-14 siguen parciales por los
+oráculos de páginas extremas y las demás variantes. No se hizo commit
+parcial.
+
+### Continuación 2026-11-23 — posiciones halftone fuera de rango `i32`
+
+La composición de patrones reducía posiciones de grid calculadas en
+`i64` a `i32`. `Bitmap::combine_i64` recorta ahora el solapamiento sin
+esa conversión; las dos rutas de halftone lo usan. Un caso focal de
+8 355 969 celdas fuera de una región 1×1, cuyo último X excede
+`i32::MAX`, devuelve el bitmap blanco esperado. La composición directa
+también pasa con desplazamientos extremos. JBG-07/JBG-14 continúan
+parciales por los demás grids y oráculos. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — T.6 sin compresión en la API pública
+
+El vector normativo de T.6 con salida de modo sin compresión que cruza
+dos filas se añadió al contrato de `decode_stream_with_limit`: produce
+`20 10` con `BlackIs1=true`, `d0 e0` con `false`, pasa con Output 2 y
+falla con 1. Un probe temporal comprobó que libtiff 4.5.1 declara el
+modo sin compresión no soportado; Poppler 24.02.0 rechaza el mismo
+strip dentro de un PDF sintácticamente válido. Estos decodificadores
+no se usan como oráculo positivo para el cruce de filas. CCF-03/05
+siguen parciales; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — perfiles sin refinamiento
+
+Las tablas F.5/F.7/F.8 de T.88 prohíben refinamiento en los perfiles
+5, 7 y 8. Un contrato público RED mostró que un tipo 42 bajo perfil
+global 5 producía una página válida. La ruta estricta valida ahora
+los tipos 40/42/43 contra perfiles globales y de página, incluso cuando
+un perfil de página llega después del segmento o se procesa en un
+archivo de acceso aleatorio. La misma plantilla 1 pasa bajo perfiles
+1–4. JBG-12 sigue parcial por el resto de las restricciones del anexo
+F; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — restricciones de codificación genérica por perfil
+
+Un contrato público RED mostró que MMR pasaba bajo el perfil 2 pese a
+las tablas F.2–F.8. La ruta estricta guarda los flags de codificación
+genérica en metadata y comprueba MMR frente a aritmética, el tamaño de
+plantilla y la extensión frente a los perfiles globales y de página.
+La validación alcanza perfiles de página tardíos en ambas organizaciones.
+La prueba focal pasa con ejemplos MMR y aritméticos de 10 y 16 píxeles.
+JBG-12 sigue parcial por las restricciones restantes del anexo F; no
+se hizo commit parcial.
+
+### Continuación 2026-11-23 — HSKIP y segmentos permitidos por perfil
+
+Las tablas F.3–F.8 prohíben el skip mask de halftone y F.8 limita
+el perfil 8 a codificación genérica. Dos contratos públicos RED
+mostraron que se aceptaban un halftone con `HSKIP=1` bajo perfil 3 y
+un halftone MMR sin skip bajo perfil 8. El decoder valida ambas reglas
+en el segmento y cuando llega un perfil de página tardío; un caso de
+acceso aleatorio cubre también el segundo orden. Pasan 100 contratos
+públicos JBIG2. Quedan otras restricciones del anexo F y filas de la
+matriz; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — dos stripes en perfiles 6/7/8
+
+Un contrato público RED mostró que una página declarada striped sin
+fronteras se aceptaba bajo el perfil 6. La validación al cierre de
+documento exige dos stripes reales para 6/7/8, tanto con altura
+conocida como con altura determinada por el último `End of stripe`.
+El contrato cubre fronteras internas, frontera solo al final y perfil
+de página tardío. JBG-12 sigue parcial por las demás restricciones
+del anexo F; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — regiones inmediatas en perfiles 6/7
+
+Un contrato público RED con región genérica intermedia aceptada bajo
+perfil 1 mostró que los perfiles 6/7 la rechazaban por otra regla,
+sin aplicar la restricción de regiones inmediatas de F.6/F.7. La
+validación de cabeceras y perfiles tardíos rechaza ahora los tipos
+intermedios 4/20/36/40, también en organización de acceso aleatorio.
+JBG-12 continúa parcial por otras restricciones del anexo F; no se
+hizo commit parcial.
+
+### Continuación 2026-11-23 — clases de región por stripe en perfiles 6/7
+
+Un contrato público RED aceptaba texto Huffman y genérico MMR en la
+misma stripe bajo perfil 7. `PageBuffer` registra texto frente a
+genérico/halftone por stripe y el cierre valida esa mezcla contra
+perfiles globales y de página, incluidos los tardíos. Los contratos
+aceptan las mismas regiones en stripes distintas y cubren también
+texto con halftone MMR. JBG-12 sigue parcial por las restricciones
+restantes y no se hizo commit parcial.
+
+### Continuación 2026-11-23 — modo numérico de símbolos y texto
+
+Un contrato público RED aceptaba un diccionario Huffman bajo perfil 2.
+La ruta acotada valida ahora `uses_huffman` en diccionarios de símbolos
+y regiones de texto frente a los perfiles 2–8 y conserva el modo en la
+metadata para perfiles de página tardíos. Los fixtures Huffman pasan
+bajo perfiles 4/5 y los diccionarios aritméticos bajo perfil 2; los
+modos incompatibles fallan. JBG-12 sigue parcial por otras variantes
+y el resto de la matriz; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — instancias de refinamiento en perfiles 6/7
+
+Un contrato público RED aceptaba `REFAGGNINST=2` bajo perfil 7 tardío.
+La ruta de diccionarios comprueba ahora el valor al decodificar si el
+perfil está activo y devuelve metadata de agregación múltiple para
+perfiles declarados después. El fixture Huffman de una instancia pasa
+y el de dos falla en ambos órdenes. Falta corpus equivalente para
+perfil 6 con codificación aritmética; JBG-12 sigue parcial y no se hizo
+commit parcial.
+
+### Continuación 2026-11-23 — rango vertical AT del perfil 8
+
+Un contrato público RED aceptaba la plantilla genérica extendida con
+un AT en `Y=−32` bajo perfil 8. La ruta registra ese dato por segmento
+y exige `Y≥−31` tanto con perfil global activo como con perfil de
+página tardío; `Y=−31` pasa y `Y=−32` sigue pasando bajo perfil 1.
+JBG-12 y la matriz siguen parciales; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — perfiles en patrones y planos halftone
+
+T.88 §6.7.5 y anexo C invocan el procedimiento de región genérica
+para patrones y planos halftone. Un contrato público RED aceptaba
+patrones MMR bajo perfil 2. Ambas rutas validan ahora MMR/aritmética
+y plantilla frente a perfiles activos y tardíos. Los fixtures MMR y
+aritmético comprueban rechazos bajo 2 y 4 y aceptaciones bajo 1/4.
+JBG-12/JBG-07 siguen parciales por variantes adicionales; no se hizo
+commit parcial.
+
+El fixture `HSKIP` previo mezcla patrones MMR y planos aritméticos;
+ahora falla antes por codificación genérica bajo los perfiles 2–7.
+Un contrato separado con patrones y plano aritméticos de plantilla 1
+demuestra el rechazo específico de `HSKIP` bajo perfil 3, también con
+perfil tardío en organización embebida y aleatoria. La misma página
+pasa bajo perfil 1.
+
+### Continuación 2026-11-23 — plantillas de símbolos directos por perfil
+
+T.88 §6.5.8.1 usa el procedimiento genérico para bitmaps de símbolos
+sin agregación. Un contrato público RED aceptaba plantilla 0 de 16
+píxeles bajo perfil 3. La validación de diccionarios aplica ahora la
+regla genérica en ese caso y conserva la plantilla para perfiles
+tardíos. El fixture aritmético de dos símbolos falla bajo 3 con
+plantilla 0 y pasa bajo 1/2; una variante de plantilla 1 y un AT pasa
+bajo 3. JBG-02/JBG-12 siguen parciales; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — refinamiento de plantilla 0 y perfiles
+
+Un contrato RED expuso que la región de refinamiento con plantilla 0
+consumía cuatro pares AT en lugar de los dos definidos por T.88
+§7.4.7.3. Se corrigió la lectura y se comprobó la aceptación de un
+flujo de 1×1 bajo perfiles 1/2. La restricción del anexo F para
+plantilla de 10 píxeles en perfiles 3/4/6 se aplica a los procedimientos
+de refinamiento de regiones, texto y símbolos, incluidos los perfiles
+tardíos; el contrato cubre también organización aleatoria. Los 111
+contratos públicos JBIG2 pasan. JBG-12 sigue parcial por variantes
+normativas y diferenciales pendientes; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — suite completa tras la corrección de refinamiento
+
+`cargo test -p oxidize-pdf --quiet` terminó con código 0 en el worktree
+actual. La biblioteca ejecutó 7001 pruebas (6998 correctas, 3 ignoradas),
+los 111 contratos públicos JBIG2 pasaron y las pruebas de integración y
+documentación del paquete también terminaron sin fallos. La prueba
+`complete_matrix_preserves_nested_shape_actualtext_and_sparse_mcids` tardó
+121,56 s y pasó. El resultado valida regresión del paquete con sus features
+predeterminadas (`compression`, `external-images`); no demuestra por sí solo
+las filas normativas/diferenciales pendientes de la matriz. No se hizo
+commit parcial.
+
+### Continuación 2026-11-23 — oráculo de refinamiento interno de texto
+
+El contrato público `profile_three_rejects_thirteen_pixel_text_refinement_before_numerical_coding`
+compara los bitmaps completos de dos páginas de texto refinado 12×12
+con sus muestras independientes de Poppler bajo perfil 1. El perfil 3
+rechaza la plantilla 0 por la regla del anexo F. La variante de
+plantilla 1 del corpus usa datos numéricos Huffman y se rechaza por esa
+regla del perfil 3; aún falta un positivo aritmético de plantilla 1.
+Pasan los 112 contratos públicos JBIG2; JBG-05/JBG-12 continúan
+parciales. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — bit de plantilla sin refinamiento de texto
+
+T.88 §7.4.3.1.1 exige `SBRTEMPLATE=0` cuando `SBREFINE=0`. Una
+mutación del fixture Huffman de símbolos refinados conservaba una
+región de texto válida salvo por ese bit; el decoder la aceptaba en
+RED y devolvía la misma página. `process_text_region` rechaza ahora
+esa cabecera antes de leer entropía. Pasan los 113 contratos públicos
+JBIG2. JBG-05 sigue parcial por combinaciones de texto pendientes;
+no se hizo commit parcial.
+
+### Continuación 2026-11-23 — flags de diccionario Huffman sin agregación
+
+T.88 §7.4.2.1.1 reserva selectores y flags de contexto cuando
+`SDHUFF=1` y `SDREFAGG=0`. Un contrato público parte de un
+diccionario Huffman válido que exporta símbolos y cambia de forma
+aislada `SDHUFFAGGINST`, `Bitmap coding context used` y el selector
+reservado `SDHUFFDH=2`. Los tres casos se rechazan. El segundo fallaba
+en RED con un error indirecto de contexto faltante; la ruta valida
+ahora los flags antes de buscar contextos retenidos y devuelve el
+error estructural. Pasan 114 contratos públicos JBIG2. JBG-06 sigue
+parcial por variantes de símbolos y oráculos restantes; no se hizo
+commit parcial.
+
+### Continuación 2026-11-23 — sonda de texto aritmético bajo perfil 3
+
+Se probó en `/tmp` una variante de `annex-h-refinement-page.jb2` que
+ponía `SDRTEMPLATE=1` en su diccionario aritmético local y quitaba los
+cuatro bytes AT de plantilla 0. La estructura PDF pasó `qpdf --check`,
+pero `pdfimages`/Poppler informó `NULL bitmap in readTextRegion` y
+`readSymbolDictSeg reports syntax error`. Cambiar solo la cabecera no
+recodifica la entropía del símbolo; esa variante no es un oráculo
+positivo y no se incorporó al repositorio. Para cerrar este caso se
+necesita un bloque aritmético de plantilla 1 generado y validado
+independientemente.
+
+### Continuación 2026-11-23 — configuración sin `compression`
+
+`cargo test -p oxidize-pdf --no-default-features --lib --quiet` terminó
+con nueve fallos. Uno era el contrato #882 de cadena CCITT→Flate, que
+requiere `compression`; los otros ocho pertenecen a pruebas de
+extracción, lectura o escritura fuera de #882. Se condicionó ese
+contrato y una prueba Flate de filtros a la feature. Después,
+`cargo test -p oxidize-pdf --no-default-features --lib --no-run --quiet`
+compiló sin advertencias, los 13 tests `bounded_ccitt` disponibles sin
+la feature pasaron y los 94 tests de filtros con features
+predeterminadas pasaron. La suite completa sin features no se repitió
+tras el cambio y no se declara verde; la suite completa con features
+predeterminadas sigue teniendo el resultado previo a esta modificación
+de tests. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — sonda con codificador TT6
+
+El software de muestra T.88 admite `-sym -Param -Template 1` y emite
+un diccionario aritmético de plantilla 1. Una copia temporal del TT6
+modificado se reparó para retener el diccionario y referirlo desde
+el texto; Poppler aceptó el diccionario aislado al completar su
+terminación MQ, pero el texto dio `invalid width/height`. También se
+probó el diccionario con el texto refinado del anexo H; Poppler dejó
+la página en blanco e informó bytes sobrantes. Ningún resultado
+demuestra un positivo de perfil 3. Las copias siguen en `/tmp`, sin
+fixture ni commit. La sonda siguiente necesitaba un flujo aritmético
+completo que un decodificador independiente procesara sin error y
+contrastar sus píxeles antes de ampliar el contrato público.
+
+### Continuación 2026-11-23 — positivo de texto refinado bajo perfil 3
+
+La comparación con el diccionario original del anexo H mostró que sus
+símbolos exportados miden 6×6, 6×6 y 14×6. Los bitmaps propios de la
+sonda alteraban los contextos del texto aritmético, aunque Poppler
+produjera un raster. Se transcribieron los tres bitmaps ya presentes en
+el fixture Annex H y se recodificaron con plantilla genérica 1 usando
+el encoder de muestra T.88 en `/tmp`; el generador del repositorio
+conserva el diccionario, completa su terminación MQ y verifica que
+Poppler procese el PDF sin diagnósticos. El contrato público nuevo
+decodifica la página de 37×8 bajo perfil 3 y compara los 40 bytes con
+Poppler. La prueba focal pasa. Quedan abiertas las demás variantes de
+JBG-05/JBG-12 y el cierre global de #882; no se hizo commit parcial.
+
+### Continuación 2026-11-23 — transposición de texto refinado
+
+La bandera `SBTTRANSPOSED` en la región original de 37×8 produjo
+`Invalid JBIG2 combine` en Poppler, así que no se tomó como oráculo.
+Al ampliar página y región a 37×37, Poppler extrajo 185 bytes sin
+diagnósticos. El generador creó la página, el PDF y las muestras; el
+contrato público compara bajo perfil 3 los 185 bytes de la ruta acotada
+con Poppler y pasa. JBG-05 sigue parcial por las otras variantes de
+colocación y codificación. No se hizo commit parcial.
+
+### Continuación 2026-11-23 — esquina de texto refinado
+
+En la página 37×8 no transpuesta se cambió `SBREFCORNER=1` a 0.
+Poppler 24.02.0 extrajo un raster distinto sin diagnósticos; la ruta
+acotada coincide byte a byte bajo perfil 3. El generador incorpora
+página, PDF y muestras para la nueva variante. JBG-05 conserva otras
+esquinas, operadores, strips y tablas pendientes; no se hizo commit
+parcial.

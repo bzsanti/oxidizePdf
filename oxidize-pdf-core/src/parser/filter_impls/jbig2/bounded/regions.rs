@@ -56,6 +56,7 @@ fn referred_tables<'a>(
     references: &[u32],
     budget: &mut DecodeBudget,
 ) -> DecodeResult<Vec<&'a [crate::parser::filter_impls::huffman_bounded::Line]>> {
+    budget.reserve(&[(LimitKind::Work, references.len() as u64)])?;
     let mut tables = budget.vector(references.len())?;
     for reference in references {
         if let DecodedSegment::HuffmanTable(lines) = &segments[reference] {
@@ -67,6 +68,10 @@ fn referred_tables<'a>(
 
 impl BoundedDecoder {
     fn referred_symbols(&mut self, references: &[u32]) -> DecodeResult<Vec<Arc<Bitmap>>> {
+        let scan_work = (references.len() as u64)
+            .checked_mul(2)
+            .ok_or(DecodeError::AllocationFailed)?;
+        self.budget.reserve(&[(LimitKind::Work, scan_work)])?;
         let mut count = 0usize;
         for reference in references {
             let dict = match self.segments.get(reference) {
@@ -80,6 +85,7 @@ impl BoundedDecoder {
                 .checked_add(dict.symbol_count())
                 .ok_or(DecodeError::AllocationFailed)?;
         }
+        self.budget.reserve(&[(LimitKind::Work, count as u64)])?;
         let mut symbols = self.budget.vector(count)?;
         for reference in references {
             if let DecodedSegment::SymbolDictionary(dict) = &self.segments[reference] {
@@ -133,10 +139,10 @@ impl BoundedDecoder {
                 } else {
                     page.info.combination_operator
                 };
+                if page.info.may_contain_color && operator != CombinationOperator::Replace {
+                    return Err(invalid("colour page region composition requires REPLACE"));
+                }
                 let colour = if page.info.may_contain_color && colour.is_none() {
-                    if operator != CombinationOperator::Replace {
-                        return Err(invalid("colour page region composition is not implemented"));
-                    }
                     // A bilevel immediate region has black foreground and
                     // transparent background on a colour-capable page.
                     Some(colour::ColourLayerPixels::Uniform(colour::black()))
@@ -177,6 +183,7 @@ impl BoundedDecoder {
                 };
                 self.budget.reserve(&[(LimitKind::Work, composed_pixels)])?;
                 page.compose_region(&bitmap, info.x, info.y, operator);
+                page.record_profile_region_kind(header.segment_type);
                 page.mark_region_after_stripe();
                 if let Some(colour) = colour {
                     if !self.coloured_regions.contains_key(&header.page_association) {
@@ -224,6 +231,29 @@ impl BoundedDecoder {
         {
             return Err(invalid("invalid symbol dictionary template flags"));
         }
+        if flags.uses_huffman
+            && !flags.uses_refinement
+            && (flags.context_used || flags.context_retained)
+        {
+            return Err(invalid(
+                "Huffman dictionaries without refinement cannot retain bitmap contexts",
+            ));
+        }
+        if flags.uses_refinement {
+            self.validate_refinement_template(header, flags.refinement_template)?;
+        }
+        self.validate_numerical_coding(header, flags.uses_huffman)?;
+        if !flags.uses_huffman && !flags.uses_refinement {
+            self.validate_generic_procedure(
+                header,
+                GenericCoding {
+                    mmr: false,
+                    template: flags.template,
+                    extended: false,
+                    outside_profile_eight_at: false,
+                },
+            )?;
+        }
         let at_pixels = if flags.uses_huffman {
             Vec::new()
         } else {
@@ -267,13 +297,31 @@ impl BoundedDecoder {
             &header.referred_to_segments,
             &mut self.budget,
         )?;
-        let dictionary = symbol_dict::decode_symbol_dict_bounded(
+        let global = self.global_profiles.as_deref().unwrap_or(&[]);
+        let local = self
+            .page_profiles
+            .get(&header.page_association)
+            .map_or(&[][..], Vec::as_slice);
+        let work = global
+            .len()
+            .checked_add(local.len())
+            .ok_or_else(|| invalid("profile validation work overflow"))?;
+        self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+        let requires_single_refinement_instance =
+            profile_requires_single_refinement_instance(global)
+                || profile_requires_single_refinement_instance(local);
+        let (dictionary, multiple_refinement_instances) = symbol_dict::decode_symbol_dict_bounded(
             fields.0,
             &params,
             &custom,
             retained,
+            requires_single_refinement_instance,
             &mut self.budget,
         )?;
+        self.segment_metadata
+            .get_mut(&header.segment_number)
+            .ok_or_else(|| invalid("missing symbol dictionary metadata"))?
+            .multiple_refinement_instances = multiple_refinement_instances;
         self.segments.insert(
             header.segment_number,
             DecodedSegment::SymbolDictionary(dictionary),
@@ -292,6 +340,13 @@ impl BoundedDecoder {
         let mut flags = TextRegionFlags::from_u16(raw);
         flags.s_offset = ((raw << 1) as i16 >> 11) as i32;
         flags.refinement_template = (raw >> 15) as u8;
+        if !flags.uses_refinement && flags.refinement_template != 0 {
+            return Err(invalid("text refinement template requires SBREFINE"));
+        }
+        if flags.uses_refinement {
+            self.validate_refinement_template(header, flags.refinement_template)?;
+        }
+        self.validate_numerical_coding(header, flags.uses_huffman)?;
         let huffman_tables = if flags.uses_huffman {
             let selectors = fields.word()?;
             if selectors & 0x8000 != 0 {
@@ -378,6 +433,15 @@ impl BoundedDecoder {
         if data[0] & !7 != 0 || (flags.uses_mmr && flags.template != Template::Template0) {
             return Err(invalid("invalid pattern dictionary flags"));
         }
+        self.validate_generic_procedure(
+            header,
+            GenericCoding {
+                mmr: flags.uses_mmr,
+                template: flags.template,
+                extended: false,
+                outside_profile_eight_at: false,
+            },
+        )?;
         let dictionary = halftone_region::decode_patterns(&data[7..], &flags, &mut self.budget)?;
         self.segments.insert(
             header.segment_number,
@@ -396,6 +460,34 @@ impl BoundedDecoder {
             return Err(invalid("invalid halftone header"));
         }
         let flags = HalftoneRegionFlags::from_bytes(&data[17..])?;
+        self.validate_generic_procedure(
+            header,
+            GenericCoding {
+                mmr: flags.uses_mmr,
+                template: flags.template,
+                extended: false,
+                outside_profile_eight_at: false,
+            },
+        )?;
+        let global = self.global_profiles.as_deref().unwrap_or(&[]);
+        let local = self
+            .page_profiles
+            .get(&header.page_association)
+            .map_or(&[][..], Vec::as_slice);
+        let work = global
+            .len()
+            .checked_add(local.len())
+            .ok_or_else(|| invalid("profile validation work overflow"))?;
+        self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+        if flags.enable_skip
+            && (profile_forbids_halftone_skip(global) || profile_forbids_halftone_skip(local))
+        {
+            return Err(invalid("profile forbids halftone skip"));
+        }
+        self.segment_metadata
+            .get_mut(&header.segment_number)
+            .ok_or_else(|| invalid("missing halftone segment metadata"))?
+            .halftone_skip = flags.enable_skip;
         let Some(DecodedSegment::PatternDictionary(dict)) =
             self.segments.get(&header.referred_to_segments[0])
         else {
@@ -443,6 +535,25 @@ impl BoundedDecoder {
                 "extended generic template is not declared in the JBIG2 file header",
             ));
         }
+        let mut coding = GenericCoding {
+            mmr: is_mmr,
+            template,
+            extended: is_extended,
+            outside_profile_eight_at: false,
+        };
+        let global = self.global_profiles.as_deref().unwrap_or(&[]);
+        let local = self
+            .page_profiles
+            .get(&header.page_association)
+            .map_or(&[][..], Vec::as_slice);
+        let work = global
+            .len()
+            .checked_add(local.len())
+            .ok_or_else(|| invalid("profile validation work overflow"))?;
+        self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+        if !profile_allows_generic(global, coding) || !profile_allows_generic(local, coding) {
+            return Err(invalid("profile forbids generic coding"));
+        }
         let at_pixels = if is_mmr {
             Vec::new()
         } else if is_extended {
@@ -450,6 +561,19 @@ impl BoundedDecoder {
         } else {
             fields.adaptive(template, &mut self.budget)?
         };
+        self.budget
+            .reserve(&[(LimitKind::Work, at_pixels.len() as u64)])?;
+        coding.outside_profile_eight_at = at_pixels.iter().any(|pixel| pixel.dy < -31);
+        if coding.outside_profile_eight_at {
+            self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+            if global.contains(&8) || local.contains(&8) {
+                return Err(invalid("profile forbids generic AT location"));
+            }
+        }
+        self.segment_metadata
+            .get_mut(&header.segment_number)
+            .ok_or_else(|| invalid("missing generic segment metadata"))?
+            .generic_coding = Some(coding);
         let params = GenericRegionParams {
             width: info.width,
             height: info.height,
@@ -479,6 +603,9 @@ impl BoundedDecoder {
             None
         };
         let bitmap = if info.height == 0 {
+            if !fields.0.is_empty() {
+                return Err(invalid("zero-height generic region has entropy data"));
+            }
             self.budget.charge(128)?;
             Bitmap::new(info.width, 0)?
         } else {
@@ -504,8 +631,9 @@ impl BoundedDecoder {
         }
         let template = flags & 1;
         let typical_prediction = flags & 2 != 0;
+        self.validate_refinement_template(header, template)?;
         let at = if template == 0 {
-            fields.coordinates(4, &mut self.budget)?
+            fields.coordinates(2, &mut self.budget)?
         } else {
             Vec::new()
         };
@@ -607,6 +735,61 @@ impl BoundedDecoder {
 #[cfg(test)]
 mod metadata_tests {
     use super::*;
+
+    #[test]
+    fn repeated_reference_scans_charge_shared_work() {
+        let references = [1, 2];
+        let make_segments = || {
+            let mut segments = HashMap::new();
+            for reference in references {
+                segments.insert(
+                    reference,
+                    DecodedSegment::SymbolDictionary(
+                        crate::parser::filter_impls::symbol_dict::SymbolDictionary::new(),
+                    ),
+                );
+            }
+            segments
+        };
+        let segments = make_segments();
+        for (work, expected) in [(1, false), (2, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: work,
+                    ..DecodeLimits::default()
+                },
+                0,
+            )
+            .unwrap();
+            let result = referred_tables(&segments, &references, &mut budget);
+            assert_eq!(result.is_ok(), expected);
+        }
+        for (work, expected) in [(3, false), (4, true)] {
+            let mut decoder = BoundedDecoder {
+                budget: DecodeBudget::configured(
+                    DecodeLimits {
+                        max_work: work,
+                        ..DecodeLimits::default()
+                    },
+                    0,
+                )
+                .unwrap(),
+                allow_extended_generic: true,
+                allow_colour: true,
+                segments: make_segments(),
+                segment_metadata: HashMap::new(),
+                deferred_target: None,
+                segment_header_count: 0,
+                first_segment_is_profiles: false,
+                global_profiles: None,
+                page_profiles: HashMap::new(),
+                pages: HashMap::new(),
+                coloured_regions: HashMap::new(),
+            };
+            let result = decoder.referred_symbols(&references);
+            assert_eq!(result.is_ok(), expected);
+        }
+    }
 
     #[test]
     fn adaptive_coordinates_require_budget_before_consuming_the_header() {

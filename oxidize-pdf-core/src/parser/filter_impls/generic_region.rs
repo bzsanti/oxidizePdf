@@ -282,21 +282,34 @@ impl Bitmap {
         x_offset: i32,
         y_offset: i32,
     ) {
+        self.combine_i64(other, op, i64::from(x_offset), i64::from(y_offset));
+    }
+
+    /// Compose a region whose grid position may exceed the signed 32-bit range.
+    pub(crate) fn combine_i64(
+        &mut self,
+        other: &Bitmap,
+        op: CombinationOperator,
+        x_offset: i64,
+        y_offset: i64,
+    ) {
         // Calculate the overlapping region in destination coordinates
-        let dst_x_start = x_offset.max(0) as u32;
-        let dst_y_start = y_offset.max(0) as u32;
-        let dst_x_end =
-            ((x_offset as i64 + other.width as i64).min(self.width as i64)).max(0) as u32;
-        let dst_y_end =
-            ((y_offset as i64 + other.height as i64).min(self.height as i64)).max(0) as u32;
+        let dst_x_start = x_offset.clamp(0, i64::from(self.width)) as u32;
+        let dst_y_start = y_offset.clamp(0, i64::from(self.height)) as u32;
+        let dst_x_end = x_offset
+            .saturating_add(i64::from(other.width))
+            .clamp(0, i64::from(self.width)) as u32;
+        let dst_y_end = y_offset
+            .saturating_add(i64::from(other.height))
+            .clamp(0, i64::from(self.height)) as u32;
 
         if dst_x_start >= dst_x_end || dst_y_start >= dst_y_end {
             return; // No overlap
         }
 
         // Source offsets (how much of the source to skip)
-        let src_x_start = ((-x_offset).max(0)) as u32;
-        let src_y_start = ((-y_offset).max(0)) as u32;
+        let src_x_start = (-x_offset).max(0) as u32;
+        let src_y_start = (-y_offset).max(0) as u32;
 
         let pixel_width = dst_x_end - dst_x_start;
 
@@ -1605,6 +1618,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn combine_i64_clips_grid_positions_outside_signed_32_bit_range() {
+        let mut destination = Bitmap::new(2, 1).unwrap();
+        let mut source = Bitmap::new(2, 1).unwrap();
+        source.set_pixel(0, 0, 1);
+        for x in [
+            i64::MIN,
+            i64::from(i32::MIN) - 1,
+            i64::from(i32::MAX) + 1,
+            i64::MAX,
+        ] {
+            destination.combine_i64(&source, CombinationOperator::Or, x, 0);
+        }
+        destination.combine_i64(&source, CombinationOperator::Or, 0, i64::MAX);
+        assert_eq!(destination.to_packed_bytes(), [0]);
+        destination.combine_i64(&source, CombinationOperator::Or, 1, 0);
+        assert_eq!(destination.to_packed_bytes(), [0x40]);
     }
 
     // ========================================================================

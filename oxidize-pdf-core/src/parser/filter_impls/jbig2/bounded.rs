@@ -25,6 +25,67 @@ struct SegmentMetadata {
     kind: u8,
     page: u32,
     used_by_non_extension: bool,
+    generic_coding: Option<GenericCoding>,
+    refinement_template: Option<u8>,
+    halftone_skip: bool,
+    numerical_huffman: Option<bool>,
+    multiple_refinement_instances: bool,
+}
+
+#[derive(Clone, Copy)]
+struct GenericCoding {
+    mmr: bool,
+    template: Template,
+    extended: bool,
+    outside_profile_eight_at: bool,
+}
+
+fn profile_allows_generic(profiles: &[u32], coding: GenericCoding) -> bool {
+    profiles.iter().all(|profile| match profile {
+        2 => !coding.mmr && !coding.extended,
+        3 | 6 => !coding.mmr && coding.template != Template::Template0 && !coding.extended,
+        4 | 5 | 7 => coding.mmr,
+        8 => !coding.mmr && coding.template == Template::Template0 && coding.extended,
+        _ => true,
+    })
+}
+
+fn profile_forbids_refinement(profiles: &[u32]) -> bool {
+    profiles.iter().any(|profile| matches!(profile, 5 | 7 | 8))
+}
+
+fn profile_requires_ten_pixel_refinement(profiles: &[u32]) -> bool {
+    profiles.iter().any(|profile| matches!(profile, 3 | 4 | 6))
+}
+
+fn profile_forbids_halftone_skip(profiles: &[u32]) -> bool {
+    profiles.iter().any(|profile| matches!(profile, 3..=8))
+}
+
+fn profile_forbids_nongeneric_kind(profiles: &[u32], kind: u8) -> bool {
+    matches!(kind, 0 | 4 | 6 | 7 | 16 | 20 | 22 | 23 | 53) && profiles.contains(&8)
+}
+
+fn profile_forbids_intermediate(profiles: &[u32]) -> bool {
+    profiles.iter().any(|profile| matches!(profile, 6 | 7))
+}
+
+fn profile_requires_single_refinement_instance(profiles: &[u32]) -> bool {
+    profiles.iter().any(|profile| matches!(profile, 6 | 7))
+}
+
+fn profile_numerical_error(profiles: &[u32], huffman: bool) -> Option<&'static str> {
+    if huffman
+        && profiles
+            .iter()
+            .any(|profile| matches!(profile, 2 | 3 | 6 | 8))
+    {
+        Some("profile requires arithmetic numerical data")
+    } else if !huffman && profiles.iter().any(|profile| matches!(profile, 4 | 5 | 7)) {
+        Some("profile requires Huffman numerical data")
+    } else {
+        None
+    }
 }
 
 use crate::parser::filter_impls::decode_budget::invalid;
@@ -198,6 +259,41 @@ fn finish_document(mut decoder: BoundedDecoder, pdf_mode: bool) -> DecodeResult<
     } else if decoder.pages.values().any(|page| !page.is_ended()) {
         return Err(invalid("page has no end-of-page segment"));
     }
+    for (number, page) in &decoder.pages {
+        let global = decoder.global_profiles.as_deref().unwrap_or(&[]);
+        let local = decoder
+            .page_profiles
+            .get(number)
+            .map_or(&[][..], Vec::as_slice);
+        let work = global
+            .len()
+            .checked_add(local.len())
+            .ok_or_else(|| invalid("profile validation work overflow"))?;
+        decoder.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+        let mut requires_two_stripes = false;
+        let mut forbids_mixed_stripe = false;
+        for profile in global.iter().chain(local) {
+            requires_two_stripes |= matches!(profile, 6..=8);
+            forbids_mixed_stripe |= matches!(profile, 6 | 7);
+        }
+        if requires_two_stripes {
+            let has_two_stripes = page.info.is_striped
+                && (page.stripe_count() >= 2
+                    || (page.stripe_count() == 1
+                        && page.info.height != u32::MAX
+                        && page
+                            .last_stripe_end()
+                            .is_some_and(|last| last < page.info.height.saturating_sub(1))));
+            if !has_two_stripes {
+                return Err(invalid("profile requires at least two stripes"));
+            }
+        }
+        if forbids_mixed_stripe && page.has_mixed_text_and_other_stripe() {
+            return Err(invalid(
+                "profile forbids text with generic or halftone in one stripe",
+            ));
+        }
+    }
     let count = decoder.pages.len();
     let sort_work = (count as u64)
         .checked_mul(u64::from(
@@ -339,6 +435,86 @@ fn segment_body<'a>(
 }
 
 impl BoundedDecoder {
+    fn validate_refinement_template(
+        &mut self,
+        header: &Jbig2SegmentHeader,
+        template: u8,
+    ) -> DecodeResult<()> {
+        let global = self.global_profiles.as_deref().unwrap_or(&[]);
+        let local = self
+            .page_profiles
+            .get(&header.page_association)
+            .map_or(&[][..], Vec::as_slice);
+        let work = global
+            .len()
+            .checked_add(local.len())
+            .ok_or_else(|| invalid("profile validation work overflow"))?;
+        self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+        if template == 0
+            && (profile_requires_ten_pixel_refinement(global)
+                || profile_requires_ten_pixel_refinement(local))
+        {
+            return Err(invalid("profile requires 10-pixel refinement template"));
+        }
+        self.segment_metadata
+            .get_mut(&header.segment_number)
+            .ok_or_else(|| invalid("missing refinement segment metadata"))?
+            .refinement_template = Some(template);
+        Ok(())
+    }
+
+    fn validate_generic_procedure(
+        &mut self,
+        header: &Jbig2SegmentHeader,
+        coding: GenericCoding,
+    ) -> DecodeResult<()> {
+        let global = self.global_profiles.as_deref().unwrap_or(&[]);
+        let local = self
+            .page_profiles
+            .get(&header.page_association)
+            .map_or(&[][..], Vec::as_slice);
+        let work = global
+            .len()
+            .checked_add(local.len())
+            .ok_or_else(|| invalid("profile validation work overflow"))?;
+        self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+        if !profile_allows_generic(global, coding) || !profile_allows_generic(local, coding) {
+            return Err(invalid("profile forbids generic coding"));
+        }
+        self.segment_metadata
+            .get_mut(&header.segment_number)
+            .ok_or_else(|| invalid("missing generic procedure metadata"))?
+            .generic_coding = Some(coding);
+        Ok(())
+    }
+
+    fn validate_numerical_coding(
+        &mut self,
+        header: &Jbig2SegmentHeader,
+        huffman: bool,
+    ) -> DecodeResult<()> {
+        let global = self.global_profiles.as_deref().unwrap_or(&[]);
+        let local = self
+            .page_profiles
+            .get(&header.page_association)
+            .map_or(&[][..], Vec::as_slice);
+        let work = global
+            .len()
+            .checked_add(local.len())
+            .ok_or_else(|| invalid("profile validation work overflow"))?;
+        self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+        if let Some(message) = profile_numerical_error(global, huffman)
+            .or_else(|| profile_numerical_error(local, huffman))
+        {
+            return Err(invalid(message));
+        }
+        self.segment_metadata
+            .get_mut(&header.segment_number)
+            .ok_or_else(|| invalid("missing segment metadata"))?
+            .numerical_huffman = Some(huffman);
+        Ok(())
+    }
+
     fn ensure_no_unused_auxiliary_buffers(&self, page_number: u32) -> DecodeResult<()> {
         // This scan runs once per page. Reserve its full traversal before
         // examining metadata so many pages cannot evade the shared Work cap.
@@ -637,6 +813,44 @@ impl BoundedDecoder {
             return Err(invalid("reserved segment type"));
         }
         let page = header.page_association;
+        if is_intermediate_region(kind) {
+            let global = self.global_profiles.as_deref().unwrap_or(&[]);
+            let local = self.page_profiles.get(&page).map_or(&[][..], Vec::as_slice);
+            let work = global
+                .len()
+                .checked_add(local.len())
+                .ok_or_else(|| invalid("profile validation work overflow"))?;
+            self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+            if profile_forbids_intermediate(global) || profile_forbids_intermediate(local) {
+                return Err(invalid("profile requires immediate regions"));
+            }
+        }
+        if matches!(kind, 0 | 4 | 6 | 7 | 16 | 20 | 22 | 23 | 53) {
+            let global = self.global_profiles.as_deref().unwrap_or(&[]);
+            let local = self.page_profiles.get(&page).map_or(&[][..], Vec::as_slice);
+            let work = global
+                .len()
+                .checked_add(local.len())
+                .ok_or_else(|| invalid("profile validation work overflow"))?;
+            self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+            if profile_forbids_nongeneric_kind(global, kind)
+                || profile_forbids_nongeneric_kind(local, kind)
+            {
+                return Err(invalid("profile requires generic-only coding"));
+            }
+        }
+        if matches!(kind, 40 | 42 | 43) {
+            let global = self.global_profiles.as_deref().unwrap_or(&[]);
+            let local = self.page_profiles.get(&page).map_or(&[][..], Vec::as_slice);
+            let work = global
+                .len()
+                .checked_add(local.len())
+                .ok_or_else(|| invalid("profile validation work overflow"))?;
+            self.budget.reserve(&[(LimitKind::Work, work as u64)])?;
+            if profile_forbids_refinement(global) || profile_forbids_refinement(local) {
+                return Err(invalid("profile forbids refinement region"));
+            }
+        }
         if kind == segment_types::PROFILES {
             if self.segment_header_count == 0 {
                 if page != 0 {
@@ -771,6 +985,11 @@ impl BoundedDecoder {
                 kind,
                 page,
                 used_by_non_extension: false,
+                generic_coding: None,
+                refinement_template: None,
+                halftone_skip: false,
+                numerical_huffman: None,
+                multiple_refinement_instances: false,
             },
         );
         Ok(())
@@ -836,13 +1055,14 @@ impl BoundedDecoder {
                 let max_stripe_size = u32::from(stripe_field & 0x7fff);
                 if width == 0
                     || (height == u32::MAX && stripe_field & 0x8000 == 0)
-                    || (is_striped && max_stripe_size == 0)
                     || (height == 0 && !is_striped)
                 {
                     return Err(invalid("invalid page dimensions, flags, or stripe size"));
                 }
                 let initial_height = if height == u32::MAX {
-                    max_stripe_size
+                    // The maximum is a bound on stripes, not a request to
+                    // allocate that many rows before their extent is known.
+                    1
                 } else {
                     height
                 };
@@ -984,6 +1204,12 @@ impl BoundedDecoder {
     }
 
     fn process_profiles(&mut self, page: u32, data: &[u8]) -> DecodeResult<()> {
+        if page == 0 && self.global_profiles.is_some() {
+            return Err(invalid("duplicate global profiles segment"));
+        }
+        if page != 0 && self.page_profiles.contains_key(&page) {
+            return Err(invalid("duplicate page profiles segment"));
+        }
         let count_bytes: [u8; 4] = data
             .get(..4)
             .ok_or_else(|| invalid("truncated profiles segment"))?
@@ -1035,10 +1261,58 @@ impl BoundedDecoder {
         }
         profiles.sort_unstable();
         profiles.dedup();
-        if page == 0 {
-            if self.global_profiles.is_some() {
-                return Err(invalid("duplicate global profiles segment"));
+        if profiles.iter().any(|profile| matches!(profile, 2..=8)) {
+            let work = (self.segment_metadata.len() as u64)
+                .checked_mul(profiles.len() as u64 + 1)
+                .ok_or_else(|| invalid("profile validation work overflow"))?;
+            self.budget.reserve(&[(LimitKind::Work, work)])?;
+            for metadata in self.segment_metadata.values() {
+                if page != 0 && metadata.page != page {
+                    continue;
+                }
+                if is_intermediate_region(metadata.kind) && profile_forbids_intermediate(&profiles)
+                {
+                    return Err(invalid("profile requires immediate regions"));
+                }
+                if profile_forbids_nongeneric_kind(&profiles, metadata.kind) {
+                    return Err(invalid("profile requires generic-only coding"));
+                }
+                if matches!(metadata.kind, 40 | 42 | 43) && profile_forbids_refinement(&profiles) {
+                    return Err(invalid("profile forbids refinement region"));
+                }
+                if let Some(template) = metadata.refinement_template {
+                    if template == 0 && profile_requires_ten_pixel_refinement(&profiles) {
+                        return Err(invalid("profile requires 10-pixel refinement template"));
+                    }
+                }
+                if metadata
+                    .generic_coding
+                    .is_some_and(|coding| !profile_allows_generic(&profiles, coding))
+                {
+                    return Err(invalid("profile forbids generic coding"));
+                }
+                if metadata
+                    .generic_coding
+                    .is_some_and(|coding| coding.outside_profile_eight_at && profiles.contains(&8))
+                {
+                    return Err(invalid("profile forbids generic AT location"));
+                }
+                if metadata.halftone_skip && profile_forbids_halftone_skip(&profiles) {
+                    return Err(invalid("profile forbids halftone skip"));
+                }
+                if let Some(huffman) = metadata.numerical_huffman {
+                    if let Some(message) = profile_numerical_error(&profiles, huffman) {
+                        return Err(invalid(message));
+                    }
+                }
+                if metadata.multiple_refinement_instances
+                    && profile_requires_single_refinement_instance(&profiles)
+                {
+                    return Err(invalid("profile requires one refinement instance"));
+                }
             }
+        }
+        if page == 0 {
             self.global_profiles = Some(profiles);
         } else {
             let global = self
@@ -1082,7 +1356,9 @@ impl BoundedDecoder {
             ));
         }
         let payload = &data[4..];
-        match extension_type {
+        // Bits 31 and 30 describe necessity and dependency; they do not
+        // change the registered extension format in the lower 30 bits.
+        match extension_type & 0x3fff_ffff {
             0x2000_0000 => {
                 if payload.last() != Some(&0)
                     || (payload.len() != 1 && !payload.ends_with(&[0, 0]))
@@ -1104,6 +1380,12 @@ impl BoundedDecoder {
                         != 1
                 {
                     return Err(invalid("invalid multi-byte comment termination"));
+                }
+                if payload
+                    .chunks_exact(2)
+                    .any(|unit| (0xd8..=0xdf).contains(&unit[0]))
+                {
+                    return Err(invalid("multi-byte comment contains a non-UCS-2 code unit"));
                 }
             }
             _ if necessary => return Err(DecodeError::UnknownNecessaryExtension(extension_type)),

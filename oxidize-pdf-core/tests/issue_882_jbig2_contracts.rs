@@ -65,6 +65,153 @@ fn blank_page(width: u32, height: u32) -> Vec<u8> {
 }
 
 #[test]
+fn striped_page_without_stripe_markers_allows_zero_maximum_stripe_size() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    // T.88 7.4.8.6 permits end-of-stripe segments on a striped page; it does
+    // not require one when the page height is known. With none present, the
+    // maximum stripe-size condition has no stripe to constrain.
+    let mut data = blank_page(8, 1);
+    data[11 + 17..11 + 19].copy_from_slice(&0x8000u16.to_be_bytes());
+    let page = &decode_embedded(&data, &[], DecodeLimits::default())
+        .unwrap()
+        .pages[0];
+    assert_eq!((page.width, page.height), (8, 1));
+    assert_eq!(page.pixels, PagePixels::Bilevel { data: vec![0] });
+
+    // With unknown height, the first stripe may end at row zero. Its size is
+    // measured from row zero, so a zero maximum permits this one-row page.
+    let mut unknown = data.clone();
+    unknown[11 + 4..11 + 8].copy_from_slice(&u32::MAX.to_be_bytes());
+    let end_of_stripe = [0, 0, 0, 2, 50, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0];
+    let end_of_page = unknown.split_off(unknown.len() - 11);
+    unknown.extend_from_slice(&end_of_stripe);
+    unknown.extend_from_slice(&end_of_page);
+    let page = &decode_embedded(&unknown, &[], DecodeLimits::default())
+        .unwrap()
+        .pages[0];
+    assert_eq!((page.width, page.height), (8, 1));
+    assert_eq!(page.pixels, PagePixels::Bilevel { data: vec![0] });
+
+    let mut large_maximum = unknown.clone();
+    large_maximum[11 + 17..11 + 19].copy_from_slice(&0xffffu16.to_be_bytes());
+    let bounded = DecodeLimits {
+        max_allocation_bytes: 20_000,
+        ..DecodeLimits::default()
+    };
+    assert_eq!(
+        decode_embedded(&large_maximum, &[], bounded).unwrap().pages[0].pixels,
+        PagePixels::Bilevel { data: vec![0] }
+    );
+
+    let last = unknown.len() - 12;
+    unknown[last] = 1; // End row one would exceed the zero maximum.
+    assert!(decode_embedded(&unknown, &[], DecodeLimits::default()).is_err());
+}
+
+#[test]
+fn budgeted_jbig2_mmr_region_allows_wide_row() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, body: &[u8]) -> Vec<u8> {
+        let mut encoded = number.to_be_bytes().to_vec();
+        encoded.extend_from_slice(&[kind, 0, 1]);
+        encoded.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        encoded.extend_from_slice(body);
+        encoded
+    }
+
+    let width = 500_000u32;
+    let mut page_info = Vec::new();
+    for field in [width, 1, 0, 0] {
+        page_info.extend_from_slice(&field.to_be_bytes());
+    }
+    page_info.extend_from_slice(&[0, 0, 0]);
+    let mut region = Vec::new();
+    for field in [width, 1, 0, 0] {
+        region.extend_from_slice(&field.to_be_bytes());
+    }
+    region.extend_from_slice(&[0, 1, 0x80]); // OR, MMR, one white T.6 V(0) row.
+    let mut stream = segment(0, 48, &page_info);
+    stream.extend(segment(1, 38, &region));
+    stream.extend(segment(2, 49, &[]));
+    let decoded = decode_embedded(&stream, &[], DecodeLimits::default()).unwrap();
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![0; width as usize / 8]
+        }
+    );
+    let constrained = DecodeLimits {
+        max_allocation_bytes: 4_000_000,
+        ..DecodeLimits::default()
+    };
+    assert!(matches!(
+        decode_embedded(&stream, &[], constrained),
+        Err(
+            oxidize_pdf::parser::filter_impls::jbig2::DecodeError::ResourceLimit {
+                resource: oxidize_pdf::parser::filter_impls::jbig2::LimitKind::Allocation,
+                ..
+            }
+        )
+    ));
+}
+
+#[test]
+fn three_rectangular_patterns_render_non_power_of_two_indices() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::{
+        filters::decode_stream_with_limit,
+        objects::{PdfDictionary, PdfName, PdfObject},
+        ParseOptions,
+    };
+    use sha2::{Digest, Sha256};
+
+    let stream = include_bytes!("fixtures/issue882/mmr-three-patterns-2x3-page.jb2");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(stream)),
+        "0eca40b60943db9be6f84d6552f0a1538f8b7ed943dbeb64c8213b77c5497506"
+    );
+    let decoded = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (6, 3));
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![0x8c, 0x4c, 0x8c]
+        }
+    );
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    let embedded = &stream[..stream.len() - 11]; // PDF omits End of Page.
+    assert_eq!(
+        decode_stream_with_limit(embedded, &dict, &ParseOptions::default(), 3).unwrap(),
+        [0x73, 0xb3, 0x73]
+    );
+    assert!(decode_stream_with_limit(embedded, &dict, &ParseOptions::default(), 2).is_err());
+
+    let low = include_bytes!("fixtures/issue882/mmr-three-patterns-grid-low-3x1.mmr");
+    let invalid_low =
+        include_bytes!("fixtures/issue882/mmr-three-patterns-grid-invalid-low-3x1.mmr");
+    let mut invalid = stream.to_vec();
+    let low_start = invalid.len() - 11 - low.len();
+    assert_eq!(&invalid[low_start..low_start + low.len()], low);
+    invalid.splice(
+        low_start..low_start + low.len(),
+        invalid_low.iter().copied(),
+    );
+    // The type-23 segment follows the 30-byte page and 24-byte dictionary.
+    let region_length = u32::from_be_bytes(invalid[62..66].try_into().unwrap());
+    invalid[62..66].copy_from_slice(&(region_length - 2).to_be_bytes());
+    let error = decode_embedded(&invalid, &[], DecodeLimits::default()).unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("halftone pattern index out of range"));
+}
+
+#[test]
 fn colour_page_output_limit_covers_indices_and_coverage() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_embedded, DecodeError, DecodeLimits, LimitKind,
@@ -212,6 +359,490 @@ fn public_decode_matches_independent_pixels_and_limits_shared_references() {
             ..
         })
     ));
+}
+
+#[test]
+fn huffman_text_reference_corners_match_jbig2dec_and_poppler() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-huffman-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/annex-h-huffman-page.jb2");
+    // Segment 3 is a Huffman text region. Bytes 60-61 hold its big-endian
+    // flags; bits 4-5 of the low byte encode REFCORNER per T.88 §7.4.3.1.1.
+    assert_eq!(&source[60..62], &[0x0c, 0x09]);
+    let expected = [
+        "975e63be32f6dd9c4367dd25ae268cd5701b888717656236c98c31ee8bb35db4",
+        "868bea19bbbaa660c781ad1ecd844aa1f5bb986b1f0d7ad0586da09c25d27cd2",
+        "975e63be32f6dd9c4367dd25ae268cd5701b888717656236c98c31ee8bb35db4",
+        "868bea19bbbaa660c781ad1ecd844aa1f5bb986b1f0d7ad0586da09c25d27cd2",
+    ];
+    for (corner, digest) in expected.into_iter().enumerate() {
+        let mut page = source.to_vec();
+        page[61] = (page[61] & !0x30) | ((corner as u8) << 4);
+        let document = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!(
+            (document.pages[0].width, document.pages[0].height),
+            (64, 56)
+        );
+        let PagePixels::Bilevel { data } = &document.pages[0].pixels else {
+            panic!("expected bilevel page")
+        };
+        assert_eq!(data.len(), 448);
+        assert_eq!(
+            format!("{:x}", Sha256::digest(data)),
+            digest,
+            "corner {corner}"
+        );
+    }
+}
+
+#[test]
+fn huffman_text_sbdsoffset_variants_match_jbig2dec_and_poppler() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-huffman-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/annex-h-huffman-page.jb2");
+    assert_eq!(&source[60..62], &[0x0c, 0x09]);
+    // Bits 10-14 of the big-endian flags encode signed SBDSOFFSET.
+    // Varying bits 12-13 changes that offset while leaving REFCORNER=0.
+    let expected = [
+        "975e63be32f6dd9c4367dd25ae268cd5701b888717656236c98c31ee8bb35db4",
+        "e1374263c58dc4eb5ca2cd38ae63b4ba773b91e4057418bd79d081fe62aa9a5c",
+        "155ddfd98dab0eb1cd2434e9f300be13dbe6e0081350c58f844039b39635bc4d",
+        "720723937179b4a18528ba97ff7ef6f85ef5ed5b7823ef9b603f9da4587196d6",
+    ];
+    for (variant, digest) in expected.into_iter().enumerate() {
+        let mut page = source.to_vec();
+        page[60] = (page[60] & !0x30) | ((variant as u8) << 4);
+        let document = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        let PagePixels::Bilevel { data } = &document.pages[0].pixels else {
+            panic!("expected bilevel page")
+        };
+        assert_eq!(data.len(), 448);
+        assert_eq!(
+            format!("{:x}", Sha256::digest(data)),
+            digest,
+            "SBDSOFFSET variant {variant}"
+        );
+    }
+}
+
+#[test]
+fn huffman_text_signed_sbdsoffset_matches_jbig2dec() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-huffman-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/annex-h-huffman-page.jb2");
+    assert_eq!(&source[60..62], &[0x0c, 0x09]);
+    // Signed five-bit SBDSOFFSET occupies flags bits 10-14.
+    let cases = [
+        (
+            -16,
+            "cd09fcf58f068b36f246c46d077ea66d84b4c4703d5091783864ec29213e6d79",
+        ),
+        (
+            -8,
+            "6de6a65d5c50a02176a2b274ba3067f6cbf32edd1ec297894a1e85e8ee731f31",
+        ),
+        (
+            -1,
+            "b3d1ea6732419963d969e1409df9de4a247e7d0eb4bcff8942b26df60e0472ad",
+        ),
+        (
+            0,
+            "4c2b3087dd504ef84986ed36748a06ba26bd6d2a83593dbccfe9e2b5755413c5",
+        ),
+    ];
+    for (offset, digest) in cases {
+        let mut page = source.to_vec();
+        page[60] = (page[60] & 0x83) | (((offset & 31) as u8) << 2);
+        let document = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        let PagePixels::Bilevel { data } = &document.pages[0].pixels else {
+            panic!("expected bilevel page")
+        };
+        assert_eq!(data.len(), 448);
+        assert_eq!(
+            format!("{:x}", Sha256::digest(data)),
+            digest,
+            "SBDSOFFSET {offset}"
+        );
+    }
+}
+
+#[test]
+fn huffman_text_strip_sizes_and_within_strip_offsets_match_two_oracles() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    // Segment 18 starts at 55; the 25-byte text header starts at 67 and
+    // includes big-endian flags at 84-85. The Huffman code lengths follow.
+    assert_eq!(&source[84..86], &[0x00, 0x11]);
+    assert_eq!(&source[110..112], &[0x00, 0x04]);
+    let cases: &[(u8, &[u8], &[u8])] = &[
+        (0, &[0x00, 0x04], &[0xf0, 0x88, 0x88, 0x88, 0xf0, 0x80]),
+        (1, &[0x00, 0x12], &[0x00, 0xf0, 0x88, 0x88, 0x88, 0xf0]),
+        (2, &[0x00, 0x11], &[0x00, 0x00, 0xf0, 0x88, 0x88, 0x88]),
+        (
+            3,
+            &[0x00, 0x0c, 0x80],
+            &[0x00, 0x00, 0x00, 0xf0, 0x88, 0x88],
+        ),
+    ];
+    for &(log_strip, entropy, expected) in cases {
+        let mut body = source[67..110].to_vec();
+        body[18] = (body[18] & !0x0c) | (log_strip << 2);
+        body.extend_from_slice(entropy);
+        let mut text_header = source[55..67].to_vec();
+        text_header[8..12].copy_from_slice(&(body.len() as u32).to_be_bytes());
+        let mut page = source[..55].to_vec();
+        page.extend_from_slice(&text_header);
+        page.extend_from_slice(&body);
+        page.extend_from_slice(&source[112..]);
+        if log_strip == 0 {
+            assert_eq!(page, source);
+        }
+        let document = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((document.pages[0].width, document.pages[0].height), (6, 6));
+        assert_eq!(
+            document.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: expected.to_vec()
+            }
+        );
+    }
+}
+
+#[test]
+fn huffman_text_multiple_instances_cross_strip_boundary_match_two_oracles() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    assert_eq!(&source[84..86], &[0x00, 0x11]);
+    let mut body = source[67..110].to_vec();
+    body[0..8].copy_from_slice(&[0, 0, 0, 12, 0, 0, 0, 12]);
+    body[18] = 0x19; // Huffman, TOPLEFT, LOGSBSTRIPS=2 (four rows).
+    body[21..25].copy_from_slice(&3u32.to_be_bytes());
+    // Initial DT=1, first strip DT=1/FS=0, CURT=0/ID=0, DS=1,
+    // CURT=1/ID=0, DS=OOB, second strip DT=1/FS=0/CURT=0/ID=0/DS=OOB.
+    body.extend_from_slice(&[0x00, 0x00, 0xa4, 0x00, 0x08]);
+    let mut text_header = source[55..67].to_vec();
+    text_header[8..12].copy_from_slice(&(body.len() as u32).to_be_bytes());
+    let mut page = source[..55].to_vec();
+    page[11..19].copy_from_slice(&[0, 0, 0, 12, 0, 0, 0, 12]);
+    page.extend_from_slice(&text_header);
+    page.extend_from_slice(&body);
+    page.extend_from_slice(&source[112..]);
+
+    let document = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+    assert_eq!(
+        (document.pages[0].width, document.pages[0].height),
+        (12, 12)
+    );
+    assert_eq!(
+        document.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![
+                0xf0, 0x00, 0x8f, 0x80, 0x8c, 0x40, 0x8c, 0x40, 0xf4, 0x40, 0x8f, 0x80, 0x8c, 0x00,
+                0x8c, 0x00, 0xf4, 0x00, 0x80, 0x00, 0x80, 0x00, 0x80, 0x00,
+            ]
+        }
+    );
+
+    page[85] |= 0x40; // TRANSPOSED with the same nonzero CURT and two strips.
+    let transposed = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+    assert_eq!(
+        transposed.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![
+                0xff, 0x00, 0x88, 0x80, 0x88, 0x80, 0x88, 0x80, 0xff, 0x00, 0x88, 0x00, 0x88, 0x00,
+                0x88, 0x00, 0x78, 0x00, 0x44, 0x00, 0x44, 0x00, 0x44, 0x00,
+            ]
+        }
+    );
+
+    // SBCOMBOP spans the high and low flag bytes (bits 7-8). The second
+    // instance overlaps the first, so OR/XOR/XNOR have distinct outputs.
+    let digests = [
+        [
+            "e515767d22b2fd0aba651c97ccbb6985cb96270b47779db8a9baf136ba8b2af4",
+            "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+            "668e28868d9822f788955132eb9c34ff48ebd739cc60aeeffe574f103b1acd27",
+            "e9787ac2085011d2446372ab3212474ce9b664d07eddc4a9638410587fbce0cb",
+        ],
+        [
+            "e4df46533118303f7ca080989ca17929ee10853a6b2820529665db2ce84e363f",
+            "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+            "9d5e5a981e6f4534e33d64ab5162b624704f29208319d45e536dbd7c9cc0fe1a",
+            "e9ee2deaca63720b85f82f8120b095f71494811bdf5d362cc12ca31b8e1003fe",
+        ],
+    ];
+    for (transposed, operators) in digests.into_iter().enumerate() {
+        for (operator, digest) in operators.into_iter().enumerate() {
+            page[84] = (page[84] & !1) | ((operator >> 1) as u8);
+            page[85] =
+                (page[85] & !0xc0) | ((transposed as u8) << 6) | (((operator & 1) as u8) << 7);
+            let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+            let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+                panic!("expected bilevel page")
+            };
+            assert_eq!(data.len(), 24);
+            assert_eq!(
+                format!("{:x}", Sha256::digest(data)),
+                digest,
+                "transposed={transposed}, operator={operator}"
+            );
+        }
+    }
+
+    // SBDEFPIXEL is bit 9, stored as bit 1 of the high flag byte.
+    let default_one_digests = [
+        [
+            "3866945a17f2cc8983ee8976d7bf49b087b25e61128040c27dd0eeda91d5793a",
+            "370aefbf919aace748e1fd6ebd1e8b704fb65de1b349809cd3dc2e55fb932780",
+            "aa60de0af413839df9da3de01f22cd7b535e6d74dc36496332b8ff6cb23dc670",
+            "90b303b63fc690cb2a9d9700e98eac38b8b0f8d5e9dce6b87f950744bd1bed30",
+        ],
+        [
+            "3866945a17f2cc8983ee8976d7bf49b087b25e61128040c27dd0eeda91d5793a",
+            "5ef8704e30fb5b03570c15880b3de01c839ab53960ee4132a337edadd05ae9fb",
+            "9b8768cb45d9c5b04ed10d5dd957356192c7a91f54a6f56c905e965e0f42feac",
+            "5ef8704e30fb5b03570c15880b3de01c839ab53960ee4132a337edadd05ae9fb",
+        ],
+    ];
+    for (transposed, operators) in default_one_digests.into_iter().enumerate() {
+        for (operator, digest) in operators.into_iter().enumerate() {
+            page[84] = (page[84] & !3) | 2 | ((operator >> 1) as u8);
+            page[85] =
+                (page[85] & !0xc0) | ((transposed as u8) << 6) | (((operator & 1) as u8) << 7);
+            let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+            let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+                panic!("expected bilevel page")
+            };
+            assert_eq!(data.len(), 24);
+            assert!(data.chunks_exact(2).all(|row| row[1] & 0x0f == 0));
+            assert_eq!(
+                format!("{:x}", Sha256::digest(data)),
+                digest,
+                "default=1, transposed={transposed}, operator={operator}"
+            );
+        }
+    }
+}
+
+#[test]
+fn huffman_text_all_standard_fs_ds_dt_selectors_match_two_oracles() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    let fs_codes = ["000000000", "101100000"]; // B.6/B.7: FS=0.
+    let ds_one = ["001", "0110", "0011"]; // B.8/B.9/B.10: DS=1.
+    let ds_oob = ["01", "00", "10"];
+    for (fs, fs_code) in fs_codes.into_iter().enumerate() {
+        for (ds, (&one, &oob)) in ds_one.iter().zip(&ds_oob).enumerate() {
+            for dt in 0..3u8 {
+                // B.11/B.12/B.13 all encode DT=1 as one zero bit.
+                let bits = format!("00{fs_code}000{one}010{oob}0{fs_code}000{oob}");
+                let mut entropy = vec![0u8; bits.len().div_ceil(8)];
+                for (index, bit) in bits.bytes().enumerate() {
+                    if bit == b'1' {
+                        entropy[index / 8] |= 0x80 >> (index % 8);
+                    }
+                }
+                if fs == 0 && ds == 0 && dt == 0 {
+                    assert_eq!(entropy, [0x00, 0x00, 0xa4, 0x00, 0x08]);
+                }
+                let mut body = source[67..110].to_vec();
+                body[0..8].copy_from_slice(&[0, 0, 0, 12, 0, 0, 0, 12]);
+                body[18] = 0x19;
+                body[19..21].copy_from_slice(
+                    &((fs as u16) | ((ds as u16) << 2) | ((dt as u16) << 4)).to_be_bytes(),
+                );
+                body[21..25].copy_from_slice(&3u32.to_be_bytes());
+                body.extend_from_slice(&entropy);
+                let mut text_header = source[55..67].to_vec();
+                text_header[8..12].copy_from_slice(&(body.len() as u32).to_be_bytes());
+                let mut page = source[..55].to_vec();
+                page[11..19].copy_from_slice(&[0, 0, 0, 12, 0, 0, 0, 12]);
+                page.extend_from_slice(&text_header);
+                page.extend_from_slice(&body);
+                page.extend_from_slice(&source[112..]);
+                let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+                let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+                    panic!("expected bilevel page")
+                };
+                assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (12, 12));
+                assert_eq!(data.len(), 24);
+                assert_eq!(
+                    format!("{:x}", Sha256::digest(data)),
+                    "e515767d22b2fd0aba651c97ccbb6985cb96270b47779db8a9baf136ba8b2af4",
+                    "FS={fs}, DS={ds}, DT={dt}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn huffman_text_refinement_delta_selectors_match_poppler_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/refinement-negative-delta-0-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/refinement-negative-delta-0-page.jb2");
+    let pdf_samples = include_bytes!("fixtures/issue882/refinement-negative-delta-0-samples.bin");
+    assert_eq!(&source[61..63], &[0, 0]);
+    assert_eq!(&source[89..93], &[0, 0x0d, 0xd7, 0x20]);
+    let expected: Vec<_> = pdf_samples.iter().map(|byte| !byte).collect();
+    let b14 = ["101", "110", "101", "110"]; // RDW=-1, RDH=1, RDX=-1, RDY=1.
+    let b15 = ["100", "101", "100", "101"];
+    for mask in 0..16u16 {
+        let mut bits = String::from("0000000000001"); // DT, FS, ID and RI=1.
+        let mut selectors = 0u16;
+        for role in 0..4 {
+            if mask & (1 << role) == 0 {
+                bits.push_str(b14[role]);
+            } else {
+                bits.push_str(b15[role]);
+                selectors |= 1 << (6 + 2 * role);
+            }
+        }
+        bits.push_str("0100000"); // B.1 RSIZE=8, then byte padding.
+        let encoded = u32::from_str_radix(&bits, 2).unwrap().to_be_bytes();
+        if mask == 0 {
+            assert_eq!(encoded, [0, 0x0d, 0xd7, 0x20]);
+        }
+        let mut page = source.to_vec();
+        page[61..63].copy_from_slice(&selectors.to_be_bytes());
+        page[89..93].copy_from_slice(&encoded);
+        let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (10, 10));
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: expected.clone()
+            }
+        );
+    }
+}
+
+#[test]
+fn arithmetic_refined_text_operators_and_default_match_two_oracles() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/annex-h-refinement-page.jb2");
+    assert_eq!(&source[103..105], &[0x8c, 0x12]);
+    let digests = [
+        [
+            "b4808b8cad01a10e426a955fd02d4d3da6525fb2951681911a4ed91e37131276",
+            "2c34ce1df23b838c5abf2a7f6437cca3d3067ed509ff25f11df6b11b582b51eb",
+            "b4808b8cad01a10e426a955fd02d4d3da6525fb2951681911a4ed91e37131276",
+            "421fed60dee3074ffff8cc7d0b557be64090eb3c4b1faabf023fba0f49b2fb00",
+        ],
+        [
+            "cc4e43973c2a13b358753abb94c290d9ad958db9fd28d34b77abd0c04c5a1919",
+            "1ad93a4cce4814aa82cefffdd47ae8d29a0922d65474484e1282774e623e9480",
+            "e3695c570cb32d63f6eed2d33c883d11ea448e2ff334f8763051c8a055eb0f20",
+            "1ad93a4cce4814aa82cefffdd47ae8d29a0922d65474484e1282774e623e9480",
+        ],
+    ];
+    for (default, operators) in digests.into_iter().enumerate() {
+        for (operator, digest) in operators.into_iter().enumerate() {
+            let mut page = source.to_vec();
+            page[103] = (page[103] & !3) | ((default as u8) << 1) | ((operator >> 1) as u8);
+            page[104] = (page[104] & !0x80) | (((operator & 1) as u8) << 7);
+            let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+            assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 8));
+            let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+                panic!("expected bilevel page")
+            };
+            assert_eq!(data.len(), 40);
+            assert!(data.chunks_exact(5).all(|row| row[4] & 0x07 == 0));
+            assert_eq!(
+                format!("{:x}", Sha256::digest(data)),
+                digest,
+                "default={default}, operator={operator}"
+            );
+        }
+    }
+}
+
+#[test]
+fn arithmetic_refined_text_corners_and_transposition_match_jbig2dec() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/annex-h-refinement-page.jb2");
+    assert_eq!(&source[103..105], &[0x8c, 0x12]);
+    let digests = [
+        [
+            "358b7d62f19c8cceaaeaa6f6dda5c91ae0bd5819d934a409d29f89eb1c1ea956",
+            "b4808b8cad01a10e426a955fd02d4d3da6525fb2951681911a4ed91e37131276",
+            "358b7d62f19c8cceaaeaa6f6dda5c91ae0bd5819d934a409d29f89eb1c1ea956",
+            "b4808b8cad01a10e426a955fd02d4d3da6525fb2951681911a4ed91e37131276",
+        ],
+        [
+            "0d999b3831d506ca4a35686e2521c26208acffb480c572a39e334d41fab20019",
+            "0d999b3831d506ca4a35686e2521c26208acffb480c572a39e334d41fab20019",
+            "29097ea5701e319c40db5426706f82e4b5aadd5d735d8b2049338f76d00934ce",
+            "29097ea5701e319c40db5426706f82e4b5aadd5d735d8b2049338f76d00934ce",
+        ],
+    ];
+    for (transposed, corners) in digests.into_iter().enumerate() {
+        for (corner, digest) in corners.into_iter().enumerate() {
+            let mut page = source.to_vec();
+            page[104] = (page[104] & !0x70) | ((transposed as u8) << 6) | ((corner as u8) << 4);
+            let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+            let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+                panic!("expected bilevel page")
+            };
+            assert_eq!(data.len(), 40);
+            assert_eq!(
+                format!("{:x}", Sha256::digest(data)),
+                digest,
+                "transposed={transposed}, corner={corner}"
+            );
+        }
+    }
+}
+
+#[test]
+fn transposed_huffman_text_reference_corners_match_jbig2dec() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-huffman-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/annex-h-huffman-page.jb2");
+    assert_eq!(&source[60..62], &[0x0c, 0x09]);
+    let expected = [
+        "02127a2cf88d7c4a14325256ee09c05716d88c887f08e1b94e780a2bedb613de",
+        "02127a2cf88d7c4a14325256ee09c05716d88c887f08e1b94e780a2bedb613de",
+        "cd09fcf58f068b36f246c46d077ea66d84b4c4703d5091783864ec29213e6d79",
+        "cd09fcf58f068b36f246c46d077ea66d84b4c4703d5091783864ec29213e6d79",
+    ];
+    for (corner, digest) in expected.into_iter().enumerate() {
+        let mut page = source.to_vec();
+        page[61] = (page[61] & !0x70) | 0x40 | ((corner as u8) << 4);
+        let document = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        let PagePixels::Bilevel { data } = &document.pages[0].pixels else {
+            panic!("expected bilevel page")
+        };
+        assert_eq!(data.len(), 448);
+        assert_eq!(
+            format!("{:x}", Sha256::digest(data)),
+            digest,
+            "corner {corner}"
+        );
+    }
 }
 
 #[test]
@@ -632,6 +1263,54 @@ fn two_pdf_images_reuse_one_jbig2_globals_stream() {
 }
 
 #[test]
+fn shared_jbig2_globals_resolve_indirect_filter_parameters() {
+    use oxidize_pdf::parser::{objects::PdfObject, PdfDocument, PdfReader};
+    use std::io::Cursor;
+
+    let pdf = include_bytes!("fixtures/issue882/two-page-shared-pdf-predictor.pdf");
+    let document = PdfDocument::new(PdfReader::new(Cursor::new(pdf)).unwrap());
+    assert_eq!(document.page_count().unwrap(), 2);
+    // The Flate stage expands to 23 bytes before the PNG predictor removes
+    // its filter byte; both image streams share this intermediate bound.
+    for (object_number, expected) in [(4, &[0xbf][..]), (7, &[0x5f, 0xbf][..])] {
+        let PdfObject::Stream(image) = document
+            .resolve(&PdfObject::Reference(object_number, 0))
+            .unwrap()
+        else {
+            panic!("image XObject {object_number} must be a stream");
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&image, 23).unwrap(),
+            expected
+        );
+        let error = document.decode_stream_with_limit(&image, 22).unwrap_err();
+        assert!(error.to_string().contains("Output limit"), "{error}");
+    }
+}
+
+#[test]
+fn shared_jbig2_globals_resolve_indirect_filter_name() {
+    use oxidize_pdf::parser::{objects::PdfObject, PdfDocument, PdfReader};
+    use std::io::Cursor;
+
+    let pdf = include_bytes!("fixtures/issue882/two-page-shared-pdf-indirect-filter.pdf");
+    let document = PdfDocument::new(PdfReader::new(Cursor::new(pdf)).unwrap());
+    assert_eq!(document.page_count().unwrap(), 2);
+    for (object_number, expected) in [(4, &[0xbf][..]), (7, &[0x5f, 0xbf][..])] {
+        let PdfObject::Stream(image) = document
+            .resolve(&PdfObject::Reference(object_number, 0))
+            .unwrap()
+        else {
+            panic!("image XObject {object_number} must be a stream");
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&image, 23).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn standalone_segment_numbers_must_increase_in_both_organizations() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
 
@@ -796,7 +1475,7 @@ fn standalone_end_markers_require_legal_associations_and_zero_payloads() {
 }
 
 #[test]
-fn standalone_profiles_are_parsed_before_segments_and_page_profiles_are_more_restrictive() {
+fn profiles_are_parsed_in_logical_order_and_page_profiles_are_more_restrictive() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeError, DecodeLimits};
 
     fn profile_segment(number: u32, page: u8, profiles: &[u32]) -> Vec<u8> {
@@ -823,6 +1502,23 @@ fn standalone_profiles_are_parsed_before_segments_and_page_profiles_are_more_res
         1
     );
 
+    // Embedded organization may carry bodies out of physical order. The
+    // global profile is still the first logical segment by segment number.
+    let mut embedded = base[13..43].to_vec(); // Page information, segment 1.
+    embedded.extend(profile_segment(0, 0, &[1]));
+    embedded.extend_from_slice(&base[43..54]); // End of page, segment 2.
+    assert_eq!(
+        oxidize_pdf::parser::filter_impls::jbig2::decode_embedded(
+            &embedded,
+            &[],
+            DecodeLimits::default()
+        )
+        .unwrap()
+        .pages
+        .len(),
+        1
+    );
+
     let mut page_profile = base[..13].to_vec();
     page_profile.extend(profile_segment(0, 0, &[1]));
     page_profile.extend_from_slice(&base[13..43]);
@@ -834,6 +1530,22 @@ fn standalone_profiles_are_parsed_before_segments_and_page_profiles_are_more_res
     page_profile.extend_from_slice(&end_of_page);
     page_profile.extend_from_slice(&end_of_file);
     assert!(decode_file(&page_profile, DecodeLimits::default()).is_ok());
+
+    let mut duplicate_page_profile = base[..13].to_vec();
+    duplicate_page_profile.extend(profile_segment(0, 0, &[1]));
+    duplicate_page_profile.extend_from_slice(&base[13..43]);
+    duplicate_page_profile.extend(profile_segment(2, 1, &[1]));
+    duplicate_page_profile.extend(profile_segment(3, 1, &[1, 0x0100_0001]));
+    let mut duplicate_end_page = end_of_page.clone();
+    duplicate_end_page[..4].copy_from_slice(&4u32.to_be_bytes());
+    let mut duplicate_end_file = end_of_file.clone();
+    duplicate_end_file[..4].copy_from_slice(&5u32.to_be_bytes());
+    duplicate_page_profile.extend_from_slice(&duplicate_end_page);
+    duplicate_page_profile.extend_from_slice(&duplicate_end_file);
+    assert!(matches!(
+        decode_file(&duplicate_page_profile, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("duplicate page profiles")
+    ));
 
     let mut profile_before_page_information = base[..13].to_vec();
     profile_before_page_information.extend(profile_segment(0, 0, &[1]));
@@ -887,6 +1599,75 @@ fn standalone_profiles_are_parsed_before_segments_and_page_profiles_are_more_res
     valid_random_access.extend_from_slice(&late_page_profile[11..]);
     assert!(decode_file(&valid_random_access, DecodeLimits::default()).is_ok());
 
+    let second_page_profile = profile_segment(3, 1, &[1, 0x0100_0001]);
+    let mut duplicate_random_access = base[..13].to_vec();
+    duplicate_random_access[8] = 0;
+    for header in [
+        &global[..11],
+        &page_info[..11],
+        &late_page_profile[..11],
+        &second_page_profile[..11],
+        &duplicate_end_page,
+        &duplicate_end_file,
+    ] {
+        duplicate_random_access.extend_from_slice(header);
+    }
+    duplicate_random_access.extend_from_slice(&global[11..]);
+    duplicate_random_access.extend_from_slice(&page_info[11..]);
+    duplicate_random_access.extend_from_slice(&late_page_profile[11..]);
+    duplicate_random_access.extend_from_slice(&second_page_profile[11..]);
+    assert!(matches!(
+        decode_file(&duplicate_random_access, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("duplicate page profiles")
+    ));
+
+    // The frozen two-page file has seven 11-byte headers and four nonempty
+    // bodies. Insert one global and one profile per page in both sections.
+    let two_page = include_bytes!("fixtures/issue882/two-page-random.jb2");
+    let mut original_headers = two_page[13..90]
+        .chunks_exact(11)
+        .map(<[u8]>::to_vec)
+        .collect::<Vec<_>>();
+    for (header, number) in original_headers.iter_mut().zip([1u32, 3, 4, 5, 7, 8, 9]) {
+        header[..4].copy_from_slice(&number.to_be_bytes());
+    }
+    let page_one_profile = profile_segment(2, 1, &[1]);
+    let page_two_profile = profile_segment(6, 2, &[1, 0x0100_0001]);
+    let mut two_page_profiles = two_page[..13].to_vec();
+    for header in [
+        &global[..11],
+        &original_headers[0],
+        &page_one_profile[..11],
+        &original_headers[1],
+        &original_headers[2],
+        &original_headers[3],
+        &page_two_profile[..11],
+        &original_headers[4],
+        &original_headers[5],
+        &original_headers[6],
+    ] {
+        two_page_profiles.extend_from_slice(header);
+    }
+    for body in [
+        &global[11..],
+        &two_page[90..109],
+        &page_one_profile[11..],
+        &two_page[109..131],
+        &two_page[131..150],
+        &page_two_profile[11..],
+        &two_page[150..174],
+    ] {
+        two_page_profiles.extend_from_slice(body);
+    }
+    assert_eq!(
+        decode_file(&two_page_profiles, DecodeLimits::default())
+            .unwrap()
+            .pages,
+        decode_file(two_page, DecodeLimits::default())
+            .unwrap()
+            .pages
+    );
+
     let mut page_profile_drops_global = base[..13].to_vec();
     page_profile_drops_global.extend(profile_segment(0, 0, &[1]));
     page_profile_drops_global.extend_from_slice(&base[13..43]);
@@ -922,6 +1703,1439 @@ fn page_associated_comment_cannot_precede_page_information() {
         decode_file(&file, DecodeLimits::default()),
         Err(DecodeError::InvalidData(message)) if message.contains("precedes page information")
     ));
+}
+
+#[test]
+fn restrictive_profiles_reject_refinement_regions_even_when_declared_late() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, decode_file, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+
+    let mut page = blank_page(1, 1);
+    page[27] = 0x26; // Refinements and auxiliary buffers permitted by the page.
+    let end = page.split_off(page.len() - 11);
+    let mut refinement = Vec::new();
+    for value in [1u32, 1, 0, 0] {
+        refinement.extend_from_slice(&value.to_be_bytes());
+    }
+    refinement.extend_from_slice(&[4, 1, 0xff, 0xac]);
+    page.extend(segment(2, 42, 1, &refinement));
+    page.extend_from_slice(&end);
+
+    for permitted in [1, 2, 3, 4] {
+        assert!(
+            decode_embedded(&page, &profile(0, 0, &[permitted]), DecodeLimits::default(),).is_ok(),
+            "profile {permitted} allows template-1 refinement"
+        );
+    }
+    for restricted in [5, 7, 8] {
+        let error = decode_embedded(
+            &page,
+            &profile(0, 0, &[restricted]),
+            DecodeLimits::default(),
+        )
+        .unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains("profile forbids refinement"),
+            "profile {restricted}: {message}"
+        );
+
+        let mut late = page[..page.len() - 11].to_vec();
+        late.extend(profile(3, 1, &[1, restricted]));
+        late.extend_from_slice(&end);
+        let error =
+            decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default()).unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains("profile forbids refinement"),
+            "late profile {restricted}: {message}"
+        );
+    }
+
+    let global = profile(0, 0, &[1]);
+    let page_info = &page[..30];
+    let refinement_segment = segment(2, 42, 1, &refinement);
+    let late_profile = profile(3, 1, &[1, 5]);
+    let end_page = segment(4, 49, 1, &[]);
+    let end_file = segment(5, 51, 0, &[]);
+    let mut random = sequential_file()[..13].to_vec();
+    random[8] = 0;
+    for entry in [
+        &global,
+        page_info,
+        &refinement_segment,
+        &late_profile,
+        &end_page,
+        &end_file,
+    ] {
+        random.extend_from_slice(&entry[..11]);
+    }
+    for entry in [&global, page_info, &refinement_segment, &late_profile] {
+        random.extend_from_slice(&entry[11..]);
+    }
+    assert!(decode_file(&random, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("profile forbids refinement"));
+}
+
+#[test]
+fn refinement_template_zero_uses_two_adaptive_pixels_and_respects_profiles() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, decode_file, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+
+    let mut page = blank_page(1, 1);
+    page[27] = 0x26;
+    let end = page.split_off(page.len() - 11);
+    let mut refinement = Vec::new();
+    for value in [1u32, 1, 0, 0] {
+        refinement.extend_from_slice(&value.to_be_bytes());
+    }
+    refinement.extend_from_slice(&[4, 0, 0xff, 0xff, 0, 0, 0xff, 0xac]);
+    page.extend(segment(2, 42, 1, &refinement));
+    page.extend_from_slice(&end);
+
+    for permitted in [1, 2] {
+        let decoded = decode_embedded(&page, &profile(0, 0, &[permitted]), DecodeLimits::default())
+            .unwrap_or_else(|error| {
+                panic!("profile {permitted} allows template-0 refinement: {error}")
+            });
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel { data: vec![0x80] }
+        );
+    }
+    for restricted in [3, 4, 6] {
+        let error = decode_embedded(
+            &page,
+            &profile(0, 0, &[restricted]),
+            DecodeLimits::default(),
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("profile requires 10-pixel refinement template"),
+            "profile {restricted}: {error}"
+        );
+
+        let mut late = page[..page.len() - 11].to_vec();
+        late.extend(profile(3, 1, &[1, restricted]));
+        late.extend_from_slice(&end);
+        let error =
+            decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("profile requires 10-pixel refinement template"),
+            "late profile {restricted}: {error}"
+        );
+    }
+
+    let global = profile(0, 0, &[1]);
+    let page_info = &page[..30];
+    let refinement_segment = segment(2, 42, 1, &refinement);
+    let late_profile = profile(3, 1, &[1, 3]);
+    let end_page = segment(4, 49, 1, &[]);
+    let end_file = segment(5, 51, 0, &[]);
+    let mut random = sequential_file()[..13].to_vec();
+    random[8] = 0;
+    for entry in [
+        &global,
+        page_info,
+        &refinement_segment,
+        &late_profile,
+        &end_page,
+        &end_file,
+    ] {
+        random.extend_from_slice(&entry[..11]);
+    }
+    for entry in [&global, page_info, &refinement_segment, &late_profile] {
+        random.extend_from_slice(&entry[11..]);
+    }
+    assert!(decode_file(&random, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("profile requires 10-pixel refinement template"));
+}
+
+#[test]
+fn profile_three_rejects_thirteen_pixel_text_refinement_before_numerical_coding() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/refinement-wide-template-1-globals.jb2");
+    let page_ten = include_bytes!("fixtures/issue882/refinement-wide-template-1-page.jb2");
+    let page_thirteen = include_bytes!("fixtures/issue882/refinement-wide-template-0-page.jb2");
+    let expected_ten = include_bytes!("fixtures/issue882/refinement-wide-template-1-samples.bin");
+    let expected_thirteen =
+        include_bytes!("fixtures/issue882/refinement-wide-template-0-samples.bin");
+    let mut profile = 0u32.to_be_bytes().to_vec();
+    profile.extend_from_slice(&[52, 0, 0]);
+    profile.extend_from_slice(&12u32.to_be_bytes());
+    profile.extend_from_slice(&2u32.to_be_bytes());
+    profile.extend_from_slice(&1u32.to_be_bytes());
+    profile.extend_from_slice(&3u32.to_be_bytes());
+    let mut profiled_globals = profile;
+    profiled_globals.extend_from_slice(globals);
+
+    for (page, expected) in [
+        (page_ten.as_slice(), expected_ten.as_slice()),
+        (page_thirteen.as_slice(), expected_thirteen.as_slice()),
+    ] {
+        let decoded = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+        let native: Vec<_> = expected.iter().map(|byte| byte ^ 255).collect();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (12, 12));
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel { data: native }
+        );
+    }
+
+    let error = decode_embedded(page_thirteen, &profiled_globals, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires 10-pixel refinement template"),
+        "{error}"
+    );
+    let error = decode_embedded(page_ten, &profiled_globals, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires arithmetic numerical data"),
+        "{error}"
+    );
+}
+
+#[test]
+fn profile_three_decodes_arithmetic_template_one_refined_text() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let page = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
+    let expected =
+        include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-samples.bin");
+    let mut profile = 0u32.to_be_bytes().to_vec();
+    profile.extend_from_slice(&[52, 0, 0]);
+    profile.extend_from_slice(&12u32.to_be_bytes());
+    profile.extend_from_slice(&2u32.to_be_bytes());
+    profile.extend_from_slice(&1u32.to_be_bytes());
+    profile.extend_from_slice(&3u32.to_be_bytes());
+    profile.extend_from_slice(globals);
+
+    let original = include_bytes!("fixtures/issue882/annex-h-refinement-page.jb2");
+    assert!(decode_embedded(original, globals, DecodeLimits::default()).is_ok());
+    let baseline = decode_embedded(page, globals, DecodeLimits::default());
+    assert!(baseline.is_ok(), "baseline: {baseline:?}");
+    let decoded = decode_embedded(page, &profile, DecodeLimits::default()).unwrap();
+    let native: Vec<_> = expected.iter().map(|byte| byte ^ 255).collect();
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 8));
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel { data: native }
+    );
+}
+
+#[test]
+fn profile_three_decodes_transposed_arithmetic_refined_text() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    let page =
+        include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-transposed-page.jb2");
+    let samples = include_bytes!(
+        "fixtures/issue882/arithmetic-template1-refined-text-transposed-samples.bin"
+    );
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let mut profile = 0u32.to_be_bytes().to_vec();
+    profile.extend_from_slice(&[52, 0, 0]);
+    profile.extend_from_slice(&12u32.to_be_bytes());
+    profile.extend_from_slice(&2u32.to_be_bytes());
+    profile.extend_from_slice(&1u32.to_be_bytes());
+    profile.extend_from_slice(&3u32.to_be_bytes());
+    profile.extend_from_slice(globals);
+    let expected: Vec<_> = samples.iter().map(|byte| byte ^ 255).collect();
+    let decoded = decode_embedded(page, &profile, DecodeLimits::default()).unwrap();
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 37));
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel { data: expected }
+    );
+}
+
+#[test]
+fn profile_three_decodes_refined_text_reference_corner_zero() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    let page =
+        include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-corner0-page.jb2");
+    let samples =
+        include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-corner0-samples.bin");
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let mut profile = 0u32.to_be_bytes().to_vec();
+    profile.extend_from_slice(&[52, 0, 0]);
+    profile.extend_from_slice(&12u32.to_be_bytes());
+    profile.extend_from_slice(&2u32.to_be_bytes());
+    profile.extend_from_slice(&1u32.to_be_bytes());
+    profile.extend_from_slice(&3u32.to_be_bytes());
+    profile.extend_from_slice(globals);
+    let expected: Vec<_> = samples.iter().map(|byte| byte ^ 255).collect();
+    let decoded = decode_embedded(page, &profile, DecodeLimits::default()).unwrap();
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 8));
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel { data: expected }
+    );
+}
+
+#[test]
+fn text_without_refinement_rejects_nonzero_refinement_template() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-refined-symbol-globals.jb2");
+    let mut page = include_bytes!("fixtures/issue882/huffman-refined-symbol-page.jb2").to_vec();
+    assert!(decode_embedded(&page, globals, DecodeLimits::default()).is_ok());
+    let text_header = page
+        .windows(8)
+        .position(|bytes| bytes == [0, 0, 0, 18, 7, 0x20, 17, 3])
+        .unwrap();
+    let flags = text_header + 12 + 17;
+    assert_eq!(page[flags..flags + 2], [0, 0x11]);
+    page[flags] = 0x80; // SBRTEMPLATE=1 with SBREFINE=0.
+    let error = decode_embedded(&page, globals, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("text refinement template requires SBREFINE"),
+        "{error}"
+    );
+}
+
+#[test]
+fn huffman_dictionary_without_aggregation_rejects_unused_flag_fields() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let page = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    assert!(decode_embedded(page, globals, DecodeLimits::default()).is_ok());
+    let header = page
+        .windows(9)
+        .position(|bytes| bytes == [0, 0, 0, 17, 0, 0x41, 0, 2, 3])
+        .unwrap();
+    let flags = header + 13;
+    assert_eq!(page[flags..flags + 2], [0, 1]);
+
+    for (high, low, expected) in [
+        (0, 0x81, "aggregation table requires refinement"),
+        (
+            1,
+            1,
+            "Huffman dictionaries without refinement cannot retain bitmap contexts",
+        ),
+        (0, 9, "reserved Huffman selector"),
+    ] {
+        let mut invalid = page.to_vec();
+        invalid[flags] = high;
+        invalid[flags + 1] = low;
+        let error = decode_embedded(&invalid, globals, DecodeLimits::default())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(expected),
+            "flags {high:02x}{low:02x}: {error}"
+        );
+    }
+}
+
+#[test]
+fn profiles_enforce_generic_coding_even_when_page_profile_is_late() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, decode_file, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+
+    let mut page = blank_page(1, 1);
+    let end = page.split_off(page.len() - 11);
+    let mut region = Vec::new();
+    for value in [1u32, 1, 0, 0] {
+        region.extend_from_slice(&value.to_be_bytes());
+    }
+    region.extend_from_slice(&[0, 1, 0x80]); // MMR, one white row.
+    let generic = segment(2, 38, 1, &region);
+    page.extend_from_slice(&generic);
+    page.extend_from_slice(&end);
+    let unrestricted = decode_embedded(&page, &profile(0, 0, &[1]), DecodeLimits::default());
+    assert!(unrestricted.is_ok(), "{unrestricted:?}");
+    for permitted in [4, 5] {
+        assert!(
+            decode_embedded(&page, &profile(0, 0, &[permitted]), DecodeLimits::default()).is_ok()
+        );
+    }
+    for restricted in [2, 3, 6, 8] {
+        let error = decode_embedded(
+            &page,
+            &profile(0, 0, &[restricted]),
+            DecodeLimits::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("profile forbids generic coding"),
+            "profile {restricted}: {error}"
+        );
+        let mut late = page[..page.len() - 11].to_vec();
+        late.extend(profile(3, 1, &[1, restricted]));
+        late.extend_from_slice(&end);
+        let error = decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("profile forbids generic coding"),
+            "late profile {restricted}: {error}"
+        );
+    }
+
+    let global = profile(0, 0, &[1]);
+    let page_info = &page[..30];
+    let late_profile = profile(3, 1, &[1, 2]);
+    let end_page = segment(4, 49, 1, &[]);
+    let end_file = segment(5, 51, 0, &[]);
+    let mut random = sequential_file()[..13].to_vec();
+    random[8] = 0;
+    for entry in [
+        &global,
+        page_info,
+        &generic,
+        &late_profile,
+        &end_page,
+        &end_file,
+    ] {
+        random.extend_from_slice(&entry[..11]);
+    }
+    for entry in [&global, page_info, &generic, &late_profile] {
+        random.extend_from_slice(&entry[11..]);
+    }
+    assert!(decode_file(&random, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("profile forbids generic coding"));
+
+    let mut arithmetic_region = region[..17].to_vec();
+    arithmetic_region.extend_from_slice(&[6, 0xff, 0xff, 0xff, 0xac]);
+    let mut arithmetic_page = blank_page(1, 1);
+    let arithmetic_end = arithmetic_page.split_off(arithmetic_page.len() - 11);
+    arithmetic_page.extend(segment(2, 38, 1, &arithmetic_region));
+    arithmetic_page.extend_from_slice(&arithmetic_end);
+    for permitted in [1, 2, 3] {
+        assert!(
+            decode_embedded(
+                &arithmetic_page,
+                &profile(0, 0, &[permitted]),
+                DecodeLimits::default()
+            )
+            .is_ok(),
+            "profile {permitted} allows a 10-pixel arithmetic template"
+        );
+    }
+    for restricted in [4, 5, 7, 8] {
+        let error = decode_embedded(
+            &arithmetic_page,
+            &profile(0, 0, &[restricted]),
+            DecodeLimits::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("profile forbids generic coding"),
+            "profile {restricted}: {error}"
+        );
+    }
+
+    let mut sixteen_pixel_region = region[..17].to_vec();
+    sixteen_pixel_region.push(0); // Arithmetic, 16-pixel template, four AT pixels.
+    for _ in 0..4 {
+        sixteen_pixel_region.extend_from_slice(&[0xff, 0xff]);
+    }
+    sixteen_pixel_region.extend_from_slice(&[0xff, 0xac]);
+    let mut sixteen_pixel_page = blank_page(1, 1);
+    let sixteen_pixel_end = sixteen_pixel_page.split_off(sixteen_pixel_page.len() - 11);
+    sixteen_pixel_page.extend(segment(2, 38, 1, &sixteen_pixel_region));
+    sixteen_pixel_page.extend_from_slice(&sixteen_pixel_end);
+    for permitted in [1, 2] {
+        assert!(decode_embedded(
+            &sixteen_pixel_page,
+            &profile(0, 0, &[permitted]),
+            DecodeLimits::default()
+        )
+        .is_ok());
+    }
+    for restricted in [3, 6, 8] {
+        let error = decode_embedded(
+            &sixteen_pixel_page,
+            &profile(0, 0, &[restricted]),
+            DecodeLimits::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("profile forbids generic coding"),
+            "profile {restricted}: {error}"
+        );
+    }
+
+    let mut extended_region = region[..17].to_vec();
+    extended_region.push(16); // Arithmetic, 16-pixel extended template, twelve AT pixels.
+    for _ in 0..12 {
+        extended_region.extend_from_slice(&[0xff, 0xff]);
+    }
+    extended_region.extend_from_slice(&[0xff, 0xac]);
+    let mut extended_page = blank_page(1, 1);
+    let extended_end = extended_page.split_off(extended_page.len() - 11);
+    extended_page.extend(segment(2, 38, 1, &extended_region));
+    extended_page.extend_from_slice(&extended_end);
+    assert!(decode_embedded(
+        &extended_page,
+        &profile(0, 0, &[1]),
+        DecodeLimits::default()
+    )
+    .is_ok());
+    let error = decode_embedded(
+        &extended_page,
+        &profile(0, 0, &[2]),
+        DecodeLimits::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("profile forbids generic coding"),
+        "profile 2: {error}"
+    );
+}
+
+#[test]
+fn profiles_reject_incompatible_halftone_and_pattern_coding_even_when_late() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, decode_file, DecodeLimits};
+
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[52, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(&body);
+        bytes
+    }
+
+    let mut source =
+        include_bytes!("fixtures/issue882/arithmetic-halftone-skip-three-patterns-page.jb2")
+            .to_vec();
+    assert_eq!(source[83], 8); // HSKIP=1 in the halftone header.
+    for (offset, number) in [(0, 1u32), (30, 2), (54, 3), (106, 4)] {
+        source[offset..offset + 4].copy_from_slice(&number.to_be_bytes());
+    }
+    source[60] = 2; // Halftone now refers to pattern dictionary 2.
+    assert!(decode_embedded(&source, &profile(0, 0, &[1]), DecodeLimits::default()).is_ok());
+    for restricted in 2..=8 {
+        let expected = if restricted == 8 {
+            "profile requires generic-only coding"
+        } else {
+            "profile forbids generic coding"
+        };
+        let error = decode_embedded(
+            &source,
+            &profile(0, 0, &[restricted]),
+            DecodeLimits::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains(expected), "profile {restricted}: {error}");
+
+        let mut late = source[..source.len() - 11].to_vec();
+        late.extend(profile(4, 1, &[1, restricted]));
+        let mut end = source[source.len() - 11..].to_vec();
+        end[..4].copy_from_slice(&5u32.to_be_bytes());
+        late.extend(end);
+        let error = decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(expected),
+            "late profile {restricted}: {error}"
+        );
+    }
+
+    let global = profile(0, 0, &[1]);
+    let late_profile = profile(4, 1, &[1, 3]);
+    let mut end = source[106..].to_vec();
+    end[..4].copy_from_slice(&5u32.to_be_bytes());
+    let eof = [0, 0, 0, 6, 51, 0, 0, 0, 0, 0, 0];
+    let mut random = sequential_file()[..13].to_vec();
+    random[8] = 0;
+    for header in [
+        &global[..11],
+        &source[..11],
+        &source[30..41],
+        &source[54..66],
+        &late_profile[..11],
+        &end[..],
+        &eof[..],
+    ] {
+        random.extend_from_slice(header);
+    }
+    for body in [
+        &global[11..],
+        &source[11..30],
+        &source[41..54],
+        &source[66..106],
+        &late_profile[11..],
+    ] {
+        random.extend_from_slice(body);
+    }
+    assert!(decode_file(&random, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("profile forbids generic coding"));
+}
+
+#[test]
+fn profile_three_rejects_skip_with_compatible_arithmetic_patterns_and_planes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, decode_file, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+
+    let base = include_bytes!("fixtures/issue882/arithmetic-halftone-skip-mixed-page.jb2");
+    let mut page_info = base[..30].to_vec();
+    page_info[..4].copy_from_slice(&1u32.to_be_bytes());
+    let mut pattern = segment(2, 16, 1, &[2, 1, 1, 0, 0, 0, 1, 0xff, 0xac]);
+    pattern[5] = 1; // Retain for the referred halftone segment.
+    let mut halftone = base[52..104].to_vec();
+    halftone[..4].copy_from_slice(&3u32.to_be_bytes());
+    halftone[6] = 2;
+    halftone[29] = 0x0a; // HSKIP=1, arithmetic 13-pixel template.
+    let end = segment(4, 49, 1, &[]);
+    let mut page = page_info;
+    page.extend(pattern);
+    page.extend(halftone);
+    page.extend_from_slice(&end);
+    let unrestricted = decode_embedded(&page, &profile(0, 0, &[1]), DecodeLimits::default());
+    assert!(unrestricted.is_ok(), "{unrestricted:?}");
+    let error = decode_embedded(&page, &profile(0, 0, &[3]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("profile forbids halftone skip"), "{error}");
+
+    let mut late = page[..page.len() - 11].to_vec();
+    late.extend(profile(4, 1, &[1, 3]));
+    late.extend(segment(5, 49, 1, &[]));
+    let error = decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("profile forbids halftone skip"), "{error}");
+
+    let global = profile(0, 0, &[1]);
+    let page_profile = profile(4, 1, &[1, 3]);
+    let final_end = segment(5, 49, 1, &[]);
+    let eof = segment(6, 51, 0, &[]);
+    let mut random = sequential_file()[..13].to_vec();
+    random[8] = 0;
+    for header in [
+        &global[..11],
+        &page[..11],
+        &page[30..41],
+        &page[50..62],
+        &page_profile[..11],
+        &final_end[..11],
+        &eof[..11],
+    ] {
+        random.extend_from_slice(header);
+    }
+    for body in [
+        &global[11..],
+        &page[11..30],
+        &page[41..50],
+        &page[62..102],
+        &page_profile[11..],
+    ] {
+        random.extend_from_slice(body);
+    }
+    let error = decode_file(&random, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("profile forbids halftone skip"), "{error}");
+}
+
+#[test]
+fn profile_eight_rejects_nongeneric_segments_without_halftone_skip() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[52, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(&body);
+        bytes
+    }
+
+    let mut source =
+        include_bytes!("fixtures/issue882/mmr-halftone-single-pattern-grid-page.jb2").to_vec();
+    assert_eq!(source[81] & 8, 0); // No HSKIP in this region.
+    for (offset, number) in [(0, 1u32), (30, 2), (52, 3), (102, 4)] {
+        source[offset..offset + 4].copy_from_slice(&number.to_be_bytes());
+    }
+    source[58] = 2; // Halftone refers to pattern dictionary 2.
+    assert!(decode_embedded(&source, &profile(0, 0, &[1]), DecodeLimits::default()).is_ok());
+    for permitted in [4, 5] {
+        assert!(decode_embedded(
+            &source,
+            &profile(0, 0, &[permitted]),
+            DecodeLimits::default()
+        )
+        .is_ok());
+    }
+    let error = decode_embedded(&source, &profile(0, 0, &[8]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires generic-only coding"),
+        "{error}"
+    );
+
+    let mut late = source[..source.len() - 11].to_vec();
+    late.extend(profile(4, 1, &[1, 8]));
+    let mut end = source[source.len() - 11..].to_vec();
+    end[..4].copy_from_slice(&5u32.to_be_bytes());
+    late.extend(end);
+    let error = decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires generic-only coding"),
+        "{error}"
+    );
+}
+
+#[test]
+fn low_memory_profiles_require_two_actual_stripes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+
+    let mut known = blank_page(1, 2);
+    known[28..30].copy_from_slice(&0x8001u16.to_be_bytes());
+    let end = known.split_off(known.len() - 11);
+    let mut one_boundary = known.clone();
+    one_boundary.extend(segment(2, 50, 1, &0u32.to_be_bytes()));
+    one_boundary.extend_from_slice(&end);
+    let mut one_stripe = known.clone();
+    one_stripe.extend_from_slice(&end);
+    for restricted in [6, 7, 8] {
+        let globals = profile(0, 0, &[restricted]);
+        let error = decode_embedded(&one_stripe, &globals, DecodeLimits::default())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("profile requires at least two stripes"),
+            "profile {restricted}: {error}"
+        );
+        assert!(decode_embedded(&one_boundary, &globals, DecodeLimits::default()).is_ok());
+
+        let mut late = known.clone();
+        late.extend(profile(2, 1, &[1, restricted]));
+        late.extend_from_slice(&end);
+        let error = decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("profile requires at least two stripes"),
+            "late profile {restricted}: {error}"
+        );
+    }
+    assert!(decode_embedded(&one_stripe, &profile(0, 0, &[1]), DecodeLimits::default()).is_ok());
+
+    let mut final_boundary = known.clone();
+    final_boundary.extend(segment(2, 50, 1, &1u32.to_be_bytes()));
+    final_boundary.extend_from_slice(&end);
+    let error = decode_embedded(
+        &final_boundary,
+        &profile(0, 0, &[6]),
+        DecodeLimits::default(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("profile requires at least two stripes"),
+        "{error}"
+    );
+
+    let mut unknown = known.clone();
+    unknown[15..19].copy_from_slice(&u32::MAX.to_be_bytes());
+    unknown.extend(segment(2, 50, 1, &1u32.to_be_bytes()));
+    unknown.extend_from_slice(&end);
+    let error = decode_embedded(&unknown, &profile(0, 0, &[6]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires at least two stripes"),
+        "{error}"
+    );
+    let mut two_boundaries = known.clone();
+    two_boundaries[15..19].copy_from_slice(&u32::MAX.to_be_bytes());
+    two_boundaries.extend(segment(2, 50, 1, &0u32.to_be_bytes()));
+    two_boundaries.extend(segment(3, 50, 1, &1u32.to_be_bytes()));
+    two_boundaries.extend_from_slice(&end);
+    assert!(decode_embedded(
+        &two_boundaries,
+        &profile(0, 0, &[6]),
+        DecodeLimits::default()
+    )
+    .is_ok());
+}
+
+#[test]
+fn low_memory_profiles_reject_intermediate_regions_before_and_after_declaration() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, decode_file, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+
+    let mut source = include_bytes!("fixtures/issue882/jbig2-auxiliary-generic-page.jb2").to_vec();
+    for (offset, number) in [(0, 1u32), (30, 2), (60, 3)] {
+        source[offset..offset + 4].copy_from_slice(&number.to_be_bytes());
+    }
+    source[66] = 2; // Refinement now refers to intermediate generic region 2.
+    source.extend(segment(4, 49, 1, &[]));
+    assert!(decode_embedded(&source, &profile(0, 0, &[1]), DecodeLimits::default()).is_ok());
+    for restricted in [6, 7] {
+        let error = decode_embedded(
+            &source,
+            &profile(0, 0, &[restricted]),
+            DecodeLimits::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("profile requires immediate regions"),
+            "profile {restricted}: {error}"
+        );
+    }
+
+    let mut late = source[..source.len() - 11].to_vec();
+    late.extend(profile(4, 1, &[1, 6]));
+    late.extend(segment(5, 49, 1, &[]));
+    let error = decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires immediate regions"),
+        "{error}"
+    );
+
+    let global = profile(0, 0, &[1]);
+    let page_profile = profile(4, 1, &[1, 6]);
+    let end = segment(5, 49, 1, &[]);
+    let eof = segment(6, 51, 0, &[]);
+    let mut random = sequential_file()[..13].to_vec();
+    random[8] = 0;
+    for header in [
+        &global[..11],
+        &source[..11],
+        &source[30..41],
+        &source[60..72],
+        &page_profile[..11],
+        &end[..11],
+        &eof[..11],
+    ] {
+        random.extend_from_slice(header);
+    }
+    for body in [
+        &global[11..],
+        &source[11..30],
+        &source[41..60],
+        &source[72..92],
+        &page_profile[11..],
+    ] {
+        random.extend_from_slice(body);
+    }
+    let error = decode_file(&random, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires immediate regions"),
+        "{error}"
+    );
+}
+
+#[test]
+fn low_memory_profile_separates_text_from_generic_regions_by_stripe() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(id: u32) -> Vec<u8> {
+        segment(
+            0,
+            52,
+            0,
+            &[
+                0,
+                0,
+                0,
+                1,
+                (id >> 24) as u8,
+                (id >> 16) as u8,
+                (id >> 8) as u8,
+                id as u8,
+            ],
+        )
+    }
+
+    let base = include_bytes!("fixtures/issue882/custom-text-page.jb2");
+    let mut page_info = base[..30].to_vec();
+    page_info[15..19].copy_from_slice(&2u32.to_be_bytes());
+    page_info[28..30].copy_from_slice(&0x8001u16.to_be_bytes());
+    let text = &base[30..89];
+    let end = &base[89..];
+    let mut generic = Vec::new();
+    for value in [1u32, 1, 0, 0] {
+        generic.extend_from_slice(&value.to_be_bytes());
+    }
+    generic.extend_from_slice(&[0, 1, 0x80]); // MMR generic, one white row.
+    let mut globals = profile(7);
+    globals.extend_from_slice(include_bytes!("fixtures/issue882/custom-text-globals.jb2"));
+
+    let mut mixed = page_info.clone();
+    mixed.extend_from_slice(text);
+    mixed.extend(segment(7, 38, 1, &generic));
+    mixed.extend(segment(8, 50, 1, &0u32.to_be_bytes()));
+    mixed.extend_from_slice(end);
+    let mut unrestricted_globals = profile(1);
+    unrestricted_globals
+        .extend_from_slice(include_bytes!("fixtures/issue882/custom-text-globals.jb2"));
+    assert!(decode_embedded(&mixed, &unrestricted_globals, DecodeLimits::default()).is_ok());
+    let error = decode_embedded(&mixed, &globals, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile forbids text with generic or halftone in one stripe"),
+        "{error}"
+    );
+
+    let late_profile_body = [0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 7];
+    let mut late_mixed = mixed[..mixed.len() - 11].to_vec();
+    late_mixed.extend(segment(9, 52, 1, &late_profile_body));
+    late_mixed.extend_from_slice(end);
+    let error = decode_embedded(&late_mixed, &unrestricted_globals, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile forbids text with generic or halftone in one stripe"),
+        "{error}"
+    );
+
+    let mut separate = page_info;
+    separate.extend_from_slice(text);
+    separate.extend(segment(7, 50, 1, &0u32.to_be_bytes()));
+    generic[8..12].copy_from_slice(&1u32.to_be_bytes()); // Y = 1, second stripe.
+    separate.extend(segment(8, 38, 1, &generic));
+    separate.extend_from_slice(end);
+    assert!(decode_embedded(&separate, &globals, DecodeLimits::default()).is_ok());
+    let mut late_separate = separate[..separate.len() - 11].to_vec();
+    late_separate.extend(segment(9, 52, 1, &late_profile_body));
+    late_separate.extend_from_slice(end);
+    assert!(decode_embedded(
+        &late_separate,
+        &unrestricted_globals,
+        DecodeLimits::default()
+    )
+    .is_ok());
+}
+
+#[test]
+fn low_memory_profile_separates_text_from_halftone_regions_by_stripe() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    let profile = segment(0, 52, 0, &[0, 0, 0, 1, 0, 0, 0, 7]);
+    let mut globals = profile;
+    globals.extend_from_slice(include_bytes!("fixtures/issue882/custom-text-globals.jb2"));
+    let text_page = include_bytes!("fixtures/issue882/custom-text-page.jb2");
+    let mut page_info = text_page[..30].to_vec();
+    page_info[11..15].copy_from_slice(&4u32.to_be_bytes());
+    page_info[15..19].copy_from_slice(&2u32.to_be_bytes());
+    page_info[28..30].copy_from_slice(&0x8001u16.to_be_bytes());
+    let text = &text_page[30..89];
+    let end = &text_page[89..];
+    let halftone_page =
+        include_bytes!("fixtures/issue882/mmr-halftone-single-pattern-grid-page.jb2");
+    let mut pattern = halftone_page[30..52].to_vec();
+    pattern[..4].copy_from_slice(&7u32.to_be_bytes());
+    let mut halftone = halftone_page[52..102].to_vec();
+    halftone[..4].copy_from_slice(&8u32.to_be_bytes());
+    halftone[6] = 7;
+
+    let mut mixed = page_info.clone();
+    mixed.extend_from_slice(text);
+    mixed.extend_from_slice(&pattern);
+    mixed.extend_from_slice(&halftone);
+    mixed.extend(segment(9, 50, 1, &0u32.to_be_bytes()));
+    mixed.extend_from_slice(end);
+    let error = decode_embedded(&mixed, &globals, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile forbids text with generic or halftone in one stripe"),
+        "{error}"
+    );
+
+    let mut separate = page_info;
+    separate.extend_from_slice(text);
+    separate.extend(segment(7, 50, 1, &0u32.to_be_bytes()));
+    pattern[..4].copy_from_slice(&8u32.to_be_bytes());
+    halftone[..4].copy_from_slice(&9u32.to_be_bytes());
+    halftone[6] = 8;
+    halftone[24..28].copy_from_slice(&1u32.to_be_bytes()); // Region Y = 1.
+    separate.extend_from_slice(&pattern);
+    separate.extend_from_slice(&halftone);
+    separate.extend_from_slice(end);
+    let separated = decode_embedded(&separate, &globals, DecodeLimits::default());
+    assert!(separated.is_ok(), "{separated:?}");
+}
+
+#[test]
+fn profiles_enforce_symbol_and_text_numerical_coding() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+
+    let huffman_page = include_bytes!("fixtures/issue882/custom-text-page.jb2");
+    let huffman_globals = include_bytes!("fixtures/issue882/custom-text-globals.jb2");
+    let mut unrestricted = profile(0, 0, &[1]);
+    unrestricted.extend_from_slice(huffman_globals);
+    assert!(decode_embedded(huffman_page, &unrestricted, DecodeLimits::default()).is_ok());
+    for permitted in [4, 5] {
+        let mut huffman_only = profile(0, 0, &[permitted]);
+        huffman_only.extend_from_slice(huffman_globals);
+        assert!(decode_embedded(huffman_page, &huffman_only, DecodeLimits::default()).is_ok());
+    }
+    let mut arithmetic_only = profile(0, 0, &[2]);
+    arithmetic_only.extend_from_slice(huffman_globals);
+    let error = decode_embedded(huffman_page, &arithmetic_only, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires arithmetic numerical data"),
+        "{error}"
+    );
+
+    let mut late_text = huffman_page[..huffman_page.len() - 11].to_vec();
+    late_text.extend(profile(7, 1, &[1, 2]));
+    late_text.extend_from_slice(&huffman_page[huffman_page.len() - 11..]);
+    let error = decode_embedded(&late_text, &unrestricted, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires arithmetic numerical data"),
+        "{error}"
+    );
+
+    let arithmetic_page = include_bytes!("fixtures/issue882/context-reuse-page.jb2");
+    let arithmetic_globals = include_bytes!("fixtures/issue882/context-reuse-globals.jb2");
+    let mut unrestricted_arithmetic = profile(0, 0, &[1]);
+    unrestricted_arithmetic.extend_from_slice(arithmetic_globals);
+    assert!(decode_embedded(
+        arithmetic_page,
+        &unrestricted_arithmetic,
+        DecodeLimits::default()
+    )
+    .is_ok());
+    let mut arithmetic_only_globals = profile(0, 0, &[2]);
+    arithmetic_only_globals.extend_from_slice(arithmetic_globals);
+    let mut blank = blank_page(1, 1);
+    blank[..4].copy_from_slice(&3u32.to_be_bytes());
+    assert!(decode_embedded(&blank, &arithmetic_only_globals, DecodeLimits::default()).is_ok());
+    let mut huffman_only = profile(0, 0, &[4]);
+    huffman_only.extend_from_slice(arithmetic_globals);
+    let error = decode_embedded(arithmetic_page, &huffman_only, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires Huffman numerical data"),
+        "{error}"
+    );
+}
+
+#[test]
+fn low_memory_profiles_require_one_instance_per_refined_symbol() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+    fn two_stripes(source: &[u8]) -> Vec<u8> {
+        let mut page = source.to_vec();
+        page[15..19].copy_from_slice(&7u32.to_be_bytes());
+        page[28..30].copy_from_slice(&0x8006u16.to_be_bytes());
+        let end = page.split_off(page.len() - 11);
+        page.extend(segment(19, 50, 3, &5u32.to_be_bytes()));
+        page.extend_from_slice(&end);
+        page
+    }
+    fn early_profile(mut page: Vec<u8>) -> Vec<u8> {
+        let dict_length = u32::from_be_bytes(page[38..42].try_into().unwrap()) as usize;
+        let text_start = 30 + 12 + dict_length;
+        let stripe_start = page.len() - 26;
+        page[30..34].copy_from_slice(&18u32.to_be_bytes());
+        page[text_start..text_start + 4].copy_from_slice(&19u32.to_be_bytes());
+        page[text_start + 6] = 18; // Text now refers to page dictionary 18.
+        page[stripe_start..stripe_start + 4].copy_from_slice(&20u32.to_be_bytes());
+        let mut with_profile = page[..30].to_vec();
+        with_profile.extend(profile(17, 3, &[1, 7]));
+        with_profile.extend_from_slice(&page[30..]);
+        with_profile
+    }
+
+    let base_globals = include_bytes!("fixtures/issue882/huffman-aggregate-symbol-globals.jb2");
+    let aggregate_page = two_stripes(include_bytes!(
+        "fixtures/issue882/huffman-aggregate-symbol-page.jb2"
+    ));
+    let refined_page = two_stripes(include_bytes!(
+        "fixtures/issue882/huffman-refined-symbol-page.jb2"
+    ));
+    let mut unrestricted = profile(0, 0, &[1]);
+    unrestricted.extend_from_slice(base_globals);
+    assert!(decode_embedded(&aggregate_page, &unrestricted, DecodeLimits::default()).is_ok());
+    let active_aggregate = early_profile(aggregate_page.clone());
+    let error = decode_embedded(&active_aggregate, &unrestricted, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires one refinement instance"),
+        "{error}"
+    );
+    let active_refined = early_profile(refined_page.clone());
+    assert!(decode_embedded(&active_refined, &unrestricted, DecodeLimits::default()).is_ok());
+    let mut late = aggregate_page[..aggregate_page.len() - 11].to_vec();
+    late.extend(profile(20, 3, &[1, 7]));
+    late.extend_from_slice(&aggregate_page[aggregate_page.len() - 11..]);
+    let error = decode_embedded(&late, &unrestricted, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires one refinement instance"),
+        "{error}"
+    );
+    let mut late_refined = refined_page[..refined_page.len() - 11].to_vec();
+    late_refined.extend(profile(20, 3, &[1, 7]));
+    late_refined.extend_from_slice(&refined_page[refined_page.len() - 11..]);
+    assert!(decode_embedded(&late_refined, &unrestricted, DecodeLimits::default()).is_ok());
+}
+
+#[test]
+fn profile_eight_restricts_extended_generic_at_to_preceding_32_lines() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+
+    let mut page = blank_page(1, 2);
+    page[28..30].copy_from_slice(&0x8001u16.to_be_bytes());
+    let end = page.split_off(page.len() - 11);
+    let mut region = Vec::new();
+    for value in [1u32, 1, 0, 0] {
+        region.extend_from_slice(&value.to_be_bytes());
+    }
+    region.extend_from_slice(&[0, 16]); // Arithmetic, 16-pixel extended template.
+    for _ in 0..12 {
+        region.extend_from_slice(&[0xff, 0xff]);
+    }
+    region[19] = 0xe1; // First AT pixel at Y=-31, inclusive boundary.
+    region.extend_from_slice(&[0xff, 0xac]);
+    let mut valid = page.clone();
+    valid.extend(segment(2, 38, 1, &region));
+    valid.extend(segment(3, 50, 1, &0u32.to_be_bytes()));
+    valid.extend_from_slice(&end);
+    assert!(decode_embedded(&valid, &profile(0, 0, &[8]), DecodeLimits::default()).is_ok());
+
+    region[19] = 0xe0; // First AT pixel at Y=-32, outside profile 8.
+    let mut invalid = page;
+    invalid.extend(segment(2, 38, 1, &region));
+    invalid.extend(segment(3, 50, 1, &0u32.to_be_bytes()));
+    invalid.extend_from_slice(&end);
+    assert!(decode_embedded(&invalid, &profile(0, 0, &[1]), DecodeLimits::default()).is_ok());
+    let error = decode_embedded(&invalid, &profile(0, 0, &[8]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile forbids generic AT location"),
+        "{error}"
+    );
+
+    let mut late = invalid[..invalid.len() - 11].to_vec();
+    late.extend(profile(4, 1, &[1, 8]));
+    late.extend_from_slice(&end);
+    let error = decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile forbids generic AT location"),
+        "{error}"
+    );
+}
+
+#[test]
+fn profiles_apply_generic_coding_to_patterns_and_halftone_planes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+    fn renumber(source: &[u8], halftone_offset: usize, end_offset: usize) -> Vec<u8> {
+        let mut page = source.to_vec();
+        for (offset, number) in [(0, 1u32), (30, 2), (halftone_offset, 3), (end_offset, 4)] {
+            page[offset..offset + 4].copy_from_slice(&number.to_be_bytes());
+        }
+        page[halftone_offset + 6] = 2;
+        page
+    }
+
+    let mmr = renumber(
+        include_bytes!("fixtures/issue882/mmr-halftone-single-pattern-grid-page.jb2"),
+        52,
+        102,
+    );
+    assert!(decode_embedded(&mmr, &profile(0, 0, &[1]), DecodeLimits::default()).is_ok());
+    assert!(decode_embedded(&mmr, &profile(0, 0, &[4]), DecodeLimits::default()).is_ok());
+    let error = decode_embedded(&mmr, &profile(0, 0, &[2]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("profile forbids generic coding"), "{error}");
+    let mut late_mmr = mmr[..mmr.len() - 11].to_vec();
+    late_mmr.extend(profile(4, 1, &[1, 2]));
+    let mut late_mmr_end = mmr[mmr.len() - 11..].to_vec();
+    late_mmr_end[..4].copy_from_slice(&5u32.to_be_bytes());
+    late_mmr.extend(late_mmr_end);
+    let error = decode_embedded(&late_mmr, &profile(0, 0, &[1]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("profile forbids generic coding"), "{error}");
+
+    let mut arithmetic_source =
+        include_bytes!("fixtures/issue882/arithmetic-halftone-skip-mixed-page.jb2").to_vec();
+    arithmetic_source[81] = 0; // Decode both grid cells with arithmetic; no HSKIP.
+    let arithmetic = renumber(&arithmetic_source, 52, 104);
+    assert!(decode_embedded(&arithmetic, &profile(0, 0, &[1]), DecodeLimits::default()).is_ok());
+    let error = decode_embedded(&arithmetic, &profile(0, 0, &[4]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("profile forbids generic coding"), "{error}");
+
+    let end = &arithmetic[arithmetic.len() - 11..];
+    let mut late = arithmetic[..arithmetic.len() - 11].to_vec();
+    late.extend(profile(4, 1, &[1, 4]));
+    let mut final_end = end.to_vec();
+    final_end[..4].copy_from_slice(&5u32.to_be_bytes());
+    late.extend(final_end);
+    let error = decode_embedded(&late, &profile(0, 0, &[1]), DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("profile forbids generic coding"), "{error}");
+}
+
+#[test]
+fn profiles_apply_generic_template_limits_to_direct_symbol_bitmaps() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+    fn profile(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        segment(number, 52, page, &body)
+    }
+
+    let source = include_bytes!("fixtures/issue882/arithmetic-new-symbol-pair-0-page.jb2");
+    assert_eq!(&source[41..43], &[0, 0]); // Arithmetic, no refinement, template 0.
+    let mut page = source[..65].to_vec(); // Page info and arithmetic symbol dictionary.
+    page.extend_from_slice(&source[source.len() - 11..]); // End of page.
+    let global = profile(0, 0, &[1]);
+    assert!(decode_embedded(&page, &global, DecodeLimits::default()).is_ok());
+    assert!(decode_embedded(&page, &profile(0, 0, &[2]), DecodeLimits::default()).is_ok());
+
+    let mut early = page[..30].to_vec();
+    early.extend(profile(16, 3, &[1, 3]));
+    early.extend_from_slice(&page[30..]);
+    let error = decode_embedded(&early, &global, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("profile forbids generic coding"), "{error}");
+
+    let mut late = page[..page.len() - 11].to_vec();
+    late.extend(profile(18, 3, &[1, 3]));
+    late.extend_from_slice(&page[page.len() - 11..]);
+    let error = decode_embedded(&late, &global, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("profile forbids generic coding"), "{error}");
+
+    let original_body = &source[41..65];
+    let mut thirteen_pixel = source[..41].to_vec();
+    thirteen_pixel[37..41].copy_from_slice(&18u32.to_be_bytes());
+    thirteen_pixel.extend_from_slice(&[0x04, 0x00]); // Arithmetic template 1.
+    thirteen_pixel.extend_from_slice(&original_body[2..4]); // One AT pixel.
+    thirteen_pixel.extend_from_slice(&original_body[10..]); // Counts and MQ data.
+    thirteen_pixel.extend_from_slice(&source[source.len() - 11..]);
+    let permitted = decode_embedded(
+        &thirteen_pixel,
+        &profile(0, 0, &[3]),
+        DecodeLimits::default(),
+    );
+    assert!(permitted.is_ok(), "{permitted:?}");
 }
 
 #[test]
@@ -1074,18 +3288,48 @@ fn extension_payloads_and_necessity_follow_sections_7_4_14_and_7_4_15() {
         1
     );
 
+    for high in [0x60, 0xa0, 0xe0] {
+        for (valid, malformed) in [
+            (comment_8bit.as_slice(), b"n\0v\0x\0".as_slice()),
+            (
+                comment_16bit.as_slice(),
+                &[0, b'n', 0, 0, 0, b'v', 0, 0, 0, b'x', 0, 0][..],
+            ),
+        ] {
+            let mut valid = valid.to_vec();
+            valid[0] = high;
+            let mut flagged = segment(1, 62, 0, &[], &valid);
+            flagged.extend_from_slice(&page);
+            assert_eq!(
+                decode_embedded(&flagged, &[], DecodeLimits::default())
+                    .unwrap()
+                    .pages
+                    .len(),
+                1
+            );
+
+            let malformed = [vec![high, 0, 0, valid[3]], malformed.to_vec()].concat();
+            let mut flagged = segment(1, 62, 0, &[], &malformed);
+            flagged.extend_from_slice(&page);
+            assert!(matches!(
+                decode_embedded(&flagged, &[], DecodeLimits::default()),
+                Err(DecodeError::InvalidData(_))
+            ));
+        }
+    }
+
     for malformed in [
         vec![0x20, 0, 0, 0, b'n', 0],
         vec![0x20, 0, 0, 2, 0, b'n', 0],
     ] {
-        assert!(matches!(
-            decode_embedded(
-                &segment(1, 62, 0, &[], &malformed),
-                &[],
-                DecodeLimits::default()
-            ),
-            Err(DecodeError::InvalidData(_))
-        ));
+        let mut malformed_stream = segment(1, 62, 0, &[], &malformed);
+        malformed_stream.extend_from_slice(&page);
+        let error = decode_embedded(&malformed_stream, &[], DecodeLimits::default()).unwrap_err();
+        assert!(
+            matches!(error, DecodeError::InvalidData(_))
+                && error.to_string().contains("comment termination"),
+            "{error}"
+        );
     }
     assert!(matches!(
         decode_embedded(
@@ -1103,6 +3347,45 @@ fn extension_payloads_and_necessity_follow_sections_7_4_14_and_7_4_15() {
         ),
         Err(DecodeError::InvalidData(_))
     ));
+}
+
+#[test]
+fn multi_byte_comment_uses_ucs2_code_units() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn with_comment(name: [u8; 2], value: [u8; 2]) -> Vec<u8> {
+        let mut page = blank_page(1, 1);
+        let end = page.split_off(30);
+        // Name "N", one UCS-2 value, then the extra final zero code unit.
+        let body = [
+            0x20, 0, 0, 2, name[0], name[1], 0, 0, value[0], value[1], 0, 0, 0, 0,
+        ];
+        page.extend_from_slice(&[0, 0, 0, 2, 62, 0, 1, 0, 0, 0, body.len() as u8]);
+        page.extend_from_slice(&body);
+        page.extend_from_slice(&end);
+        page
+    }
+
+    assert_eq!(
+        decode_embedded(
+            &with_comment([0, b'N'], [0x04, 0x38]),
+            &[],
+            DecodeLimits::default()
+        )
+        .unwrap()
+        .pages
+        .len(),
+        1
+    );
+    for (name, value) in [
+        ([0, b'N'], [0xd8, 0x00]),
+        ([0, b'N'], [0xdc, 0x00]),
+        ([0xd8, 0x00], [0x04, 0x38]),
+    ] {
+        let error =
+            decode_embedded(&with_comment(name, value), &[], DecodeLimits::default()).unwrap_err();
+        assert!(error.to_string().contains("UCS-2"), "{error}");
+    }
 }
 
 #[test]
@@ -1472,9 +3755,78 @@ fn custom_refinement_tables_match_independent_pixels_for_both_templates() {
 
 #[test]
 fn custom_dictionary_bitmap_size_decodes_independent_mmr() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+    let page = include_bytes!("fixtures/issue882/custom-dictionary-mmr-page.jb2");
+    let mut raw = include_bytes!("fixtures/issue882/custom-dictionary-mmr-globals.jb2").to_vec();
+    // Select standard table B.1 (BMSIZE=0) and store the 2x1 collective
+    // bitmap as a single raw byte. T.88 6.5.9 requires zero row-fill bits.
+    raw[68] = 0x47;
+    raw.remove(71);
+    raw[77] = 0x3d;
+    raw[72..76].copy_from_slice(&18u32.to_be_bytes());
+    raw[91] = 0x80;
+    raw.drain(92..96);
+    assert_eq!(
+        decode_embedded(page, &raw, DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        PagePixels::Bilevel { data: vec![0x80] }
+    );
+    raw[91] = 0x81;
+    assert!(matches!(
+        decode_embedded(page, &raw, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
+    let mut two_rows = raw.clone();
+    two_rows[91] = 0x80;
+    two_rows[15] = 1;
+    two_rows[19] = 2;
+    two_rows[72..76].copy_from_slice(&19u32.to_be_bytes());
+    two_rows.insert(92, 0);
+    assert_eq!(
+        decode_embedded(page, &two_rows, DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        PagePixels::Bilevel { data: vec![0x80] }
+    );
+    two_rows[92] = 1;
+    assert!(matches!(
+        decode_embedded(page, &two_rows, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
+    let mut tall_page = page.to_vec();
+    tall_page[15..19].copy_from_slice(&2u32.to_be_bytes());
+    tall_page[46..50].copy_from_slice(&2u32.to_be_bytes());
+    two_rows[92] = 0x80;
+    assert_eq!(
+        decode_embedded(&tall_page, &two_rows, DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        PagePixels::Bilevel {
+            data: vec![0x80, 0x80]
+        }
+    );
+    two_rows[92] = 0x81;
+    assert!(matches!(
+        decode_embedded(&tall_page, &two_rows, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
+    let mut aligned = raw.clone();
+    aligned[91] = 0xff;
+    aligned[57] = 8;
+    aligned[61] = 9;
+    assert_eq!(
+        decode_embedded(page, &aligned, DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        PagePixels::Bilevel { data: vec![0xc0] }
+    );
     let decoded = decode_embedded(
-        include_bytes!("fixtures/issue882/custom-dictionary-mmr-page.jb2"),
+        page,
         include_bytes!("fixtures/issue882/custom-dictionary-mmr-globals.jb2"),
         DecodeLimits::default(),
     )
@@ -1484,6 +3836,58 @@ fn custom_dictionary_bitmap_size_decodes_independent_mmr() {
         decoded.pages[0].pixels,
         PagePixels::Bilevel { data: vec![0x80] }
     );
+}
+
+#[test]
+fn huffman_symbol_mmr_bmsize_distinguishes_eofb_from_trailing_bytes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let page = include_bytes!("fixtures/issue882/custom-dictionary-mmr-page.jb2");
+    let globals = include_bytes!("fixtures/issue882/custom-dictionary-mmr-globals.jb2");
+    assert_eq!(&globals[33..41], &[0, 0, 0, 5, 0, 0, 0, 6]);
+    assert_eq!(&globals[92..97], &[0x26, 0xaa, 0x00, 0x20, 0x02]);
+    let expected = decode_embedded(page, globals, DecodeLimits::default())
+        .unwrap()
+        .pages[0]
+        .pixels
+        .clone();
+
+    // Shift the custom BMSIZE table from 5 to 2 and retain only the
+    // fifteen row bits plus one skipped bit of the second byte.
+    let mut markerless = globals.to_vec();
+    markerless[36] = 2;
+    markerless[40] = 3;
+    markerless[73..77].copy_from_slice(&19u32.to_be_bytes());
+    markerless.drain(94..97);
+    assert_eq!(
+        decode_embedded(page, &markerless, DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        expected
+    );
+
+    let mut after_eofb = globals.to_vec();
+    after_eofb[36] = 6;
+    after_eofb[40] = 7;
+    after_eofb[73..77].copy_from_slice(&23u32.to_be_bytes());
+    after_eofb.insert(97, 0x5a);
+    assert_eq!(
+        decode_embedded(page, &after_eofb, DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        expected
+    );
+
+    markerless[36] = 3;
+    markerless[40] = 4;
+    markerless[73..77].copy_from_slice(&20u32.to_be_bytes());
+    markerless.insert(94, 0x5a);
+    assert!(matches!(
+        decode_embedded(page, &markerless, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
 }
 
 #[test]
@@ -1656,6 +4060,110 @@ fn huffman_symbol_dictionary_exports_the_selected_referred_bitmap() {
             }
         );
     }
+}
+
+#[test]
+fn huffman_symbol_dictionary_rejects_trailing_segment_bytes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let mut page = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2").to_vec();
+    // Segment 17 is a Huffman dictionary with a 12-byte body at [43, 55).
+    assert_eq!(&page[39..43], &12u32.to_be_bytes());
+    page[39..43].copy_from_slice(&13u32.to_be_bytes());
+    page.insert(55, 0x5a);
+    assert!(
+        decode_embedded(&page, globals, DecodeLimits::default()).is_err(),
+        "trailing dictionary byte must not be silently ignored"
+    );
+}
+
+#[test]
+fn huffman_text_region_rejects_trailing_segment_bytes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let mut page = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2").to_vec();
+    // Segment 18 is a Huffman text region with a 45-byte body at [67, 112).
+    assert_eq!(&page[63..67], &45u32.to_be_bytes());
+    page[63..67].copy_from_slice(&46u32.to_be_bytes());
+    page.insert(112, 0x5a);
+    assert!(
+        decode_embedded(&page, globals, DecodeLimits::default()).is_err(),
+        "trailing text byte must not be silently ignored"
+    );
+}
+
+#[test]
+fn known_length_generic_mmr_rejects_trailing_non_eofb_data() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let source = include_bytes!("fixtures/issue882/jbig2-auxiliary-generic-page.jb2");
+    let mut page = source.to_vec();
+    page.extend_from_slice(&[0, 0, 0, 3, 49, 0, 1, 0, 0, 0, 0]); // End of page.
+    let original = decode_embedded(&page, &[], DecodeLimits::default()).unwrap();
+    // Segment 1 contains a one-byte MMR bitmap at [59, 60).
+    assert_eq!(&page[37..41], &19u32.to_be_bytes());
+    let mut nonzero_pad = page.clone();
+    nonzero_pad[59] = 0xff;
+    assert_eq!(
+        decode_embedded(&nonzero_pad, &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        original.pages[0].pixels
+    );
+    page[37..41].copy_from_slice(&20u32.to_be_bytes());
+    page.insert(60, 0x5a);
+    assert!(
+        decode_embedded(&page, &[], DecodeLimits::default()).is_err(),
+        "an arbitrary byte after the MMR rows must not be discarded"
+    );
+    assert_eq!(
+        original.pages[0].pixels,
+        PagePixels::Bilevel { data: vec![0x80] }
+    );
+}
+
+#[test]
+fn known_length_generic_mmr_accepts_optional_eofb() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let source = include_bytes!("fixtures/issue882/jbig2-auxiliary-generic-page.jb2");
+    let mut page = source.to_vec();
+    page.extend_from_slice(&[0, 0, 0, 3, 49, 0, 1, 0, 0, 0, 0]);
+    let expected = decode_embedded(&page, &[], DecodeLimits::default())
+        .unwrap()
+        .pages[0]
+        .pixels
+        .clone();
+    // The one-bit V(0) row is followed by the 24-bit T.6 EOFB and byte fill.
+    assert_eq!(page[59], 0x80);
+    assert_eq!(&page[37..41], &19u32.to_be_bytes());
+    page[37..41].copy_from_slice(&22u32.to_be_bytes());
+    page.splice(59..60, [0x80, 0x08, 0x00, 0x80]);
+    let decoded = decode_embedded(&page, &[], DecodeLimits::default()).unwrap();
+    assert_eq!(decoded.pages[0].pixels, expected);
+    let mut nonzero_pad = page.clone();
+    nonzero_pad[62] = 0xff;
+    assert_eq!(
+        decode_embedded(&nonzero_pad, &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        expected
+    );
+    // T.88 6.2.6 permits skipping remaining bytes in a known-length MMR
+    // block once EOFB has terminated the bitmap.
+    page[37..41].copy_from_slice(&23u32.to_be_bytes());
+    page.insert(63, 0x5a);
+    assert_eq!(
+        decode_embedded(&page, &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        expected
+    );
 }
 
 #[test]
@@ -1962,6 +4470,38 @@ fn generic_refinement_segments_decode_against_the_page_buffer() {
             "segment type {immediate_kind}"
         );
     }
+
+    // T.88 §7.3.1 allows only one non-extension user of an intermediate
+    // region, even when both refinement segments retain that reference.
+    let mut reused = segment(0, 48, 1, &auxiliary_page_info);
+    let mut generic = segment(1, 36, 1, &generic_region);
+    generic[5] = 1;
+    reused.extend(generic);
+    reused.extend(referenced_segment(2, 40, 1, 1, &supported_refinement));
+    reused.extend(referenced_segment(3, 40, 1, 1, &supported_refinement));
+    reused.extend(segment(4, 49, 1, &[]));
+    assert!(decode_embedded(&reused, &[], DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("intermediate region has multiple non-extension users"));
+
+    let mut attached_extensions = segment(0, 48, 1, &auxiliary_page_info);
+    let mut generic = segment(1, 36, 1, &generic_region);
+    generic[5] = 1;
+    attached_extensions.extend(generic);
+    for number in [2, 3] {
+        attached_extensions.extend(referenced_segment(number, 62, 1, 1, &[0x40, 0, 0, 9]));
+    }
+    attached_extensions.extend(referenced_segment(4, 40, 1, 1, &supported_refinement));
+    attached_extensions.extend(referenced_segment(5, 42, 1, 4, &supported_refinement));
+    attached_extensions.extend(segment(6, 49, 1, &[]));
+    assert_eq!(
+        decode_embedded(&attached_extensions, &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        PagePixels::Bilevel { data: vec![0x80] }
+    );
 
     // Embedded storage order may differ from segment-number order.
     let mut reordered = segment(0, 48, 1, &auxiliary_page_info);
@@ -2305,6 +4845,84 @@ fn annex_h_halftone_shifted_skip_matches_jbig2dec_pixels() {
 }
 
 #[test]
+fn annex_h_halftone_arithmetic_templates_match_jbig2dec_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
+    let mut isolated = source[..30].to_vec();
+    isolated.extend_from_slice(&source[120..]);
+    // The arithmetic template selector changes; skip cases also shift the grid.
+    // jbig2dec 0.20 `-e` decoded each generated stream to P4/64x56.
+    for (flags, black_bits, digest) in [
+        (
+            0x00,
+            422,
+            "ebb9c3172b4ae788e2f4fd88fbefbcd8e6126ca3555ae73ec71800bd18b3fd63",
+        ),
+        (
+            0x04,
+            433,
+            "7c29eb8f1e719ad996d6a93532ffd7033f082a8a68c16bcef3df338736c97f3d",
+        ),
+        (
+            0x06,
+            428,
+            "f6d260aaaa5e19eb67254d4a2a23c29305ea232db8fa6a78502f8a01471d110e",
+        ),
+        (
+            0x0c,
+            303,
+            "71b0a053dcbc90e1be22d3c999051b7d9ea48d6d43b1aaf684602cd7dedaf7a9",
+        ),
+        (
+            0x0e,
+            329,
+            "efe59556f3deb580646850abcebf68fb1913632bda3f5d5992b7d45f8b950d4e",
+        ),
+    ] {
+        isolated[98] = flags;
+        let grid_origin = if flags & 0x08 != 0 { -1024i32 } else { 0 };
+        isolated[107..111].copy_from_slice(&grid_origin.to_be_bytes());
+        isolated[111..115].copy_from_slice(&grid_origin.to_be_bytes());
+        let document = decode_embedded(&isolated, &[], DecodeLimits::default())
+            .unwrap_or_else(|error| panic!("halftone flags {flags:#04x}: {error}"));
+        let PagePixels::Bilevel { data } = &document.pages[0].pixels else {
+            panic!("halftone flags {flags:#04x}: expected bilevel page");
+        };
+        assert_eq!(data.len(), 448);
+        assert_eq!(
+            data.iter().map(|byte| byte.count_ones()).sum::<u32>(),
+            black_bits
+        );
+        assert_eq!(format!("{:x}", Sha256::digest(data)), digest);
+    }
+}
+
+#[test]
+fn annex_h_halftone_template0_skip_reuse_rejects_trailing_entropy() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
+    let mut isolated = source[..30].to_vec();
+    isolated.extend_from_slice(&source[120..]);
+    isolated[107..111].copy_from_slice(&(-1024i32).to_be_bytes());
+    isolated[111..115].copy_from_slice(&(-1024i32).to_be_bytes());
+    // Template 0 with this shifted skip mask leaves surplus entropy bytes.
+    isolated[98] = 0x08;
+    let error = match decode_embedded(&isolated, &[], DecodeLimits::default()) {
+        Ok(_) => panic!("expected trailing entropy"),
+        Err(error) => error,
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("arithmetic block has unconsumed bytes"),
+        "{error}"
+    );
+}
+
+#[test]
 fn annex_h_pattern_dictionary_templates_match_two_decoders() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     use sha2::{Digest, Sha256};
@@ -2356,7 +4974,7 @@ fn annex_h_pattern_dictionary_templates_match_two_decoders() {
 
 #[test]
 fn libtiff_mmr_pattern_dictionary_matches_two_decoders() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
     use sha2::{Digest, Sha256};
 
     let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
@@ -2366,14 +4984,18 @@ fn libtiff_mmr_pattern_dictionary_matches_two_decoders() {
         format!("{:x}", Sha256::digest(mmr)),
         "0940561c52e8117de23a5247d36ed69041537ad5df739d75ff38bbec321956e5"
     );
-    let mut pattern_header = source[120..131].to_vec();
-    let mut pattern_payload = vec![1, 4, 4, 0, 0, 0, 15];
-    pattern_payload.extend_from_slice(mmr);
-    pattern_header[7..11].copy_from_slice(&(pattern_payload.len() as u32).to_be_bytes());
-    let mut isolated = source[..30].to_vec();
-    isolated.extend_from_slice(&pattern_header);
-    isolated.extend_from_slice(&pattern_payload);
-    isolated.extend_from_slice(&source[159..]);
+    let isolate = |encoded: &[u8]| {
+        let mut pattern_header = source[120..131].to_vec();
+        let mut pattern_payload = vec![1, 4, 4, 0, 0, 0, 15];
+        pattern_payload.extend_from_slice(encoded);
+        pattern_header[7..11].copy_from_slice(&(pattern_payload.len() as u32).to_be_bytes());
+        let mut stream = source[..30].to_vec();
+        stream.extend_from_slice(&pattern_header);
+        stream.extend_from_slice(&pattern_payload);
+        stream.extend_from_slice(&source[159..]);
+        stream
+    };
+    let isolated = isolate(mmr);
 
     let document = decode_embedded(&isolated, &[], DecodeLimits::default()).unwrap();
     let PagePixels::Bilevel { data } = &document.pages[0].pixels else {
@@ -2389,6 +5011,35 @@ fn libtiff_mmr_pattern_dictionary_matches_two_decoders() {
         format!("{:x}", Sha256::digest(data)),
         "6bce11b20563bb90da35f12660a8768705f1689f049455c51060f90492d32f9a"
     );
+
+    // T.88 6.2.6 permits EOFB omission when the pattern dictionary's MMR
+    // byte count is known. Here the marker begins at bit 530; retain the
+    // first two coded bits of the last byte and its zero byte fill.
+    assert_eq!(&mmr[67..], &[0x04, 0x00, 0x40]);
+    let without_eofb = isolate(&mmr[..67]);
+    assert_eq!(
+        decode_embedded(&without_eofb, &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        document.pages[0].pixels
+    );
+
+    let mut with_trailer = mmr.to_vec();
+    with_trailer.push(0x5a);
+    assert_eq!(
+        decode_embedded(&isolate(&with_trailer), &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        document.pages[0].pixels
+    );
+    let mut markerless_trailer = mmr[..67].to_vec();
+    markerless_trailer.push(0x5a);
+    assert!(matches!(
+        decode_embedded(&isolate(&markerless_trailer), &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
 }
 
 #[test]
@@ -2425,6 +5076,50 @@ fn libtiff_mmr_halftone_plane_matches_two_decoders() {
         document.pages[0].pixels,
         PagePixels::Bilevel { data: vec![0x40] }
     );
+    let mut nonzero_plane_pad = stream.to_vec();
+    let plane_start = nonzero_plane_pad
+        .windows(mmr.len())
+        .rposition(|window| window == mmr)
+        .unwrap();
+    nonzero_plane_pad[plane_start + 3] |= 0x0f;
+    assert_eq!(
+        decode_embedded(&nonzero_plane_pad, &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        document.pages[0].pixels
+    );
+    // Pattern dictionaries have a known MMR byte count, so EOFB is
+    // optional. Poppler 24.02.0 renders the markerless PDF as P4 2x1,
+    // raster 0x40.
+    assert_eq!(&stream[48..52], mmr);
+    let mut markerless_pattern = stream.to_vec();
+    markerless_pattern[37..41].copy_from_slice(&8u32.to_be_bytes());
+    markerless_pattern.drain(49..52);
+    assert_eq!(
+        decode_embedded(&markerless_pattern, &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        document.pages[0].pixels
+    );
+    let mut trailing_pattern = stream.to_vec();
+    trailing_pattern[37..41].copy_from_slice(&12u32.to_be_bytes());
+    trailing_pattern.insert(52, 0x5a);
+    assert_eq!(
+        decode_embedded(&trailing_pattern, &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        document.pages[0].pixels
+    );
+    let mut markerless_trailer = markerless_pattern;
+    markerless_trailer[37..41].copy_from_slice(&9u32.to_be_bytes());
+    markerless_trailer.insert(49, 0x5a);
+    assert!(matches!(
+        decode_embedded(&markerless_trailer, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
     assert!(matches!(
         decode_embedded(
             stream,
@@ -2466,6 +5161,101 @@ fn libtiff_mmr_halftone_plane_matches_two_decoders() {
         decode_embedded(&trailing, &[], DecodeLimits::default()),
         Err(DecodeError::InvalidData(message)) if message.contains("trailing halftone data")
     ));
+
+    // T.88 6.2.6 requires EOFB for a gray-scale (halftone) plane because
+    // its byte count is not known until the marker is reached.
+    let mut missing_eofb = stream.to_vec();
+    let plane_start = missing_eofb
+        .windows(mmr.len())
+        .rposition(|window| window == mmr)
+        .unwrap();
+    missing_eofb[plane_start + 2] = 0xff;
+    assert!(matches!(
+        decode_embedded(&missing_eofb, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
+}
+
+#[test]
+fn single_pattern_halftone_grid_matches_poppler_without_bitplanes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filters::decode_stream_with_limit;
+    use oxidize_pdf::parser::objects::{PdfDictionary, PdfName, PdfObject};
+    use oxidize_pdf::parser::ParseOptions;
+
+    let stream = include_bytes!("fixtures/issue882/mmr-halftone-single-pattern-grid-page.jb2");
+    let document = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
+    assert_eq!((document.pages[0].width, document.pages[0].height), (4, 1));
+    assert_eq!(
+        document.pages[0].pixels,
+        PagePixels::Bilevel { data: vec![0x50] }
+    );
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    let embedded = &stream[..stream.len() - 11];
+    assert_eq!(
+        decode_stream_with_limit(embedded, &dict, &ParseOptions::default(), 1).unwrap(),
+        [0xaf]
+    );
+    assert!(decode_stream_with_limit(embedded, &dict, &ParseOptions::default(), 0).is_err());
+}
+
+#[test]
+fn empty_halftone_grid_returns_default_pixels_for_mmr_and_arithmetic() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filters::decode_stream_with_limit;
+    use oxidize_pdf::parser::objects::{PdfDictionary, PdfName, PdfObject};
+    use oxidize_pdf::parser::ParseOptions;
+
+    let mmr = include_bytes!("fixtures/issue882/mmr-halftone-zero-grid-page.jb2");
+    let arithmetic = include_bytes!("fixtures/issue882/arithmetic-halftone-zero-grid-page.jb2");
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    for (mode, stream) in [
+        ("MMR", mmr.as_slice()),
+        ("arithmetic", arithmetic.as_slice()),
+    ] {
+        let decoded = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
+        assert_eq!(
+            (decoded.pages[0].width, decoded.pages[0].height),
+            (2, 1),
+            "{mode}"
+        );
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel { data: vec![0] },
+            "{mode}"
+        );
+        let embedded = &stream[..stream.len() - 11];
+        assert_eq!(
+            decode_stream_with_limit(embedded, &dict, &ParseOptions::default(), 1).unwrap(),
+            [0xff],
+            "{mode}"
+        );
+        assert!(
+            decode_stream_with_limit(embedded, &dict, &ParseOptions::default(), 0).is_err(),
+            "{mode}"
+        );
+    }
+
+    let mut missing_eofb = mmr.to_vec();
+    missing_eofb[60..64].copy_from_slice(&38u32.to_be_bytes());
+    missing_eofb.drain(102..105);
+    assert!(decode_embedded(&missing_eofb, &[], DecodeLimits::default()).is_err());
+
+    let mut invalid_eofb = mmr.to_vec();
+    invalid_eofb[104] = 2;
+    assert!(decode_embedded(&invalid_eofb, &[], DecodeLimits::default()).is_err());
+
+    let mut unterminated = arithmetic.to_vec();
+    unterminated[103] = 0;
+    assert!(decode_embedded(&unterminated, &[], DecodeLimits::default()).is_err());
 }
 
 #[test]
@@ -2558,7 +5348,7 @@ fn colour_capable_page_accepts_binary_replace_refinement() {
 
 #[test]
 fn libtiff_mmr_halftone_two_planes_reconstruct_gray_indices() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
     use oxidize_pdf::parser::{
         filters::decode_stream_with_limit,
         objects::{PdfDictionary, PdfName, PdfObject},
@@ -2586,6 +5376,16 @@ fn libtiff_mmr_halftone_two_planes_reconstruct_gray_indices() {
         document.pages[0].pixels,
         PagePixels::Bilevel { data: vec![0x40] }
     );
+    let mut missing_second_eofb = stream.to_vec();
+    let second_plane = missing_second_eofb
+        .windows(zero_plane.len())
+        .position(|window| window == zero_plane)
+        .unwrap();
+    missing_second_eofb[second_plane + 2] = 0xff;
+    assert!(matches!(
+        decode_embedded(&missing_second_eofb, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
     let mut dict = PdfDictionary::new();
     dict.insert(
         "Filter".into(),
@@ -2678,6 +5478,99 @@ fn libtiff_mmr_halftone_two_row_grid_matches_two_decoders() {
 }
 
 #[test]
+fn arithmetic_halftone_skip_mixed_grid_matches_jbig2dec_and_t88() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::{
+        filters::decode_stream_with_limit,
+        objects::{PdfDictionary, PdfName, PdfObject},
+        ParseOptions,
+    };
+    use sha2::{Digest, Sha256};
+
+    let stream = include_bytes!("fixtures/issue882/arithmetic-halftone-skip-mixed-page.jb2");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(stream)),
+        "c6d694679d0cc2a0c21fb4008a84bbefa92511fe4c4500fe28752cb4eeccda91"
+    );
+    let document = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
+    assert_eq!((document.pages[0].width, document.pages[0].height), (1, 1));
+    assert_eq!(
+        document.pages[0].pixels,
+        PagePixels::Bilevel { data: vec![0x80] }
+    );
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    assert_eq!(
+        decode_stream_with_limit(
+            &stream[..stream.len() - 11],
+            &dict,
+            &ParseOptions::default(),
+            1
+        )
+        .unwrap(),
+        [0x7f]
+    );
+    assert!(decode_stream_with_limit(
+        &stream[..stream.len() - 11],
+        &dict,
+        &ParseOptions::default(),
+        0
+    )
+    .is_err());
+}
+
+#[test]
+fn arithmetic_halftone_skip_two_planes_selects_third_pattern() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::{
+        filters::decode_stream_with_limit,
+        objects::{PdfDictionary, PdfName, PdfObject},
+        ParseOptions,
+    };
+    use sha2::{Digest, Sha256};
+
+    let stream =
+        include_bytes!("fixtures/issue882/arithmetic-halftone-skip-three-patterns-page.jb2");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(stream)),
+        "025bfc7701f2ee2f39c869163c35f06f7df656156b1a7787a265927f97adb9ad"
+    );
+    let document = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
+    assert_eq!((document.pages[0].width, document.pages[0].height), (2, 3));
+    assert_eq!(
+        document.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![0x80, 0x40, 0x80]
+        }
+    );
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    assert_eq!(
+        decode_stream_with_limit(
+            &stream[..stream.len() - 11],
+            &dict,
+            &ParseOptions::default(),
+            3
+        )
+        .unwrap(),
+        [0x7f, 0xbf, 0x7f]
+    );
+    assert!(decode_stream_with_limit(
+        &stream[..stream.len() - 11],
+        &dict,
+        &ParseOptions::default(),
+        2
+    )
+    .is_err());
+}
+
+#[test]
 fn libtiff_mmr_halftone_three_column_grid_matches_two_decoders() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     use oxidize_pdf::parser::{
@@ -2727,6 +5620,154 @@ fn libtiff_mmr_halftone_three_column_grid_matches_two_decoders() {
         &dict,
         &ParseOptions::default(),
         1
+    )
+    .is_err());
+}
+
+#[test]
+fn mmr_halftone_shifted_grid_matches_poppler_and_jbig2dec() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::{
+        filters::decode_stream_with_limit,
+        objects::{PdfDictionary, PdfName, PdfObject},
+        ParseOptions,
+    };
+    use sha2::{Digest, Sha256};
+
+    let stream = include_bytes!("fixtures/issue882/mmr-halftone-shifted-grid-3x2-page.jb2");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(stream)),
+        "d86f90141f94703a672086553aa957b8577b930758b424df240f11747c873473"
+    );
+    // The 3x2 grid rows 101/010 are shifted by one pixel on a 4x3 page.
+    // jbig2dec extracts native rows 00, 50, 20; Poppler's PDF samples
+    // contain their complemented visible bits.
+    let document = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
+    assert_eq!((document.pages[0].width, document.pages[0].height), (4, 3));
+    assert_eq!(
+        document.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![0x00, 0x50, 0x20]
+        }
+    );
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    assert_eq!(
+        decode_stream_with_limit(
+            &stream[..stream.len() - 11],
+            &dict,
+            &ParseOptions::default(),
+            3
+        )
+        .unwrap(),
+        [0xff, 0xaf, 0xdf]
+    );
+    assert!(decode_stream_with_limit(
+        &stream[..stream.len() - 11],
+        &dict,
+        &ParseOptions::default(),
+        2
+    )
+    .is_err());
+}
+
+#[test]
+fn mmr_halftone_rotated_grid_matches_poppler_and_jbig2dec() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::{
+        filters::decode_stream_with_limit,
+        objects::{PdfDictionary, PdfName, PdfObject},
+        ParseOptions,
+    };
+    use sha2::{Digest, Sha256};
+
+    let stream = include_bytes!("fixtures/issue882/mmr-halftone-rotated-grid-3x2-page.jb2");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(stream)),
+        "e8a2565e1ea28fb980967cf30f7ce02222134f65e5861edead66ba574c070026"
+    );
+    // Origin (2,2), grid vectors (0,1) and (1,0): the 3x2 index grid
+    // rotates onto native rows 20,10,20 in a 4x3 page.
+    let document = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
+    assert_eq!((document.pages[0].width, document.pages[0].height), (4, 3));
+    assert_eq!(
+        document.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![0x20, 0x10, 0x20]
+        }
+    );
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    assert_eq!(
+        decode_stream_with_limit(
+            &stream[..stream.len() - 11],
+            &dict,
+            &ParseOptions::default(),
+            3
+        )
+        .unwrap(),
+        [0xdf, 0xef, 0xdf]
+    );
+    assert!(decode_stream_with_limit(
+        &stream[..stream.len() - 11],
+        &dict,
+        &ParseOptions::default(),
+        2
+    )
+    .is_err());
+}
+
+#[test]
+fn mmr_halftone_fractional_grid_matches_poppler_and_jbig2dec() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::{
+        filters::decode_stream_with_limit,
+        objects::{PdfDictionary, PdfName, PdfObject},
+        ParseOptions,
+    };
+    use sha2::{Digest, Sha256};
+
+    let stream = include_bytes!("fixtures/issue882/mmr-halftone-fractional-grid-3x2-page.jb2");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(stream)),
+        "8e5afe558e6f86e1a7184429e3797110d08dd07c5326cbfaf355a022f626d50c"
+    );
+    // Fixed point grid vectors (384,128) place the three black cells
+    // at (4,0), (1,1), and (3,2) on a 5x4 page.
+    let document = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
+    assert_eq!((document.pages[0].width, document.pages[0].height), (5, 4));
+    assert_eq!(
+        document.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![0x08, 0x40, 0x10, 0x00]
+        }
+    );
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    assert_eq!(
+        decode_stream_with_limit(
+            &stream[..stream.len() - 11],
+            &dict,
+            &ParseOptions::default(),
+            4
+        )
+        .unwrap(),
+        [0xf7, 0xbf, 0xef, 0xff]
+    );
+    assert!(decode_stream_with_limit(
+        &stream[..stream.len() - 11],
+        &dict,
+        &ParseOptions::default(),
+        3
     )
     .is_err());
 }

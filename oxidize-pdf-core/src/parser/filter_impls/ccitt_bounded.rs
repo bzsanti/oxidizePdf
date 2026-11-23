@@ -97,6 +97,10 @@ impl Bits<'_> {
         Ok(())
     }
 
+    fn skip_to_byte(&mut self) {
+        self.pos = self.pos.div_ceil(8) * 8;
+    }
+
     fn is_final_zero_fill(&self, start: usize) -> bool {
         let end = self.data.len() * 8;
         end.saturating_sub(start) <= 7
@@ -138,8 +142,15 @@ impl Bits<'_> {
             }
             return true;
         }
-        for _ in 0..6 {
-            if self.eol().is_err() || (k > 0 && !matches!(self.bit(), Ok(1))) {
+        for word in 0..6 {
+            // T.4 permits fill between the last data line and RTC, but RTC
+            // itself is six consecutive EOL (or EOL+1) codewords.
+            let eol = if word == 0 {
+                self.eol().is_ok()
+            } else {
+                (0..11).all(|_| matches!(self.bit(), Ok(0))) && matches!(self.bit(), Ok(1))
+            };
+            if !eol || (k > 0 && !matches!(self.bit(), Ok(1))) {
                 self.pos = saved;
                 return false;
             }
@@ -530,9 +541,7 @@ pub(crate) fn decode_with_budget(
     max_bytes: usize,
     budget: &mut DecodeBudget,
 ) -> ParseResult<Vec<u8>> {
-    let max_bytes = max_bytes
-        .min(budget.remaining(LimitKind::Output) as usize)
-        .min(MAX_OUTPUT);
+    let max_bytes = max_bytes.min(budget.remaining(LimitKind::Output) as usize);
     let columns = integer(params, "Columns", 1728)?;
     let rows = integer(params, "Rows", 0)?;
     let recovery = integer(params, "DamagedRowsBeforeError", 0)? > 0;
@@ -549,7 +558,8 @@ pub(crate) fn decode_with_budget(
     budget
         .reserve(&[(LimitKind::Work, input_bits as u64)])
         .map_err(ParseError::from)?;
-    let decoded = decode_with_consumed_mode(data, params, max_bytes, false, Some(budget))?.0;
+    let decoded =
+        decode_with_consumed_mode(data, params, max_bytes, false, Some(budget), false, None)?.0;
     budget
         .reserve(&[(LimitKind::Output, decoded.len() as u64)])
         .map_err(ParseError::from)?;
@@ -561,15 +571,15 @@ pub(super) fn decode_with_consumed(
     params: Option<&PdfDictionary>,
     max_bytes: usize,
 ) -> ParseResult<(Vec<u8>, usize)> {
-    decode_with_consumed_mode(data, params, max_bytes, false, None)
-}
-
-pub(super) fn decode_jbig2_mmr(
-    data: &[u8],
-    params: Option<&PdfDictionary>,
-    max_bytes: usize,
-) -> ParseResult<Vec<u8>> {
-    decode_with_consumed_mode(data, params, max_bytes, true, None).map(|(bytes, _)| bytes)
+    decode_with_consumed_mode(
+        data,
+        params,
+        max_bytes,
+        false,
+        None,
+        false,
+        Some(MAX_WORKING_BYTES),
+    )
 }
 
 pub(super) fn decode_jbig2_mmr_with_consumed(
@@ -577,7 +587,18 @@ pub(super) fn decode_jbig2_mmr_with_consumed(
     params: Option<&PdfDictionary>,
     max_bytes: usize,
 ) -> ParseResult<(Vec<u8>, usize)> {
-    decode_with_consumed_mode(data, params, max_bytes, true, None)
+    // The JBIG2 caller has already charged scratch to its shared budget.
+    decode_with_consumed_mode(data, params, max_bytes, true, None, false, None)
+}
+
+pub(super) fn decode_jbig2_generic_mmr(
+    data: &[u8],
+    params: Option<&PdfDictionary>,
+    max_bytes: usize,
+) -> ParseResult<Vec<u8>> {
+    // The JBIG2 caller has already charged scratch to its shared budget.
+    decode_with_consumed_mode(data, params, max_bytes, true, None, true, None)
+        .map(|(bytes, _)| bytes)
 }
 
 fn decode_with_consumed_mode(
@@ -586,8 +607,12 @@ fn decode_with_consumed_mode(
     max_bytes: usize,
     forbid_extensions: bool,
     mut budget: Option<&mut DecodeBudget>,
+    complete_mmr: bool,
+    scratch_limit: Option<usize>,
 ) -> ParseResult<(Vec<u8>, usize)> {
-    if data.len() > MAX_INPUT {
+    // A scratch cap is supplied only by the legacy entry point. The bounded
+    // entry points use their caller's input, output, allocation and work limits.
+    if scratch_limit.is_some() && data.len() > MAX_INPUT {
         return Err(error("encoded input exceeds 64 MiB limit"));
     }
     let columns = integer(params, "Columns", 1728)?;
@@ -608,14 +633,20 @@ fn decode_with_consumed_mode(
     }
     let width = columns as usize;
     let stride = width.div_ceil(8);
-    let limit = max_bytes.min(MAX_OUTPUT);
+    let limit = if scratch_limit.is_some() {
+        max_bytes.min(MAX_OUTPUT)
+    } else {
+        max_bytes
+    };
     if stride > limit {
         return Err(error("decoded output exceeds byte limit"));
     }
     // One byte row plus current and reference transition positions. Check and
     // reserve before use; the output limit does not account for this state.
-    if scratch_with_recovery(width, damaged_limit > 0)? > MAX_WORKING_BYTES {
-        return Err(error("working buffers exceed the decoder limit"));
+    if let Some(limit) = scratch_limit {
+        if scratch_with_recovery(width, damaged_limit > 0)? > limit {
+            return Err(error("working buffers exceed the decoder limit"));
+        }
     }
     let mut row = Vec::new();
     row.try_reserve_exact(width)
@@ -650,12 +681,14 @@ fn decode_with_consumed_mode(
             if rows > 0 && count == rows as usize {
                 break;
             }
-            if count > 0 && reader.is_final_zero_fill(reader.pos) {
+            if count > 0 && !uncompressed.active && reader.is_final_zero_fill(reader.pos) {
                 break;
             }
         }
         let at_limit = count >= MAX_ROWS || output.len() + stride > limit;
-        if at_limit && (eob || count == 0 || !reader.is_final_zero_fill(reader.pos)) {
+        if at_limit
+            && (eob || count == 0 || uncompressed.active || !reader.is_final_zero_fill(reader.pos))
+        {
             return Err(error("decoded output or row count exceeds limit"));
         }
         let row_start = reader.pos;
@@ -715,7 +748,7 @@ fn decode_with_consumed_mode(
             Ok(())
         })();
         if let Err(cause) = row_result {
-            if !eob && count > 0 && reader.is_final_zero_fill(row_start) {
+            if !eob && count > 0 && !uncompressed.active && reader.is_final_zero_fill(row_start) {
                 reader.pos = data.len() * 8;
                 break;
             }
@@ -791,11 +824,25 @@ fn decode_with_consumed_mode(
     if count == 0 {
         return Err(error("empty image"));
     }
-    if uncompressed.active {
+    // With EndOfBlock=false, PDF Rows ends decoding even if the final T.6
+    // uncompressed word still has pixels for an encoded line beyond Rows.
+    if uncompressed.active && (eob || rows == 0 || count < rows as usize) {
         return Err(error("uncompressed mode has no exit code"));
     }
+    if complete_mmr {
+        let has_eofb = reader.end_marker(-1);
+        // T.88 6.2.6 skips the unused bits of the final MMR byte.
+        reader.skip_to_byte();
+        if !has_eofb && reader.pos != data.len() * 8 {
+            return Err(error("trailing MMR data"));
+        }
+    }
     if eob && k < 0 {
-        reader.zero_pad_to_byte("nonzero EOFB pad bit")?;
+        if forbid_extensions {
+            reader.skip_to_byte();
+        } else {
+            reader.zero_pad_to_byte("nonzero EOFB pad bit")?;
+        }
     }
     Ok((output, reader.pos.div_ceil(8)))
 }
@@ -834,6 +881,75 @@ mod tests {
             [0xff; 2]
         );
         assert!(decode(&[0xc0], Some(&parameters(-1)), 1).is_err());
+    }
+
+    #[test]
+    fn budgeted_group4_accepts_input_above_legacy_cap_when_limits_permit() {
+        // PDF Rows=1 ends decoding after the first white V(0) row. The
+        // remaining stream bytes exercise the caller's input budget.
+        let mut data = vec![0; MAX_INPUT + 1];
+        data[0] = 0x80;
+        let mut params = parameters(-1);
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        let limits = crate::parser::filter_impls::decode_budget::DecodeLimits {
+            max_input_bytes: data.len() as u64,
+            max_work: data.len() as u64 * 8 + 8,
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(limits, data.len()).unwrap();
+        assert_eq!(
+            decode_with_budget(&data, Some(&params), 1, &mut budget).unwrap(),
+            [0xff]
+        );
+        assert!(decode(&data, Some(&params), 1)
+            .unwrap_err()
+            .to_string()
+            .contains("encoded input exceeds"));
+    }
+
+    #[test]
+    fn budgeted_group4_allows_wide_row_when_caller_limits_permit() {
+        // T.6 V(0) codes an all-white reference row with one bit. Rows=1
+        // ends the PDF filter before a second row or EOFB is required.
+        let width = 500_000usize;
+        let output_len = width.div_ceil(8);
+        let scratch = scratch_bytes(width).unwrap();
+        assert!(scratch > MAX_WORKING_BYTES);
+        let mut params = parameters(-1);
+        params.insert("Columns".into(), PdfObject::Integer(width as i64));
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        let limits = crate::parser::filter_impls::decode_budget::DecodeLimits {
+            max_allocation_bytes: (scratch + output_len) as u64,
+            max_output_bytes: output_len as u64,
+            max_work: (8 + width) as u64,
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(limits, 1).unwrap();
+        assert_eq!(
+            decode_with_budget(&[0x80], Some(&params), output_len, &mut budget).unwrap(),
+            vec![0xff; output_len]
+        );
+        assert!(decode(&[0x80], Some(&params), output_len)
+            .unwrap_err()
+            .to_string()
+            .contains("working buffers exceed"));
+        for (mut short, resource) in [
+            (limits, LimitKind::Allocation),
+            (limits, LimitKind::Work),
+            (limits, LimitKind::Output),
+        ] {
+            match resource {
+                LimitKind::Allocation => short.max_allocation_bytes -= 1,
+                LimitKind::Work => short.max_work -= 1,
+                LimitKind::Output => short.max_output_bytes -= 1,
+                _ => unreachable!(),
+            }
+            let mut budget = DecodeBudget::configured(short, 1).unwrap();
+            assert!(
+                decode_with_budget(&[0x80], Some(&params), output_len, &mut budget).is_err(),
+                "{resource:?} one below the exact bound"
+            );
+        }
     }
 
     #[test]
@@ -936,6 +1052,26 @@ mod tests {
         assert!(decode(&[0x80, 0x04, 0x00, 0x40], Some(&params), 1).is_err());
         // Bits after EOFB may align its final byte, but must be zero.
         assert!(decode(&[0x80, 0x08, 0x00, 0x81], Some(&params), 1).is_err());
+    }
+
+    #[test]
+    fn known_length_jbig2_mmr_skips_bytes_after_optional_eofb_only() {
+        let mut params = parameters(-1);
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+
+        // T.88 §6.2.6 note 2 permits skipping bytes left in a known-size
+        // MMR block after its optional EOFB. One V(0) row is all white.
+        assert_eq!(
+            decode_jbig2_generic_mmr(&[0x80, 0x08, 0x00, 0x80, 0x42], Some(&params), 1).unwrap(),
+            [0]
+        );
+        assert_eq!(
+            decode_jbig2_generic_mmr(&[0x80], Some(&params), 1).unwrap(),
+            [0]
+        );
+        assert!(decode_jbig2_generic_mmr(&[0x80, 0x42], Some(&params), 1).is_err());
     }
 
     #[test]
@@ -1393,7 +1529,7 @@ mod tests {
 
     #[test]
     fn group4_matches_independent_fax_across_widths_and_changing_rows() {
-        for width in [1usize, 2, 7, 8, 9, 16, 17, 31, 32, 33, 64] {
+        for width in (1usize..=129).chain([255, 256, 257, 511, 512, 513, 1023, 1024, 1728]) {
             let mut seed = 0x9e37_79b9_u32 ^ width as u32;
             let rows: Vec<Vec<u8>> = (0..12)
                 .map(|row| {
@@ -1715,6 +1851,27 @@ mod tests {
     }
 
     #[test]
+    fn group3_rtc_requires_consecutive_eol_words_after_initial_fill() {
+        for (k, tag) in [(0, ""), (2, "1")] {
+            let mut params = parameters(k);
+            params.insert("Rows".into(), PdfObject::Integer(0));
+            params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+            params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+            params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+            let word = format!("000000000001{tag}");
+            let row = format!("{word}10011"); // White 8.
+            let with_initial_fill = encoded_bits(&format!("{row}0000{}", word.repeat(6)));
+            assert_eq!(decode(&with_initial_fill, Some(&params), 1).unwrap(), [0]);
+
+            let with_interword_fill = encoded_bits(&format!("{row}{word}0{}", word.repeat(5)));
+            assert!(
+                decode(&with_interword_fill, Some(&params), 1).is_err(),
+                "K={k}: fill is permitted before RTC, not between its words"
+            );
+        }
+    }
+
+    #[test]
     fn group3_2d_decodes_vertical_shifts_from_1d_reference() {
         // First row is 1-D (white 3, black 2, white 3); the second is 2-D
         // with V(-1), V(-1), moving its black run one pixel left.
@@ -1816,6 +1973,42 @@ mod tests {
         );
         assert!(decode(&encoded, Some(&params), 1).is_err());
         assert!(decode(&encoded[..2], Some(&params), 2).is_err());
+    }
+
+    #[test]
+    fn group4_uncompressed_code_spans_three_rows() {
+        let mut params = parameters(-1);
+        params.insert("Columns".into(), PdfObject::Integer(2));
+        params.insert("Rows".into(), PdfObject::Integer(3));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        // T.6 §2.3.1/Table 4: 000001 means five white pixels. The first
+        // two rows consume four; the fifth begins row three. A raw black
+        // pixel then completes that row, followed by the zero-pixel exit.
+        let encoded = encoded_bits(concat!("0000001111", "000001", "1", "00000010"));
+        assert_eq!(decode(&encoded, Some(&params), 3).unwrap(), [0, 0, 0x40]);
+
+        // The four-white exit word itself can span four one-pixel rows.
+        params.insert("Columns".into(), PdfObject::Integer(1));
+        params.insert("Rows".into(), PdfObject::Integer(5));
+        let exiting = encoded_bits(concat!("0000001111", "1", "000000000010"));
+        assert_eq!(
+            decode(&exiting, Some(&params), 5).unwrap(),
+            [0x80, 0, 0, 0, 0]
+        );
+        assert!(decode(&exiting, Some(&params), 4).is_err());
+        assert!(decode(&exiting[..2], Some(&params), 5).is_err());
+
+        params.insert("Rows".into(), PdfObject::Integer(0));
+        assert_eq!(
+            decode(&exiting, Some(&params), 5).unwrap(),
+            [0x80, 0, 0, 0, 0]
+        );
+
+        // PDF Rows terminates a block after four lines even when the
+        // encoded uncompressed word has more pixels for a fifth line.
+        params.insert("Rows".into(), PdfObject::Integer(4));
+        assert_eq!(decode(&exiting, Some(&params), 4).unwrap(), [0x80, 0, 0, 0]);
     }
 
     #[test]
@@ -1959,7 +2152,7 @@ mod tests {
     #[test]
     fn group3_and_group4_match_libtiff_across_widths_and_row_patterns() {
         // Generated by generate_ccitt_group3_libtiff.c with libtiff 4.5.1.
-        // The source image is independent of this decoder; each of 80 cases
+        // The source image is independent of this decoder; each of 150 cases
         // has alternating, full-width, edge and varying runs over twelve rows.
         let fixture = include_str!("../../../tests/fixtures/issue882/ccitt-group3-libtiff.txt");
         for line in fixture.lines() {
@@ -1997,8 +2190,8 @@ mod tests {
             assert!(fields.next().is_none());
             let k_values: &[i64] = match mode {
                 0 => &[0],
-                1 => &[1, 2, 4],
-                2 => &[-1],
+                1 => &[1, 2, 4, i64::MAX],
+                2 => &[-1, i64::MIN],
                 _ => panic!("unexpected CCITT mode {mode}"),
             };
             for k in k_values {
@@ -2028,7 +2221,103 @@ mod tests {
                     }
                 }
             }
+            if matches!(width, 1 | 9 | 33) {
+                let stride = (width as usize).div_ceil(8);
+                for rows in [1, 6, 12] {
+                    let mut params = parameters(k_values[0]);
+                    params.insert("Columns".into(), PdfObject::Integer(width));
+                    params.insert("Rows".into(), PdfObject::Integer(rows));
+                    params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+                    params.insert("EndOfLine".into(), PdfObject::Boolean(mode != 2));
+                    params.insert("EncodedByteAlign".into(), PdfObject::Boolean(align == 1));
+                    let source = &expected[..rows as usize * stride];
+                    let tail_mask = if width % 8 == 0 {
+                        0xff
+                    } else {
+                        0xff << (8 - width % 8)
+                    };
+                    let inverted: Vec<u8> = source
+                        .chunks(stride)
+                        .flat_map(|row| {
+                            row.iter().enumerate().map(|(index, byte)| {
+                                !byte & if index + 1 == stride { tail_mask } else { 0xff }
+                            })
+                        })
+                        .collect();
+                    assert_eq!(
+                        decode(&encoded, Some(&params), inverted.len()).unwrap(),
+                        inverted,
+                        "mode={mode} align={align} width={width} Rows={rows} BlackIs1=false"
+                    );
+                    assert!(decode(&encoded, Some(&params), inverted.len() - 1).is_err());
+                }
+            }
         }
+    }
+
+    #[test]
+    fn group3_run_tables_match_libtiff_for_terminal_and_makeup_lengths() {
+        let fixture = include_str!("../../../tests/fixtures/issue882/ccitt-run-table-libtiff.txt");
+        let mut params = parameters(0);
+        params.insert("Columns".into(), PdfObject::Integer(2561));
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        let mut cases = 0;
+        for line in fixture.lines() {
+            let mut fields = line.split_whitespace();
+            let black_run = fields.next().unwrap().strip_prefix("black_run=").unwrap() == "1";
+            let length: usize = fields
+                .next()
+                .unwrap()
+                .strip_prefix("length=")
+                .unwrap()
+                .parse()
+                .unwrap();
+            let hex = fields.next().unwrap().strip_prefix("encoded=").unwrap();
+            assert!(fields.next().is_none());
+            let encoded: Vec<u8> = hex
+                .as_bytes()
+                .chunks_exact(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect();
+            let mut expected = vec![0; 2561_usize.div_ceil(8)];
+            for x in 0..2561 {
+                if (x < length) == black_run {
+                    expected[x / 8] |= 0x80 >> (x % 8);
+                }
+            }
+            assert_eq!(
+                decode(&encoded, Some(&params), expected.len()).unwrap(),
+                expected,
+                "black_run={black_run} length={length}"
+            );
+            cases += 1;
+        }
+        assert_eq!(cases, 206);
+    }
+
+    #[test]
+    fn group3_accepts_zero_black_run_between_white_runs() {
+        // T.4 terminal words: white 3 = 1000, black 0 = 0000110111,
+        // white 5 = 1100. The zero run leaves duplicate transitions at x=3.
+        let encoded = encoded_bits(concat!(
+            "000000000001", // EOL.
+            "1",            // Mixed-mode 1D tag.
+            "1000",         // White 3.
+            "0000110111",   // Black 0.
+            "1100",         // White 5.
+            "000000000001", // EOL.
+            "0",            // Mixed-mode 2D tag.
+            "0001",         // Pass the duplicate transitions at x=3.
+            "1"             // V(0) finishes the white row.
+        ));
+        let mut params = parameters(1);
+        params.insert("Rows".into(), PdfObject::Integer(2));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        assert_eq!(decode(&encoded, Some(&params), 2).unwrap(), [0, 0]);
     }
 
     #[test]

@@ -554,13 +554,13 @@ impl Jbig2Decoder {
         let offset = 17;
 
         // Parse halftone region flags
-        if offset + 17 > data.len() {
+        if offset + 21 > data.len() {
             return Err(ParseError::StreamDecodeError(
                 "Halftone region missing flags".to_string(),
             ));
         }
         let ht_flags = HalftoneRegionFlags::from_bytes(&data[offset..])?;
-        let ht_offset = offset + 21.min(data.len() - offset);
+        let ht_offset = offset + 21;
 
         // Get pattern dictionary from referred-to segments
         let patterns = self.get_referred_pattern_dict(&header.referred_to_segments);

@@ -77,7 +77,7 @@ pub(in crate::parser::filter_impls) fn decode_with_tables(
     validate_and_reserve(params, budget)?;
     let mut decoder = Entropy::new(data, params, custom, budget)?;
     let (bitmap, _) = decode_body(params, &mut decoder, None, budget)?;
-    decoder.ensure_arithmetic_terminated()?;
+    decoder.ensure_terminated()?;
     Ok(bitmap)
 }
 
@@ -103,7 +103,7 @@ pub(in crate::parser::filter_impls) fn decode_with_colours(
     validate_and_reserve(params, budget)?;
     let mut decoder = Entropy::new(data, params, custom, budget)?;
     let (bitmap, colour) = decode_body(params, &mut decoder, Some(colours), budget)?;
-    decoder.ensure_arithmetic_terminated()?;
+    decoder.ensure_terminated()?;
     Ok((bitmap, colour.unwrap()))
 }
 

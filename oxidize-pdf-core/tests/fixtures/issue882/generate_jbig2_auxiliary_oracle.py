@@ -5,6 +5,8 @@ Then: pdftoppm -r 72 -mono -singlefile INPUT.pdf OUTPUT
 The PBM raster byte should be 0x80 (one black pixel).
 The embedded stream is also written as OUTPUT.jb2 for checksum inspection.
 Pass --generic after OUTPUT.pdf to use a single intermediate generic MMR region.
+Pass --generic-eofb to include the optional T.6 EOFB after that region's row.
+Pass --generic-eofb-trailer to include one more byte after EOFB.
 Pass --halftone to use an intermediate halftone region backed by the project's
 16-pattern MMR dictionary, then refine it onto the page.
 This generator is original code for issue #882.
@@ -21,9 +23,11 @@ def segment(number, kind, page, body, retention=0, reference=None):
     return prefix + bytes([page]) + len(body).to_bytes(4, "big") + body
 
 
-if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--generic", "--halftone")):
-    raise SystemExit("usage: generate_jbig2_auxiliary_oracle.py OUTPUT.pdf [--generic|--halftone]")
-generic = len(sys.argv) == 3 and sys.argv[2] == "--generic"
+if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("--generic", "--generic-eofb", "--generic-eofb-trailer", "--halftone")):
+    raise SystemExit("usage: generate_jbig2_auxiliary_oracle.py OUTPUT.pdf [--generic|--generic-eofb|--generic-eofb-trailer|--halftone]")
+generic_trailer = len(sys.argv) == 3 and sys.argv[2] == "--generic-eofb-trailer"
+generic_eofb = len(sys.argv) == 3 and sys.argv[2] in ("--generic-eofb", "--generic-eofb-trailer")
+generic = len(sys.argv) == 3 and sys.argv[2] in ("--generic", "--generic-eofb", "--generic-eofb-trailer")
 halftone = len(sys.argv) == 3 and sys.argv[2] == "--halftone"
 
 page_info = (
@@ -38,11 +42,16 @@ refinement = (
     + bytes(8)
     + bytes([4, 1, 0xff, 0xac])
 )
+generic_mmr = bytes([0x80, 0x08, 0x00, 0x80]) if generic_eofb else b"\x80"
+if generic_trailer:
+    generic_mmr += b"\x5a"
 generic_region = (
     (1).to_bytes(4, "big")
     + (1).to_bytes(4, "big")
     + bytes(8)
-    + bytes([4, 1, 0x80])  # REPLACE, MMR, one white row.
+    + bytes([4, 1])
+    + generic_mmr
+    # REPLACE, MMR, one white row; optional EOFB follows the one-bit row code.
 )
 encoded = segment(0, 48, 1, page_info)
 if halftone:

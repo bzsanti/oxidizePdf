@@ -3,12 +3,13 @@
 Run: python3 generate_ccitt_optional_eol_oracle.py /tmp/issue882-optional-eol
 Then: pdfimages -png INPUT.pdf OUTPUT
 The 8x2 PNGs have one-bit scanlines: white (ff), black (00).
-The four three-filter PDFs extract one white 8x1 scanline (ff).
+The six three-filter PDFs extract one white 8x1 scanline (ff).
 """
 
-from pathlib import Path
+import base64
 import sys
 import zlib
+from pathlib import Path
 
 
 def bits(value: str) -> bytes:
@@ -16,6 +17,12 @@ def bits(value: str) -> bytes:
         int(value[index : index + 8].ljust(8, "0"), 2)
         for index in range(0, len(value), 8)
     )
+
+
+def lzw_literals(data: bytes) -> bytes:
+    """Encode a short PDF LZW stream using clear, literal, and EOD codes."""
+    codes = [256, *data, 257]
+    return bits("".join(f"{code:09b}" for code in codes))
 
 
 ROW_1D_WHITE = "1" + "10011"
@@ -35,6 +42,8 @@ def make_pdf(
     filter_chain: bool = False,
     reverse_chain: bool = False,
     flate_chain: bool = False,
+    chain_filters: bytes | None = None,
+    lzw_predictor_chain: bool = False,
 ) -> bytes:
     filter_start = (
         (
@@ -54,6 +63,13 @@ def make_pdf(
         if filter_chain
         else b"/Filter /CCITTFaxDecode /DecodeParms <<"
     )
+    if chain_filters is not None:
+        filter_start = b"/Filter [" + chain_filters + b" /CCITTFaxDecode] /DecodeParms [null null <<"
+    if lzw_predictor_chain:
+        filter_start = (
+            b"/Filter [/LZWDecode /CCITTFaxDecode] /DecodeParms "
+            b"[<< /Predictor 15 /Columns 1 /Colors 1 /BitsPerComponent 8 >> <<"
+        )
     filter_end = b">>]" if filter_chain else b">>"
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -158,6 +174,37 @@ def main() -> None:
             filter_chain=True,
             reverse_chain=True,
             flate_chain=True,
+        )
+    )
+    ascii85 = base64.a85encode(b"\x98") + b"~>"
+    (output / "ascii85-lzw-ccitt.pdf").write_bytes(
+        make_pdf(
+            base64.a85encode(lzw_literals(b"\x98")) + b"~>",
+            False,
+            k=0,
+            rows=1,
+            filter_chain=True,
+            chain_filters=b"/ASCII85Decode /LZWDecode",
+        )
+    )
+    (output / "lzw-ascii85-ccitt.pdf").write_bytes(
+        make_pdf(
+            lzw_literals(ascii85),
+            False,
+            k=0,
+            rows=1,
+            filter_chain=True,
+            chain_filters=b"/LZWDecode /ASCII85Decode",
+        )
+    )
+    (output / "lzw-predictor-ccitt.pdf").write_bytes(
+        make_pdf(
+            lzw_literals(b"\x00\x98"),
+            False,
+            k=0,
+            rows=1,
+            filter_chain=True,
+            lzw_predictor_chain=True,
         )
     )
     (output / "explicit-eol-aligned.pdf").write_bytes(

@@ -115,6 +115,11 @@ fn auxiliary_buffer_closeout_charges_metadata_scan_work() {
                 kind,
                 page: 1,
                 used_by_non_extension: true,
+                generic_coding: None,
+                refinement_template: None,
+                halftone_skip: false,
+                numerical_huffman: None,
+                multiple_refinement_instances: false,
             },
         );
     }
@@ -189,6 +194,11 @@ fn segment_reference_validation_charges_each_scan() {
                     kind: 53,
                     page: 1,
                     used_by_non_extension: false,
+                    generic_coding: None,
+                    refinement_template: None,
+                    halftone_skip: false,
+                    numerical_huffman: None,
+                    multiple_refinement_instances: false,
                 },
             );
         }
@@ -236,6 +246,37 @@ fn comment_extensions_require_an_extra_terminator_after_the_final_pair() {
     assert!(decoder.process_extension(&incomplete_multi).is_err());
 }
 
+#[test]
+fn comment_extension_flags_do_not_change_the_comment_type() {
+    let mut decoder = metadata_decoder();
+    for high in [0x60, 0xa0, 0xe0] {
+        for (kind, valid, incomplete) in [
+            (0, b"a\0b\0\0".as_slice(), b"a\0b\0c\0".as_slice()),
+            (
+                2,
+                &[0, b'a', 0, 0, 0, b'b', 0, 0, 0, 0][..],
+                &[0, b'a', 0, 0, 0, b'b', 0, 0, 0, b'c', 0, 0][..],
+            ),
+        ] {
+            let header = [high, 0, 0, kind];
+            let complete = [header.as_slice(), valid].concat();
+            let truncated = [header.as_slice(), incomplete].concat();
+            decoder.process_extension(&complete).unwrap();
+            assert!(
+                decoder.process_extension(&truncated).is_err(),
+                "extension header {header:02x?} skipped comment validation"
+            );
+        }
+    }
+    assert!(decoder
+        .process_extension(&[0x80, 0, 0, 0, b'a', 0, b'b', 0, 0])
+        .is_err()); // Necessary extensions still require the reserved bit.
+    assert!(matches!(
+        decoder.process_extension(&[0xa0, 0, 0, 3]),
+        Err(DecodeError::UnknownNecessaryExtension(0xa000_0003))
+    ));
+}
+
 fn metadata_header(kind: u8, page: u32, references: &[u32]) -> Jbig2SegmentHeader {
     Jbig2SegmentHeader {
         segment_number: 100,
@@ -258,6 +299,11 @@ fn validate_reference_kinds(kind: u8, target_kinds: &[u8]) -> DecodeResult<()> {
                 kind: target_kind,
                 page: 1,
                 used_by_non_extension: false,
+                generic_coding: None,
+                refinement_template: None,
+                halftone_skip: false,
+                numerical_huffman: None,
+                multiple_refinement_instances: false,
             },
         );
     }
@@ -440,6 +486,11 @@ fn page_associations_and_single_intermediate_user_match_section_7_3() {
                 kind: 53,
                 page: target_page,
                 used_by_non_extension: false,
+                generic_coding: None,
+                refinement_template: None,
+                halftone_skip: false,
+                numerical_huffman: None,
+                multiple_refinement_instances: false,
             },
         );
         assert_eq!(
@@ -457,6 +508,11 @@ fn page_associations_and_single_intermediate_user_match_section_7_3() {
             kind: 36,
             page: 1,
             used_by_non_extension: false,
+            generic_coding: None,
+            refinement_template: None,
+            halftone_skip: false,
+            numerical_huffman: None,
+            multiple_refinement_instances: false,
         },
     );
     decoder
@@ -1015,6 +1071,17 @@ fn colour_generic_region_uses_default_palette_and_transparent_background() {
     let error = decode_embedded(&wrong_operator, &[], DecodeLimits::default()).unwrap_err();
     assert!(error.to_string().contains("requires REPLACE"), "{error}");
 
+    let mut binary_or = region.clone();
+    binary_or.truncate(binary_or.len() - 4); // No foreground colour ID.
+    binary_or[16] = 0; // OR with the page's OR default.
+    let mut page_operator_info = page_info.clone();
+    page_operator_info[16] &= !0x40; // Disable region operator override.
+    let mut page_operator = test_segment(1, 48, 1, 19, &page_operator_info);
+    page_operator.extend_from_slice(&test_segment(2, 38, 1, binary_or.len() as u32, &binary_or));
+    page_operator.extend_from_slice(&test_segment(3, 49, 1, 0, &[]));
+    let error = decode_embedded(&page_operator, &[], DecodeLimits::default()).unwrap_err();
+    assert!(error.to_string().contains("requires REPLACE"), "{error}");
+
     let mut missing_palette = stream.clone();
     let id_start = missing_palette.len() - 11 - 4;
     missing_palette[id_start..id_start + 4].copy_from_slice(&32u32.to_be_bytes());
@@ -1479,6 +1546,20 @@ fn indeterminate_generic_region_may_report_zero_actual_rows() {
 }
 
 #[test]
+fn zero_row_indeterminate_generic_region_rejects_entropy_data() {
+    let mut data = indeterminate_page(2, 2, 1, &[0x7f]);
+    let trailer = data
+        .windows(6)
+        .position(|bytes| bytes == [0, 0, 0, 0, 0, 1])
+        .unwrap();
+    data[trailer + 5] = 0;
+    assert!(
+        decode_embedded(&data, &[], DecodeLimits::default()).is_err(),
+        "a zero-row generic region cannot discard a coded byte"
+    );
+}
+
+#[test]
 fn indeterminate_marker_scan_uses_the_shared_work_budget() {
     let data = indeterminate_page(2, 2, 1, &[0x26, 0xaa, 0, 0x20, 0x02]);
     let remaining = &data[41..]; // Page segment (30), generic header (11).
@@ -1534,8 +1615,9 @@ fn refinement_and_composition_share_the_cumulative_pixel_budget() {
     // End-of-page scans four metadata entries (global, page, text, EOP), and
     // retention application checks five flags across those four segments.
     // The text region's dictionary reference adds three validation scans
-    // and one strict forward-reference check.
-    for limit in [471, 472] {
+    // and one strict forward-reference check. Importing the one symbol
+    // charges two reference scans, one clone and one Huffman-table scan.
+    for limit in [475, 476] {
         let mut decoder = BoundedDecoder {
             budget: DecodeBudget::with_work_limit(6, limit),
             allow_extended_generic: true,
@@ -1553,7 +1635,7 @@ fn refinement_and_composition_share_the_cumulative_pixel_budget() {
         let mut seen = HashSet::new();
         decoder.strict_segments(globals, true, &mut seen).unwrap();
         let result = decoder.strict_segments(page, false, &mut seen);
-        if limit == 471 {
+        if limit == 475 {
             assert!(matches!(
                 result.unwrap_err(),
                 DecodeError::ResourceLimit {
@@ -1702,6 +1784,39 @@ mod globals_storage_tests {
     }
 
     #[test]
+    fn globals_filter_name_storage_and_stage_dispatch_are_budgeted() {
+        let params = params(b">".to_vec(), true);
+        // One borrowed filter name adds a Vec envelope plus one &str.
+        // ASCIIHex's empty output adds another 128-byte Vec envelope.
+        // Its one input byte costs three Work units; dispatch costs one.
+        let allocation = 256 + std::mem::size_of::<&str>() as u64;
+        for (allocation, work, expected) in [
+            (allocation - 1, 4, Some(LimitKind::Allocation)),
+            (allocation, 3, Some(LimitKind::Work)),
+            (allocation, 4, None),
+        ] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_allocation_bytes: allocation,
+                    max_work: work,
+                    ..DecodeLimits::default()
+                },
+                0,
+            )
+            .unwrap();
+            let result =
+                crate::parser::filters::decode_jbig2_globals(Some(&params), 1, &mut budget);
+            match expected {
+                Some(kind) => assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind
+                )),
+                None => assert!(result.unwrap().is_empty()),
+            }
+        }
+    }
+
+    #[test]
     fn globals_hex_storage_is_reserved_before_decoding() {
         let params = params(b"GG>".to_vec(), true);
         let mut budget = DecodeBudget::configured(
@@ -1740,11 +1855,14 @@ mod globals_storage_tests {
                 data: b"30313e>".to_vec(),
             }),
         );
-        // Outputs "01>" then [1], with one 128-byte vector envelope per stage.
+        // Outputs "01>" then [1], with one vector envelope per stage and
+        // another for the two borrowed filter names.
+        let name_storage = 128 + 2 * std::mem::size_of::<&str>() as u64;
+        let exact_allocation = 260 + name_storage;
         for (allocation, work, expected) in [
-            (259, 22, Some(LimitKind::Allocation)),
-            (260, 21, Some(LimitKind::Work)),
-            (260, 22, None),
+            (exact_allocation - 1, 24, Some(LimitKind::Allocation)),
+            (exact_allocation, 23, Some(LimitKind::Work)),
+            (exact_allocation, 24, None),
         ] {
             let mut budget = DecodeBudget::configured(
                 DecodeLimits {
@@ -1812,10 +1930,11 @@ mod globals_storage_tests {
                 data: b"004180>".to_vec(),
             }),
         );
+        let exact_allocation = 260 + 128 + 2 * std::mem::size_of::<&str>() as u64;
         for (allocation, work, expected) in [
-            (259, 100, Some(LimitKind::Allocation)),
-            (260, 0, Some(LimitKind::Work)),
-            (260, 100, None),
+            (exact_allocation - 1, 100, Some(LimitKind::Allocation)),
+            (exact_allocation, 0, Some(LimitKind::Work)),
+            (exact_allocation, 100, None),
         ] {
             let mut budget = DecodeBudget::configured(
                 DecodeLimits {
@@ -1854,11 +1973,12 @@ mod globals_storage_tests {
                 data: vec![0x20, 0xc0, 0x40],
             }),
         );
+        let exact_allocation = 129 + 128 + std::mem::size_of::<&str>() as u64;
         for (allocation, work, expected) in [
-            (129, 0, Some(LimitKind::Work)),
-            (129, 100, Some(LimitKind::Work)),
-            (128, 50_000, Some(LimitKind::Allocation)),
-            (129, 50_000, None),
+            (exact_allocation, 0, Some(LimitKind::Work)),
+            (exact_allocation, 100, Some(LimitKind::Work)),
+            (exact_allocation - 1, 50_000, Some(LimitKind::Allocation)),
+            (exact_allocation, 50_000, None),
         ] {
             let mut budget = DecodeBudget::configured(
                 DecodeLimits {
@@ -1903,10 +2023,11 @@ mod globals_storage_tests {
                 data: encoded,
             }),
         );
+        let exact_allocation = 132 + 128 + std::mem::size_of::<&str>() as u64;
         for (allocation, work, expected) in [
-            (132, 0, Some(LimitKind::Work)),
-            (131, 50_000, Some(LimitKind::Allocation)),
-            (132, 50_000, None),
+            (exact_allocation, 0, Some(LimitKind::Work)),
+            (exact_allocation - 1, 50_000, Some(LimitKind::Allocation)),
+            (exact_allocation, 50_000, None),
         ] {
             let mut budget = DecodeBudget::configured(
                 DecodeLimits {
@@ -2006,9 +2127,11 @@ mod globals_storage_tests {
                 data: b"789c63646464640262000030000a>".to_vec(),
             }),
         );
-        let exact =
-            (std::mem::size_of::<miniz_oxide::inflate::stream::InflateState>() + 14 + 8 + 3 * 128)
-                as u64;
+        let exact = (std::mem::size_of::<miniz_oxide::inflate::stream::InflateState>()
+            + 14
+            + 8
+            + 4 * 128
+            + 2 * std::mem::size_of::<&str>()) as u64;
         for delta in [0, 1] {
             let mut budget = DecodeBudget::configured(
                 DecodeLimits {

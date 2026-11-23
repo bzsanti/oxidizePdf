@@ -1,12 +1,13 @@
 """Create a two-page PDF whose JBIG2 images share one globals stream.
 
-Usage: python3 generate_jbig2_pdf_shared_globals_oracle.py OUTPUT.pdf
+Usage: python3 generate_jbig2_pdf_shared_globals_oracle.py OUTPUT.pdf [--predictor-globals] [--indirect-global-filter]
 Writes adjacent -globals.jb2, -page1.jb2 and -page2.jb2 streams.
 The expected PDF samples are page 1: bf, page 2: 5f bf.
 """
 
 from pathlib import Path
 import sys
+import zlib
 
 from generate_jbig2_two_page_oracle import header, halftone_region, page_info
 
@@ -26,7 +27,13 @@ def stream_object(data: bytes, extra: bytes = b"") -> bytes:
     )
 
 
-def make_pdf(globals_data: bytes, first: bytes, second: bytes) -> bytes:
+def make_pdf(
+    globals_data: bytes,
+    first: bytes,
+    second: bytes,
+    predictor_globals: bool = False,
+    indirect_global_filter: bool = False,
+) -> bytes:
     images = [(2, 1, first), (3, 2, second)]
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -57,7 +64,23 @@ def make_pdf(globals_data: bytes, first: bytes, second: bytes) -> bytes:
         objects.append(stream_object(data, image_dict))
         content = f"q {width} 0 0 {height} 0 0 cm /Im Do Q\n".encode()
         objects.append(stream_object(content))
-    objects.append(stream_object(globals_data))
+    if predictor_globals:
+        encoded = zlib.compress(b"\x00" + globals_data)
+        filter_value = b"11 0 R" if indirect_global_filter else b"/FlateDecode"
+        objects.append(
+            stream_object(
+                encoded, b" /Filter " + filter_value + b" /DecodeParms 10 0 R"
+            )
+        )
+        objects.append(
+            b"<< /Predictor 15 /Columns "
+            + str(len(globals_data)).encode()
+            + b" /Colors 1 /BitsPerComponent 8 >>"
+        )
+        if indirect_global_filter:
+            objects.append(b"/FlateDecode")
+    else:
+        objects.append(stream_object(globals_data))
     pdf = bytearray(b"%PDF-1.4\n%\x80\x80\x80\x80\n")
     offsets = [0]
     for number, body in enumerate(objects, 1):
@@ -79,8 +102,17 @@ def make_pdf(globals_data: bytes, first: bytes, second: bytes) -> bytes:
 
 
 def main() -> None:
-    if len(sys.argv) != 2 or not sys.argv[1].endswith(".pdf"):
-        raise SystemExit("usage: generate_jbig2_pdf_shared_globals_oracle.py OUTPUT.pdf")
+    flags = sys.argv[2:]
+    if (
+        len(sys.argv) not in (2, 3, 4)
+        or not sys.argv[1].endswith(".pdf")
+        or len(flags) != len(set(flags))
+        or set(flags) - {"--predictor-globals", "--indirect-global-filter"}
+        or ("--indirect-global-filter" in flags and "--predictor-globals" not in flags)
+    ):
+        raise SystemExit(
+            "usage: generate_jbig2_pdf_shared_globals_oracle.py OUTPUT.pdf [--predictor-globals] [--indirect-global-filter]"
+        )
     source = Path(__file__).parent
     mmr_first = (source / "mmr-halftone-plane-2x1.mmr").read_bytes()
     mmr_second = (source / "mmr-halftone-grid-3x2.mmr").read_bytes()
@@ -93,7 +125,15 @@ def main() -> None:
         5, 23, 1, halftone_region(3, 2, mmr_second), 0
     )
     output = Path(sys.argv[1])
-    output.write_bytes(make_pdf(globals_data, first, second))
+    output.write_bytes(
+        make_pdf(
+            globals_data,
+            first,
+            second,
+            "--predictor-globals" in flags,
+            "--indirect-global-filter" in flags,
+        )
+    )
     for label, data in [("globals", globals_data), ("page1", first), ("page2", second)]:
         output.with_name(f"{output.stem}-{label}.jb2").write_bytes(data)
 

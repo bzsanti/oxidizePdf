@@ -182,11 +182,17 @@ impl<'a> Entropy<'a> {
         }
     }
 
-    pub fn ensure_arithmetic_terminated(&self) -> DecodeResult<()> {
-        if let Coding::Arithmetic { decoder, .. } = &self.coding {
-            decoder.ensure_terminated()?;
+    pub fn ensure_terminated(&self) -> DecodeResult<()> {
+        match &self.coding {
+            Coding::Arithmetic { decoder, .. } => decoder.ensure_terminated().map_err(Into::into),
+            Coding::Huffman { reader, data, .. } => {
+                let used = reader.byte_position() + usize::from(reader.bit_offset() != 0);
+                if used != data.len() {
+                    return Err(invalid("trailing Huffman region data"));
+                }
+                Ok(())
+            }
         }
-        Ok(())
     }
 
     pub(in crate::parser::filter_impls) fn take_refinement_contexts(

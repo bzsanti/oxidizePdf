@@ -231,6 +231,9 @@ pub struct PageBuffer {
     /// Number of stripes processed
     stripe_count: u32,
     last_stripe_end: Option<u32>,
+    stripe_has_text_region: bool,
+    stripe_has_generic_or_halftone_region: bool,
+    mixed_text_and_other_stripe: bool,
     current_stripe_region_bottom: Option<u32>,
     region_after_last_stripe: bool,
     has_composed_regions: bool,
@@ -261,6 +264,9 @@ impl PageBuffer {
             may_use_auxiliary_buffers,
             stripe_count: 0,
             last_stripe_end: None,
+            stripe_has_text_region: false,
+            stripe_has_generic_or_halftone_region: false,
+            mixed_text_and_other_stripe: false,
             current_stripe_region_bottom: None,
             region_after_last_stripe: false,
             has_composed_regions: false,
@@ -326,8 +332,30 @@ impl PageBuffer {
     pub(crate) fn record_stripe_end(&mut self, y: u32) {
         self.stripe_count = self.stripe_count.saturating_add(1);
         self.last_stripe_end = Some(y);
+        self.stripe_has_text_region = false;
+        self.stripe_has_generic_or_halftone_region = false;
         self.current_stripe_region_bottom = None;
         self.region_after_last_stripe = false;
+    }
+
+    pub(crate) fn record_profile_region_kind(&mut self, kind: u8) {
+        match kind {
+            segment_types::IMMEDIATE_TEXT_REGION
+            | segment_types::IMMEDIATE_LOSSLESS_TEXT_REGION => self.stripe_has_text_region = true,
+            segment_types::IMMEDIATE_HALFTONE_REGION
+            | segment_types::IMMEDIATE_LOSSLESS_HALFTONE_REGION
+            | segment_types::IMMEDIATE_GENERIC_REGION
+            | segment_types::IMMEDIATE_LOSSLESS_GENERIC_REGION => {
+                self.stripe_has_generic_or_halftone_region = true;
+            }
+            _ => return,
+        }
+        self.mixed_text_and_other_stripe |=
+            self.stripe_has_text_region && self.stripe_has_generic_or_halftone_region;
+    }
+
+    pub(crate) fn has_mixed_text_and_other_stripe(&self) -> bool {
+        self.mixed_text_and_other_stripe
     }
 
     pub(crate) fn record_region_bottom(&mut self, bottom: u32) {
@@ -404,6 +432,9 @@ impl PageBuffer {
             may_use_auxiliary_buffers: false,
             stripe_count: 0,
             last_stripe_end: None,
+            stripe_has_text_region: false,
+            stripe_has_generic_or_halftone_region: false,
+            mixed_text_and_other_stripe: false,
             current_stripe_region_bottom: None,
             region_after_last_stripe: false,
             has_composed_regions: false,

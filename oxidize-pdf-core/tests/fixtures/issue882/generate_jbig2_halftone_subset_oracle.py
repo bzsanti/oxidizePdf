@@ -13,6 +13,9 @@ pattern_mmr replaces the dictionary's arithmetic bitmap with the raw Group 4
 strip produced by generate_jbig2_mmr_patterns.c.
 rotated_small, rotated_large, fractional_origin and rotated_fractional
 change the grid vector and origin while keeping compressed data unchanged.
+halftone_template0, halftone_template2 and halftone_template3 change only
+the halftone arithmetic template. Their *_skip variants also shift the grid
+left and up so HENABLESKIP omits cells.
 """
 
 from pathlib import Path
@@ -92,6 +95,12 @@ def main() -> None:
         "shift_left_skip": (23, 0x0A, -1024, 0),
         "shift_up_skip": (23, 0x0A, 0, -1024),
         "shift_both_skip": (23, 0x0A, -1024, -1024),
+        "halftone_template0": (23, 0x00, 0, 0),
+        "halftone_template2": (23, 0x04, 0, 0),
+        "halftone_template3": (23, 0x06, 0, 0),
+        "halftone_template0_skip": (23, 0x08, -1024, -1024),
+        "halftone_template2_skip": (23, 0x0C, -1024, -1024),
+        "halftone_template3_skip": (23, 0x0E, -1024, -1024),
     }
     pattern_templates = {
         "pattern_template0": 0,

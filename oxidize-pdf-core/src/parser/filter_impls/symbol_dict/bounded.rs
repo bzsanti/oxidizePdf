@@ -17,8 +17,9 @@ pub(in crate::parser::filter_impls) fn decode(
     params: &SymbolDictParams,
     custom: &[&[Line]],
     retained: Option<RetainedBitmapContexts>,
+    requires_single_refinement_instance: bool,
     budget: &mut DecodeBudget,
-) -> DecodeResult<SymbolDictionary> {
+) -> DecodeResult<(SymbolDictionary, bool)> {
     if params.flags.uses_huffman
         && !params.flags.uses_refinement
         && (params.flags.context_used || params.flags.context_retained)
@@ -32,7 +33,7 @@ pub(in crate::parser::filter_impls) fn decode(
     }
     let tables = huffman_bounded::dictionary_tables(&params.flags, custom, budget)?;
     if params.flags.uses_huffman && !params.flags.uses_refinement {
-        return decode_huffman(data, params, tables, budget);
+        return decode_huffman(data, params, tables, budget).map(|dictionary| (dictionary, false));
     }
     if !params.flags.uses_huffman {
         validate_at(params.flags.template, &params.at_pixels, false)?;
@@ -113,6 +114,7 @@ pub(in crate::parser::filter_impls) fn decode(
     let mut height = 0i64;
     let mut new_count = 0usize;
     let mut classes = 0usize;
+    let mut multiple_refinement_instances = false;
     while new_count < count {
         classes += 1;
         if classes > 65_535 {
@@ -135,6 +137,8 @@ pub(in crate::parser::filter_impls) fn decode(
                     width as u32,
                     height as u32,
                     params,
+                    requires_single_refinement_instance,
+                    &mut multiple_refinement_instances,
                     budget,
                 )?
             } else {
@@ -156,7 +160,7 @@ pub(in crate::parser::filter_impls) fn decode(
     let mut dictionary = export_symbols(symbols, params.num_exported as usize, budget, |budget| {
         decoder.integer(Integer::ExportRun, budget)
     })?;
-    decoder.ensure_arithmetic_terminated()?;
+    decoder.ensure_terminated()?;
     if params.flags.context_retained {
         dictionary.retained_contexts = Some(RetainedBitmapContexts {
             key: params.bitmap_context_key(),
@@ -164,7 +168,7 @@ pub(in crate::parser::filter_impls) fn decode(
             refinement: decoder.take_refinement_contexts().unwrap_or_default(),
         });
     }
-    Ok(dictionary)
+    Ok((dictionary, multiple_refinement_instances))
 }
 
 fn decode_refined_symbol(
@@ -173,12 +177,20 @@ fn decode_refined_symbol(
     width: u32,
     height: u32,
     params: &SymbolDictParams,
+    requires_single_refinement_instance: bool,
+    multiple_refinement_instances: &mut bool,
     budget: &mut DecodeBudget,
 ) -> DecodeResult<Bitmap> {
     let instances = u32::try_from(decoder.integer(Integer::AggregateCount, budget)?)
         .ok()
         .filter(|value| *value > 0)
         .ok_or_else(|| invalid("invalid aggregation count"))?;
+    if instances != 1 {
+        *multiple_refinement_instances = true;
+        if requires_single_refinement_instance {
+            return Err(invalid("profile requires one refinement instance"));
+        }
+    }
     if instances == 1 {
         let id = decoder.symbol()?;
         let reference = symbols
@@ -295,8 +307,19 @@ fn decode_huffman(
         let mut collective;
         if size == 0 {
             collective = budget.allocate_bitmap(collective_width, height as u32, 0)?;
-            for byte in collective.data_mut() {
-                *byte = reader.read_byte()?;
+            let stride = collective_width.div_ceil(8) as usize;
+            let pad_mask = if collective_width % 8 == 0 {
+                0
+            } else {
+                u8::MAX >> (collective_width % 8)
+            };
+            for row in collective.data_mut().chunks_exact_mut(stride) {
+                for byte in row.iter_mut() {
+                    *byte = reader.read_byte()?;
+                }
+                if row[stride - 1] & pad_mask != 0 {
+                    return Err(invalid("nonzero collective bitmap row padding"));
+                }
             }
         } else {
             let start = reader.byte_position();
@@ -327,9 +350,14 @@ fn decode_huffman(
             offset += width;
         }
     }
-    export_symbols(symbols, params.num_exported as usize, budget, |budget| {
+    let dictionary = export_symbols(symbols, params.num_exported as usize, budget, |budget| {
         read(&mut reader, Selected::Standard(1), budget)
-    })
+    })?;
+    reader.align_to_byte();
+    if !reader.is_exhausted() {
+        return Err(invalid("trailing Huffman symbol dictionary data"));
+    }
+    Ok(dictionary)
 }
 
 fn export_symbols(
@@ -454,7 +482,7 @@ mod export_tests {
         )
         .unwrap();
         assert!(matches!(
-            decode(&[], &params, &[], None, &mut budget),
+            decode(&[], &params, &[], None, false, &mut budget),
             Err(DecodeError::ResourceLimit {
                 resource: LimitKind::Allocation,
                 ..

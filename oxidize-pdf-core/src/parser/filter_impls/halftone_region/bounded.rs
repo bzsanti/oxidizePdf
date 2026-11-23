@@ -94,11 +94,27 @@ pub(crate) fn decode_halftone(
         return Err(invalid("invalid MMR halftone flags"));
     }
     let cells = u64::from(gw) * u64::from(gh);
-    let size = usize::try_from(cells).map_err(|_| DecodeError::ResourceLimit {
-        resource: LimitKind::Allocation,
-        limit: usize::MAX as u64,
-    })?;
-    let mut previous = budget.allocate_bitmap(gw, gh, 0)?;
+    let planes = usize::BITS - (count - 1).leading_zeros();
+    if cells == 0 {
+        if planes == 0 {
+            if !data.is_empty() {
+                return Err(invalid("trailing halftone data"));
+            }
+        } else if f.uses_mmr {
+            // Annex C invokes generic MMR for each bitplane; T.88 6.2.6
+            // requires EOFB because the bitplane byte count is unknown.
+            budget.reserve(&[(LimitKind::Work, (data.len() as u64).saturating_mul(8))])?;
+            if data.len() != planes as usize * 3
+                || !data.chunks_exact(3).all(|marker| marker == [0, 0x10, 1])
+            {
+                return Err(invalid("invalid empty halftone MMR bitplanes"));
+            }
+        } else {
+            let decoder = MQDecoder::new_strict(data)?;
+            decoder.ensure_terminated()?;
+        }
+        return budget.allocate_bitmap(width, height, f.default_pixel);
+    }
     let position = |x: u32, y: u32| {
         let rx = i64::from(f.grid_vector_x);
         let ry = i64::from(f.grid_vector_y);
@@ -108,20 +124,62 @@ pub(crate) fn decode_halftone(
         )
     };
     let first = patterns.get_pattern(0).unwrap();
-    let mut skip = budget.repeat(size, false)?;
-    if f.enable_skip {
+    if planes == 0 {
+        if !data.is_empty() {
+            return Err(invalid("trailing halftone data"));
+        }
+        budget.reserve(&[(LimitKind::Work, cells)])?;
+        if f.enable_skip {
+            budget.reserve(&[(LimitKind::Work, cells)])?;
+        }
+        let mut bitmap = budget.allocate_bitmap(width, height, f.default_pixel)?;
+        for y in 0..gh {
+            for x in 0..gw {
+                let (px, py) = position(x, y);
+                if f.enable_skip
+                    && (px + i64::from(first.width()) <= 0
+                        || py + i64::from(first.height()) <= 0
+                        || px >= i64::from(width)
+                        || py >= i64::from(height))
+                {
+                    continue;
+                }
+                budget.pixels(first.width(), first.height())?;
+                bitmap.combine_i64(first, f.combination_operator, px, py);
+            }
+        }
+        return Ok(bitmap);
+    }
+    let size = usize::try_from(cells).map_err(|_| DecodeError::ResourceLimit {
+        resource: LimitKind::Allocation,
+        limit: usize::MAX as u64,
+    })?;
+    let (skip, all_skipped) = if f.enable_skip {
+        let mut skip = budget.repeat(size, false)?;
+        let mut all_skipped = true;
         budget.reserve(&[(LimitKind::Work, cells)])?;
         for y in 0..gh {
             for x in 0..gw {
                 let (px, py) = position(x, y);
-                skip[y as usize * gw as usize + x as usize] = px + i64::from(first.width()) <= 0
+                let outside = px + i64::from(first.width()) <= 0
                     || py + i64::from(first.height()) <= 0
                     || px >= i64::from(width)
                     || py >= i64::from(height);
+                skip[y as usize * gw as usize + x as usize] = outside;
+                all_skipped &= outside;
             }
         }
+        (Some(skip), all_skipped)
+    } else {
+        (None, false)
+    };
+    if all_skipped {
+        // HENABLESKIP suppresses every arithmetic bitplane decision here.
+        // The block still needs a valid MQ terminator.
+        MQDecoder::new_strict(data)?.ensure_terminated()?;
+        return budget.allocate_bitmap(width, height, f.default_pixel);
     }
-    let planes = usize::BITS - (count - 1).leading_zeros();
+    let mut previous = budget.allocate_bitmap(gw, gh, 0)?;
     if f.uses_mmr && planes > 0 {
         budget.reserve(&[(LimitKind::Work, (data.len() as u64).saturating_mul(8))])?;
     }
@@ -167,7 +225,7 @@ pub(crate) fn decode_halftone(
                 &at[..n],
                 false,
                 false,
-                if f.enable_skip { Some(&skip) } else { None },
+                skip.as_deref(),
                 budget,
             )?
         } else {
@@ -216,7 +274,7 @@ pub(crate) fn decode_halftone(
     for y in 0..gh {
         for x in 0..gw {
             let index = y as usize * gw as usize + x as usize;
-            if skip[index] {
+            if skip.as_ref().is_some_and(|mask| mask[index]) {
                 continue;
             }
             let pattern = patterns
@@ -224,9 +282,7 @@ pub(crate) fn decode_halftone(
                 .ok_or_else(|| invalid("halftone pattern index out of range"))?;
             budget.pixels(pattern.width(), pattern.height())?;
             let (px, py) = position(x, y);
-            let px = i32::try_from(px).map_err(|_| invalid("halftone coordinate overflow"))?;
-            let py = i32::try_from(py).map_err(|_| invalid("halftone coordinate overflow"))?;
-            bitmap.combine(pattern, f.combination_operator, px, py);
+            bitmap.combine_i64(pattern, f.combination_operator, px, py);
         }
     }
     Ok(bitmap)
@@ -236,6 +292,24 @@ pub(crate) fn decode_halftone(
 mod tests {
     use super::*;
     use crate::parser::filter_impls::jbig2::{DecodeError, DecodeLimits, LimitKind};
+
+    #[test]
+    fn off_page_halftone_grid_may_exceed_signed_32_bit_coordinates() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        let mut black = Bitmap::new(1, 1).unwrap();
+        black.set_pixel(0, 0, 1);
+        patterns.patterns.push(black);
+        let flags = HalftoneRegionFlags {
+            grid_width: 8_355_969,
+            grid_height: 1,
+            grid_offset_x: i32::MAX,
+            grid_vector_x: u16::MAX,
+            ..HalftoneRegionFlags::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 0).unwrap();
+        let bitmap = decode_halftone(&[], 1, 1, &flags, &patterns, &mut budget).unwrap();
+        assert_eq!(bitmap.to_packed_bytes(), [0]);
+    }
 
     #[test]
     fn pattern_count_above_16_bits_is_limited_by_resources() {
@@ -418,7 +492,7 @@ mod tests {
         };
         // One T.6 white row and EOFB; no arithmetic contexts are needed.
         let data = [0x80, 0x08, 0x00, 0x80];
-        for (limit, success) in [(672, false), (673, true)] {
+        for (limit, success) in [(543, false), (544, true)] {
             let mut budget = DecodeBudget::configured(
                 DecodeLimits {
                     max_allocation_bytes: limit,
@@ -480,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn single_pattern_halftone_does_not_allocate_unused_mq_contexts() {
+    fn single_pattern_halftone_only_allocates_output_bitmap() {
         let mut patterns = PatternDictionary::new(1, 1);
         patterns.patterns.push(Bitmap::new(1, 1).unwrap());
         let flags = HalftoneRegionFlags {
@@ -488,7 +562,7 @@ mod tests {
             grid_height: 1,
             ..HalftoneRegionFlags::default()
         };
-        for (limit, succeeds) in [(518, false), (519, true)] {
+        for (limit, succeeds) in [(128, false), (129, true)] {
             let mut budget = DecodeBudget::configured(
                 DecodeLimits {
                     max_allocation_bytes: limit,
@@ -523,7 +597,7 @@ mod tests {
             grid_offset_x: 512,
             ..HalftoneRegionFlags::default()
         };
-        for (limit, succeeds) in [(3, false), (4, true)] {
+        for (limit, succeeds) in [(2, false), (3, true)] {
             let mut budget = DecodeBudget::configured(
                 DecodeLimits {
                     max_work: limit,
@@ -545,6 +619,67 @@ mod tests {
                 ));
             }
         }
+    }
+
+    #[test]
+    fn fully_skipped_arithmetic_halftone_needs_no_plane_buffers() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let flags = HalftoneRegionFlags {
+            enable_skip: true,
+            grid_width: 2,
+            grid_height: 1,
+            grid_offset_x: 512,
+            ..HalftoneRegionFlags::default()
+        };
+        for (limit, succeeds) in [(258, false), (259, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_allocation_bytes: limit,
+                    ..DecodeLimits::default()
+                },
+                2,
+            )
+            .unwrap();
+            let result = decode_halftone(&[0xff, 0xac], 1, 1, &flags, &patterns, &mut budget);
+            if succeeds {
+                assert_eq!(result.unwrap().get_pixel(0, 0), 0);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Allocation,
+                        ..
+                    })
+                ));
+            }
+        }
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 1).unwrap();
+        assert!(decode_halftone(&[0x00], 1, 1, &flags, &patterns, &mut budget).is_err());
+    }
+
+    #[test]
+    fn arithmetic_halftone_skip_consumes_only_visible_grid_decisions() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let mut black = Bitmap::new(1, 1).unwrap();
+        black.set_pixel(0, 0, 1);
+        patterns.patterns.push(black);
+        let flags = HalftoneRegionFlags {
+            enable_skip: true,
+            grid_width: 2,
+            grid_height: 1,
+            grid_offset_x: -256,
+            grid_vector_x: 256,
+            ..HalftoneRegionFlags::default()
+        };
+        // The minimal MQ block decodes one context-zero bit 1 and terminates.
+        // The off-page cell is omitted from the bitplane.
+        let encoded = [0xff, 0xac];
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), encoded.len()).unwrap();
+        let bitmap = decode_halftone(&encoded, 1, 1, &flags, &patterns, &mut budget).unwrap();
+        assert_eq!(bitmap.get_pixel(0, 0), 1);
     }
 
     #[test]

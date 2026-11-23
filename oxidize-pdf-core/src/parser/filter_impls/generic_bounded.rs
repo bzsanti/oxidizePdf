@@ -44,13 +44,26 @@ fn context(
 ) -> usize {
     // T.88 Figures 3–6. Preserve the bit positions because SLTP shares this
     // probability table (Figures 8–11).
+    let sample = |dx: i32, dy: i32| {
+        let source_x = i64::from(x) + i64::from(dx);
+        let source_y = i64::from(y) + i64::from(dy);
+        if source_x < 0
+            || source_y < 0
+            || source_x >= i64::from(bitmap.width())
+            || source_y >= i64::from(bitmap.height())
+        {
+            0
+        } else {
+            bitmap.get_pixel(source_x as u32, source_y as u32)
+        }
+    };
     if is_extended {
         debug_assert_eq!(template, Template::Template0);
         debug_assert_eq!(at.len(), 12);
         let fixed = [(-1, 0), (1, -1), (0, -1), (-1, -1)];
         let mut value = 0;
         for (bit, (dx, dy)) in fixed.into_iter().chain(at.iter().copied()).enumerate() {
-            value |= usize::from(bitmap.get_pixel_signed(x as i32 + dx, y as i32 + dy)) << bit;
+            value |= usize::from(sample(dx, dy)) << bit;
         }
         return value;
     }
@@ -119,7 +132,7 @@ fn context(
         .chain(at.iter().copied())
         .zip(positions)
     {
-        value |= usize::from(bitmap.get_pixel_signed(x as i32 + dx, y as i32 + dy)) << bit;
+        value |= usize::from(sample(dx, dy)) << bit;
     }
     value
 }
@@ -238,7 +251,7 @@ fn decode_mode(
         dict.insert("Rows".into(), PdfObject::Integer(i64::from(params.height)));
         dict.insert("EndOfBlock".into(), PdfObject::Boolean(false));
         dict.insert("BlackIs1".into(), PdfObject::Boolean(true));
-        let packed = super::ccitt_bounded::decode_jbig2_mmr(data, Some(&dict), size)?;
+        let packed = super::ccitt_bounded::decode_jbig2_generic_mmr(data, Some(&dict), size)?;
         if packed.len() != size {
             return Err(invalid("generic MMR size mismatch"));
         }
@@ -305,6 +318,28 @@ mod allocation_tests {
                 1 << bit
             );
         }
+    }
+
+    #[test]
+    fn template_context_does_not_wrap_large_unsigned_coordinates() {
+        let mut bitmap = Bitmap::new(2, 2).unwrap();
+        bitmap.set_pixel(0, 0, 1);
+        let at = [(0, -1), (-1, -1), (-1, -2), (-2, -2)];
+        assert_eq!(
+            context(&bitmap, u32::MAX, 1, Template::Template0, &at, false),
+            0
+        );
+        assert_eq!(
+            context(
+                &bitmap,
+                u32::MAX,
+                1,
+                Template::Template0,
+                &[(0, -1); 12],
+                true
+            ),
+            0
+        );
     }
 
     #[test]
