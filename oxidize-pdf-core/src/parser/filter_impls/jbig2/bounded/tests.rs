@@ -1395,6 +1395,24 @@ fn indeterminate_generic_regions_stop_at_marker_and_use_actual_rows() {
 }
 
 #[test]
+fn standalone_sequential_accepts_indeterminate_mmr_and_arithmetic_lengths() {
+    for (width, flags, coded, expected) in [
+        (2, 1, &[0x26, 0xaa, 0, 0x20, 0x02][..], vec![0x80, 0]),
+        (1, 6, &[0xff, 0][..], vec![0x80, 0]),
+    ] {
+        let mut file = b"\x97JB2\r\n\x1a\n\x01\x00\x00\x00\x01".to_vec();
+        file.extend_from_slice(&indeterminate_page(width, 2, flags, coded));
+        file.extend_from_slice(&test_segment(4, 51, 0, 0, &[]));
+        let decoded = decode_file(&file, DecodeLimits::default()).unwrap();
+        assert_eq!(decoded.pages.len(), 1);
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel { data: expected }
+        );
+    }
+}
+
+#[test]
 fn immediate_region_coordinates_outside_page_do_not_wrap() {
     let source = indeterminate_page(2, 2, 1, &[0x26, 0xaa, 0, 0x20, 0x02]);
     // Page header/body: 11+19 bytes; region header: 11 bytes; region info
@@ -1528,6 +1546,49 @@ fn indeterminate_generic_framing_rejects_invalid_boundaries() {
         .unwrap_err()
         .to_string()
         .contains("only valid for an immediate generic region"));
+}
+
+#[test]
+fn indeterminate_marker_and_row_count_have_exact_byte_boundaries() {
+    for (source, marker) in [
+        (
+            indeterminate_page(2, 2, 1, &[0x26, 0xaa, 0, 0x20, 0x02]),
+            [0, 0],
+        ),
+        (indeterminate_page(1, 2, 6, &[0xff, 0]), [0xff, 0xac]),
+    ] {
+        let remaining = &source[41..]; // After page data and region header.
+        let marker_at = 18
+            + remaining[18..]
+                .windows(2)
+                .position(|pair| pair == marker)
+                .unwrap();
+        let header = Jbig2SegmentHeader {
+            segment_number: 2,
+            flags: 38,
+            segment_type: 38,
+            page_association: 1,
+            data_length: u32::MAX,
+            referred_to_segments: Vec::new(),
+            header_length: 11,
+        };
+        for cut in marker_at..marker_at + 6 {
+            let mut budget =
+                DecodeBudget::configured(DecodeLimits::default(), source.len()).unwrap();
+            assert!(
+                segment_body(&header, &remaining[..cut], &mut budget).is_err(),
+                "marker={marker:02x?} cut={cut}"
+            );
+        }
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), source.len()).unwrap();
+        let body = segment_body(&header, remaining, &mut budget).unwrap();
+        assert_eq!(body.consumed, marker_at + 6);
+        assert_eq!(body.actual_rows, Some(1));
+        assert!(
+            remaining.len() > body.consumed,
+            "following segment must remain"
+        );
+    }
 }
 
 #[test]

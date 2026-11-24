@@ -1422,6 +1422,93 @@ fn embedded_segments_may_be_stored_out_of_number_order() {
 }
 
 #[test]
+fn embedded_physical_orders_preserve_independent_two_page_sample_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits, PagePixels};
+
+    let source = include_bytes!("fixtures/issue882/two-page-sequential.jb2");
+    let mut cursor = 13; // Standalone file identifier, flags and page count.
+    let mut segments = Vec::new();
+    for _ in 0..3 {
+        let length =
+            u32::from_be_bytes(source[cursor + 7..cursor + 11].try_into().unwrap()) as usize;
+        let end = cursor + 11 + length;
+        segments.push(&source[cursor..end]);
+        cursor = end;
+    }
+    assert_eq!(
+        segments
+            .iter()
+            .map(|segment| segment[4])
+            .collect::<Vec<_>>(),
+        [48, 38, 49]
+    );
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let mut stream = Vec::new();
+        for index in order {
+            stream.extend_from_slice(segments[index]);
+        }
+        let decoded = decode_embedded(&stream, &[], DecodeLimits::default()).unwrap();
+        assert_eq!(decoded.pages.len(), 1, "order={order:?}");
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel { data: vec![0x40] },
+            "order={order:?}"
+        );
+    }
+
+    let shared = include_bytes!("fixtures/issue882/two-page-shared-pattern-sequential.jb2");
+    let mut cursor = 13;
+    let mut shared_segments = Vec::new();
+    for _ in 0..4 {
+        let references = (shared[cursor + 5] >> 5) as usize;
+        assert!(references <= 4);
+        let header_length = 11 + references;
+        let length = u32::from_be_bytes(
+            shared[cursor + header_length - 4..cursor + header_length]
+                .try_into()
+                .unwrap(),
+        ) as usize;
+        let end = cursor + header_length + length;
+        shared_segments.push(&shared[cursor..end]);
+        cursor = end;
+    }
+    assert_eq!(
+        shared_segments
+            .iter()
+            .map(|segment| segment[4])
+            .collect::<Vec<_>>(),
+        [16, 48, 23, 49]
+    );
+    for order in [
+        [0, 1, 2, 3],
+        [2, 3, 1, 0],
+        [3, 2, 0, 1],
+        [1, 3, 0, 2],
+        [0, 3, 2, 1],
+        [2, 0, 1, 3],
+    ] {
+        let mut stream = Vec::new();
+        for index in order {
+            stream.extend_from_slice(shared_segments[index]);
+        }
+        let decoded = decode_embedded(&stream, &[], DecodeLimits::default()).unwrap();
+        assert_eq!(decoded.pages.len(), 1, "shared order={order:?}");
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel { data: vec![0x40] },
+            "shared order={order:?}"
+        );
+    }
+}
+
+#[test]
 fn standalone_truncation_never_returns_a_partial_or_previous_page() {
     use oxidize_pdf::parser::filter_impls::jbig2::{Jbig2DecodeParams, Jbig2Decoder};
     let file = sequential_file();
@@ -1492,6 +1579,30 @@ fn standalone_checks_page_count_reserved_flags_and_explicit_limits() {
 }
 
 #[test]
+fn standalone_file_header_accepts_all_defined_flag_combinations() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits, PagePixels};
+
+    for flags in 0..16u8 {
+        let mut file = if flags & 1 == 0 {
+            random_access_file()
+        } else {
+            sequential_file()
+        };
+        if flags & 2 != 0 {
+            file.drain(9..13); // Page count is absent when bit 1 is set.
+        }
+        file[8] = flags;
+        let decoded = decode_file(&file, DecodeLimits::default()).unwrap();
+        assert_eq!(decoded.pages.len(), 1, "flags={flags:04b}");
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel { data: vec![0, 0] },
+            "flags={flags:04b}"
+        );
+    }
+}
+
+#[test]
 fn standalone_end_markers_require_legal_associations_and_zero_payloads() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
 
@@ -1530,6 +1641,39 @@ fn standalone_end_markers_require_legal_associations_and_zero_payloads() {
     let mut after_file = valid;
     after_file.push(0);
     assert!(decode_file(&after_file, DecodeLimits::default()).is_err());
+}
+
+#[test]
+fn random_access_end_of_file_requires_global_zero_length_and_no_trailing_data() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
+
+    let valid = random_access_file();
+    assert!(decode_file(&valid, DecodeLimits::default()).is_ok());
+    let mut missing = valid[..46].to_vec();
+    missing.extend_from_slice(&valid[57..]);
+    assert!(decode_file(&missing, DecodeLimits::default()).is_err());
+
+    let mut associated = valid.clone();
+    associated[52] = 1;
+    assert!(decode_file(&associated, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("invalid segment page association"));
+
+    let mut payload = valid.clone();
+    payload[53..57].copy_from_slice(&1u32.to_be_bytes());
+    payload.push(0xaa);
+    assert!(decode_file(&payload, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("invalid end segment"));
+
+    let mut trailing = valid;
+    trailing.push(0xaa);
+    assert!(decode_file(&trailing, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("data follows random-access segment data parts"));
 }
 
 #[test]

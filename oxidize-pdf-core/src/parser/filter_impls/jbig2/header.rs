@@ -313,6 +313,38 @@ mod tests {
     }
 
     #[test]
+    fn long_form_retention_byte_boundaries_are_exact() {
+        // T.88 7.2.4 explicitly puts 5–7 references in one flag byte and
+        // 8–15 in two; 16 starts the third byte.
+        for (count, flag_bytes) in [(5usize, 1usize), (7, 1), (8, 2), (15, 2), (16, 3), (17, 3)] {
+            let mut bytes = 100u32.to_be_bytes().to_vec();
+            bytes.push(0);
+            bytes.extend_from_slice(&(0xe000_0000u32 | count as u32).to_be_bytes());
+            let flag_count = count + 1;
+            for byte_index in 0..flag_bytes {
+                let used = (flag_count - byte_index * 8).min(8);
+                bytes.push(((1u16 << used) - 1) as u8);
+            }
+            bytes.extend((0..count).map(|reference| reference as u8));
+            let full = finish_header(bytes.clone());
+            let parsed = parse_inner(&full, usize::MAX).unwrap();
+            assert_eq!(parsed.header.referred_to_segments.len(), count);
+            assert_eq!(parsed.retention_flags, vec![true; flag_count]);
+            assert_eq!(parsed.header.header_length, full.len());
+
+            // A missing final flag byte must not be interpreted as the first
+            // referred-to number or page association.
+            let flag_end = 9 + flag_bytes;
+            assert!(parse_inner(&full[..flag_end - 1], usize::MAX).is_err());
+            if flag_count % 8 != 0 {
+                let mut invalid = full;
+                invalid[flag_end - 1] |= 1 << (flag_count % 8);
+                assert!(parse_inner(&invalid, usize::MAX).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn bounded_header_charges_retention_flags_and_reference_vectors() {
         use crate::parser::filter_impls::decode_budget::{DecodeBudget, DecodeLimits};
         let mut header = 10u32.to_be_bytes().to_vec();

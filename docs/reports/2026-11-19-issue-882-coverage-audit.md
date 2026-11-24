@@ -2648,3 +2648,26 @@ idéntico a la ruta pública. El generador y fixture tienen hashes en
 su cálculo `(R+1)/8` descarta el byte de retención requerido por T.88
 §7.2.4 para R=5/6 y también se queda corto para R=8–14. No se usa
 ese decoder como oráculo de esas variantes. JBG-01 sigue en curso.
+
+JBG-01, cierre de cabeceras y organización: `standalone_file_header_accepts_all_defined_flag_combinations`
+recorre las 16 combinaciones de bits definidos de la cabecera del archivo;
+las pruebas de EOF cubren ambos órdenes standalone y los errores por
+asociación, cuerpo o datos posteriores. `long_form_retention_byte_boundaries_are_exact`
+cubre recuentos 5/7/8/15/16/17 y sus bytes de retención, además de los
+recuentos cortos, anchuras y el ejemplo 1 de T.88. La página 1 del corpus
+de dos páginas, ya comparada con `jbig2dec`, conserva `0x40` en doce órdenes
+físicos embebidos, seis con referencia global a un patrón. Una liberación
+prematura del diccionario compartido falla en organización secuencial y
+aleatoria; la retención diferida tiene su contrato separado. Las longitudes
+indeterminadas MMR y aritméticas pasan en standalone secuencial y embebido;
+los seis cortes antes de completar marcador y recuento fallan, y la frontera
+exacta deja el segmento siguiente. `jbig2dec` 0.20 produce PBM P4 64×56
+para ambos fixtures indeterminados; sus 448 bytes de raster son el inverso
+bit a bit de las muestras PDF fijadas. SHA-256 de los PBM:
+`ab2ac5ad36f24cd078eed0de1b3ccd9640430b2959aca96df25ced8ad81cd7b4`
+(MMR) y `baa8dda5fa5ae1f93d0c89868f9f6a4e2ad2dc247f2fdedaafc289df4564e743`
+(aritmético). La regresión de cierre pasa: 8 pruebas de cabecera, 59 del
+decodificador acotado y 122 contratos públicos JBIG2. La discrepancia
+limitada de `jbig2dec` con ciertos recuentos largos queda documentada y
+las variantes se prueban estructuralmente contra T.88; JBG-01 queda
+demostrado. JBG-02 es el siguiente criterio.
