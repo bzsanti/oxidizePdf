@@ -2702,7 +2702,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 |---:|---|---|---|---|
 | 1 | CCF-01 | Ninguna | Demostrado el 2026-11-23; ver las cinco filas de evidencia siguientes. | 206 strips libtiff con inventario de palabras, seis strips compuestos, vector T.4 de negro cero, RTC/EOL/filas/fill y 51 pruebas focales verdes. |
 | 2 | JBG-01 | Ninguna | Demostrado el 2026-11-23; ver las cinco filas de evidencia siguientes. | Organizaciones y flags, cabeceras normativas, retención, longitudes determinadas/indeterminadas y píxeles `jbig2dec`. |
-| 3 | JBG-02 | JBG-01 | Pendiente: referencias y wrap/anchura de número. | Vectores válidos/inválidos de §7.3.1 y error exacto. |
+| 3 | JBG-02 | JBG-01 | Demostrado el 2026-11-24; ver las cinco filas de evidencia siguientes. | Referencias válidas/inválidas de §7.3.1, límites de numeración y errores exactos. |
 | 4 | JBG-09 | JBG-01/02 | Pendiente: valores/escapes B.1–B.15 y tablas personalizadas. | Vectores normativos por tabla, tipo 53 y códigos/referencias inválidos. |
 | 5 | JBG-10 | JBG-01/02 | Pendiente: estados MQ, IA/IAID y truncamiento. | Annex A/E, reset/persistencia, predicción y terminación con oráculo. |
 | 6 | CCF-02 | CCF-01 | Pendiente: modos T.4 y extensión sin compresión. | Pass/H/V, K, errores de fila y píxeles frente a decoder independiente. |
@@ -2755,8 +2755,8 @@ bounded_ccitt` (14/14), `cargo fmt --all -- --check` y `git diff --check`.
 El fixture compuesto se regeneró dos veces idéntico (`cmp`): SHA-256 del
 generador `0393ca04ea14268fba9f60b6275d357fb3b3079f0fff8b2967ac167bd9f6212e`
 y del fixture `0c0c4d2f7f2a013493dc935c66ccad4606e3a613fdec71812e63fbabf9b2643b`.
-La suite completa sigue reservada para la puerta final. El siguiente criterio
-activo es JBG-01.
+La suite completa sigue reservada para la puerta final. JBG-01 fue el
+criterio activado después de este cierre.
 
 ### JBG-01: verificaciones necesarias para cerrar el criterio activo
 
@@ -2773,3 +2773,16 @@ jbig2::header::tests` (8/8), `cargo test -p oxidize-pdf --lib
 jbig2::bounded::tests` (59/59) y `cargo test -p oxidize-pdf --test
 issue_882_jbig2_contracts` (122/122). La suite completa sigue reservada
 para la puerta final. El siguiente criterio activo es JBG-02.
+
+### JBG-02: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia requerida para cerrarlo |
+|---|---|---|
+| Referencia previa, inexistente, futura y número duplicado | Demostrado: `two_pages_reuse_a_retained_global_pattern_in_both_organizations` acepta la referencia global retenida y rechaza referencia liberada, tipo ajeno, autorreferencia y futura en secuencial/aleatorio. `embedded_physical_orders_preserve_independent_two_page_sample_pixels` acepta seis permutaciones físicas y rechaza esos tres errores según orden lógico. `maximum_segment_number_and_four_byte_reference_do_not_wrap` distingue segmento previo inexistente, propio y futuro en ambas organizaciones. `standalone_random_access_headers_and_data_parts_follow_annex_d` rechaza número duplicado. | Ninguno. |
+| Tipos y cantidades de T.88 §7.3.1 | Demostrado: `segment_reference_type_matrix_matches_section_7_3_1` ejercita tipos 0, 4/6/7, 16, 20/22/23, 36/38/39, 40/42/43, 48–54 y 62; incluye 4/5 tablas para diccionario, 8/9 para texto, cero/uno/dos en halftone y refinamiento, tipos prohibidos y tipos reservados. El contrato público rechaza tipo prohibido antes del raster. | Ninguno; el contenido de cada familia tiene sus propios criterios JBG-03–08. |
+| Asociación de página y uso único de región intermedia | Demostrado: `page_associations_and_single_intermediate_user_match_section_7_3` cubre global/propia/cruzada, asociaciones obligatorias y segundo usuario; `segment_reference_type_and_page_rules_are_enforced` y `generic_refinement_segments_decode_against_the_page_buffer` ejercitan el flujo público, incluida excepción de extensiones sin consumir la región. | Ninguno. |
+| Anchura y límite del número de segmento | Demostrado: las pruebas de cabecera de JBG-01 cubren anchuras 1/2/4 en 256/65536; `maximum_segment_number_and_four_byte_reference_do_not_wrap` decodifica `u32::MAX` como segmento EOF, una referencia válida de cuatro bytes y cuatro referencias inválidas sin wrap en secuencial y aleatorio. | Ninguno. |
+| Oráculo y regresión | Demostrado: la [norma ITU-T T.88 §7.3.1 y §7.2.2](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-200002-S%21%21PDF-E&lang=e&type=items) fundamenta tipos, cantidades, orden y anchuras. Los rasters válidos con patrón global retenido coinciden con `jbig2dec` 0.20; el vector `u32::MAX` usa el oráculo estructural normativo porque ese decodificador trata dicho valor como centinela. Regresión: 59/59 pruebas internas `jbig2::bounded::tests` y 123/123 contratos públicos `issue_882_jbig2_contracts`. | Ninguno. |
+
+JBG-02 queda cerrado con estas cinco filas. El siguiente criterio activo es
+JBG-09; la suite completa permanece reservada para la puerta final.

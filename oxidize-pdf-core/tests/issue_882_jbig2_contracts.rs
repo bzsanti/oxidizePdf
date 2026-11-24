@@ -1085,6 +1085,85 @@ fn long_form_seven_references_matches_jbig2dec_page() {
 }
 
 #[test]
+fn maximum_segment_number_and_four_byte_reference_do_not_wrap() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits, PagePixels};
+
+    fn segment(number: u32, kind: u8, page: u8, reference: Option<u32>, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.push(kind);
+        if let Some(reference) = reference {
+            bytes.push(0x23); // One reference; retain it and this segment.
+            bytes.extend_from_slice(&reference.to_be_bytes());
+        } else {
+            bytes.push(1);
+        }
+        bytes.push(page);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+
+    let mut page_info = Vec::new();
+    for value in [8u32, 1, 300, 300] {
+        page_info.extend_from_slice(&value.to_be_bytes());
+    }
+    page_info.extend_from_slice(&[0, 0, 0]);
+    let base = u32::MAX - 4;
+    let mut file = b"\x97JB2\r\n\x1a\n\x01\x00\x00\x00\x01".to_vec();
+    file.extend_from_slice(&segment(base, 62, 0, None, &[0x40, 0, 0, 1]));
+    let referred_offset = file.len();
+    file.extend_from_slice(&segment(base + 1, 62, 0, Some(base), &[0x40, 0, 0, 2]));
+    file.extend_from_slice(&segment(base + 2, 48, 1, None, &page_info));
+    file.extend_from_slice(&segment(base + 3, 49, 1, None, &[]));
+    file.extend_from_slice(&segment(u32::MAX, 51, 0, None, &[]));
+
+    let mut random = file[..13].to_vec();
+    random[8] = 0; // Random-access organization: all headers precede all bodies.
+    let mut headers = Vec::new();
+    let mut bodies = Vec::new();
+    let mut cursor = 13;
+    for header_length in [11, 15, 11, 11, 11] {
+        let length = u32::from_be_bytes(
+            file[cursor + header_length - 4..cursor + header_length]
+                .try_into()
+                .unwrap(),
+        ) as usize;
+        headers.extend_from_slice(&file[cursor..cursor + header_length]);
+        bodies.extend_from_slice(&file[cursor + header_length..cursor + header_length + length]);
+        cursor += header_length + length;
+    }
+    assert_eq!(cursor, file.len());
+    random.extend_from_slice(&headers);
+    random.extend_from_slice(&bodies);
+
+    for (organization, valid, reference_offset) in [
+        ("sequential", &file, referred_offset + 6),
+        ("random-access", &random, 13 + 11 + 6),
+    ] {
+        let decoded = decode_file(valid, DecodeLimits::default()).unwrap();
+        assert_eq!(decoded.pages.len(), 1, "{organization}");
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel { data: vec![0] },
+            "{organization}"
+        );
+
+        for reference in [base - 1, base + 1, base + 2, u32::MAX] {
+            let mut invalid = valid.to_vec();
+            invalid[reference_offset..reference_offset + 4]
+                .copy_from_slice(&reference.to_be_bytes());
+            assert!(
+                decode_file(&invalid, DecodeLimits::default())
+                    .unwrap_err()
+                    .to_string()
+                    .contains("missing or forward segment reference"),
+                "{organization}: reference={reference}"
+            );
+        }
+    }
+}
+
+#[test]
 fn two_page_files_match_independent_decoder_in_both_organizations() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_file, DecodeError, DecodeLimits, LimitKind,
@@ -1240,6 +1319,22 @@ fn two_pages_reuse_a_retained_global_pattern_in_both_organizations() {
                 .contains("missing or forward segment reference"),
             "{label}"
         );
+
+        for (reference, expected_error) in [
+            (1, "invalid segment reference type or count"), // Page information.
+            (2, "missing or forward segment reference"),    // This segment.
+            (3, "missing or forward segment reference"),    // Later segment.
+        ] {
+            let mut invalid = file.to_vec();
+            invalid[first_use + 6] = reference;
+            assert!(
+                decode_file(&invalid, DecodeLimits::default())
+                    .unwrap_err()
+                    .to_string()
+                    .contains(expected_error),
+                "{label}: reference={reference}"
+            );
+        }
     }
 }
 
@@ -1504,6 +1599,27 @@ fn embedded_physical_orders_preserve_independent_two_page_sample_pixels() {
             decoded.pages[0].pixels,
             PagePixels::Bilevel { data: vec![0x40] },
             "shared order={order:?}"
+        );
+    }
+
+    // Physical order is irrelevant; reference validity uses segment numbers.
+    let mut out_of_order = Vec::new();
+    for index in [2, 3, 1, 0] {
+        out_of_order.extend_from_slice(shared_segments[index]);
+    }
+    for (reference, expected_error) in [
+        (1, "invalid segment reference type or count"),
+        (2, "missing or forward segment reference"),
+        (3, "missing or forward segment reference"),
+    ] {
+        let mut invalid = out_of_order.clone();
+        invalid[6] = reference;
+        assert!(
+            decode_embedded(&invalid, &[], DecodeLimits::default())
+                .unwrap_err()
+                .to_string()
+                .contains(expected_error),
+            "embedded reference={reference}"
         );
     }
 }
