@@ -2703,7 +2703,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 1 | CCF-01 | Ninguna | Demostrado el 2026-11-23; ver las cinco filas de evidencia siguientes. | 206 strips libtiff con inventario de palabras, seis strips compuestos, vector T.4 de negro cero, RTC/EOL/filas/fill y 51 pruebas focales verdes. |
 | 2 | JBG-01 | Ninguna | Demostrado el 2026-11-23; ver las cinco filas de evidencia siguientes. | Organizaciones y flags, cabeceras normativas, retención, longitudes determinadas/indeterminadas y píxeles `jbig2dec`. |
 | 3 | JBG-02 | JBG-01 | Demostrado el 2026-11-24; ver las cinco filas de evidencia siguientes. | Referencias válidas/inválidas de §7.3.1, límites de numeración y errores exactos. |
-| 4 | JBG-09 | JBG-01/02 | Pendiente: valores/escapes B.1–B.15 y tablas personalizadas. | Vectores normativos por tabla, tipo 53 y códigos/referencias inválidos. |
+| 4 | JBG-09 | JBG-01/02 | Demostrado el 2026-11-24; ver las cinco filas de evidencia siguientes. | 498 vectores normativos, tipo 53, escapes y referencias inválidas. |
 | 5 | JBG-10 | JBG-01/02 | Pendiente: estados MQ, IA/IAID y truncamiento. | Annex A/E, reset/persistencia, predicción y terminación con oráculo. |
 | 6 | CCF-02 | CCF-01 | Pendiente: modos T.4 y extensión sin compresión. | Pass/H/V, K, errores de fila y píxeles frente a decoder independiente. |
 | 7 | CCF-03 | CCF-02 | Pendiente: cruce de filas T.6 sin segundo decoder conforme confirmado; bloqueo de oráculo documentado. | Resolver discrepancia de extensión y completar EOFB/modos/límites con píxeles independientes. |
@@ -2786,3 +2786,16 @@ para la puerta final. El siguiente criterio activo es JBG-02.
 
 JBG-02 queda cerrado con estas cinco filas. El siguiente criterio activo es
 JBG-09; la suite completa permanece reservada para la puerta final.
+
+### JBG-09: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia requerida para cerrarlo |
+|---|---|---|
+| Tablas estándar B.1–B.15 | Demostrado: `annex-b-huffman.json`, extraído directamente de T.88, enumera 15 tablas, 184 filas y 498 vectores, incluidos extremos, puntos medios, OOB y 80 valores fuera del dominio signed32. `annex_b_all_standard_rows_match_normative_vectors` verifica valor y número exacto de bits consumidos para cada vector. | Ninguno. |
+| Prefijos, escapes y códigos inválidos | Demostrado: todos los prefijos/offsets truncados fallan; los escapes inferior/superior y OOB se decodifican; se comprueban códigos canónicos de hasta 255 bits. Las tablas estándar tienen árbol completo. `incomplete_custom_prefix_tree_rejects_unused_code` distingue las tres palabras asignadas de la cuarta palabra completa inválida. | Ninguno. |
+| Segmento tipo 53 | Demostrado: `annex_b4_encoded_example_matches_standard_b1_vectors` reproduce el ejemplo normativo; `custom_headers_lengths_and_budgets_are_checked` y `custom_flag_widths_and_signed_bounds_follow_annex_b2` cubren flags, cotas, longitudes, sobrematriculación y presupuesto. `public_embedded_validates_annex_b_code_table_segments` comprueba B.4, cada truncamiento y flags reservados por la API pública. | Ninguno. |
+| Referencias y selectores de tablas personalizadas | Demostrado: `all_eight_text_roles_follow_normative_reference_order`, `dictionary_roles_and_constraints_follow_clause_74216` e `invalid_reference_count_oob_and_reserved_selectors_fail` cubren orden, ausencia, exceso, OOB y selectores reservados. `custom_text_tables_follow_reference_order_and_render_independent_pixel`, `custom_dictionary_tables_decode_independent_collective_bitmap` y `custom_refinement_tables_match_independent_pixels_for_both_templates` comprueban uso real, orden de referencias y píxeles. | Ninguno. |
+| Oráculos y cierre | Demostrado: [ITU-T T.88 Annex B/§7.4.13](https://www.itu.int/rec/T-REC-T.88-201808-I/en) y el manifiesto con hash de texto normativo sirven de oráculo para enteros; los fixtures públicos conservan rasters independientes de Poppler/`jbig2dec`. Regresión del estado final: 17/17 pruebas focales `huffman_bounded` y 123/123 contratos públicos `issue_882_jbig2_contracts`. | Ninguno. |
+
+JBG-09 queda cerrado con estas cinco filas. El siguiente criterio activo es
+JBG-10; la suite completa permanece reservada para la puerta final.

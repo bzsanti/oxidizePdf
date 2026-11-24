@@ -145,6 +145,28 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_custom_prefix_tree_rejects_unused_code() {
+        // Three two-bit rows are assigned 00, 01 and 10; 11 has no value.
+        let table = parse(&[2, 0, 0, 0, 0, 0, 0, 0, 1, 0x94], &mut budget()).unwrap();
+        for (code, expected) in [
+            ("00".to_owned(), Some(0)),
+            (format!("01{}", "0".repeat(32)), Some(-1)),
+            (format!("10{}", "0".repeat(32)), Some(1)),
+        ] {
+            assert_eq!(
+                super::super::numerical(&mut BitstreamReader::new(&pack(&code)), &table).unwrap(),
+                expected
+            );
+        }
+        assert!(
+            super::super::numerical(&mut BitstreamReader::new(&pack("11")), &table)
+                .unwrap_err()
+                .to_string()
+                .contains("invalid Huffman code")
+        );
+    }
+
+    #[test]
     fn custom_255_bit_prefix_and_range_preserve_small_offsets() {
         // HTPS=HTRS=8, one normal row with prefix/range lengths255; unused escape rows.
         let table = parse(
