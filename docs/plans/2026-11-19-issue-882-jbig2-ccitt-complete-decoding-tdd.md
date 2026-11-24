@@ -2704,7 +2704,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 2 | JBG-01 | Ninguna | Demostrado el 2026-11-23; ver las cinco filas de evidencia siguientes. | Organizaciones y flags, cabeceras normativas, retención, longitudes determinadas/indeterminadas y píxeles `jbig2dec`. |
 | 3 | JBG-02 | JBG-01 | Demostrado el 2026-11-24; ver las cinco filas de evidencia siguientes. | Referencias válidas/inválidas de §7.3.1, límites de numeración y errores exactos. |
 | 4 | JBG-09 | JBG-01/02 | Demostrado el 2026-11-24; ver las cinco filas de evidencia siguientes. | 498 vectores normativos, tipo 53, escapes y referencias inválidas. |
-| 5 | JBG-10 | JBG-01/02 | Pendiente: estados MQ, IA/IAID y truncamiento. | Annex A/E, reset/persistencia, predicción y terminación con oráculo. |
+| 5 | JBG-10 | JBG-01/02/09 | En curso: conciliar estados MQ, IA/IAID, contextos y terminación. | Annex A/E, reset/persistencia, predicción y truncamiento con oráculo. |
 | 6 | CCF-02 | CCF-01 | Pendiente: modos T.4 y extensión sin compresión. | Pass/H/V, K, errores de fila y píxeles frente a decoder independiente. |
 | 7 | CCF-03 | CCF-02 | Pendiente: cruce de filas T.6 sin segundo decoder conforme confirmado; bloqueo de oráculo documentado. | Resolver discrepancia de extensión y completar EOFB/modos/límites con píxeles independientes. |
 | 8 | CCF-04 | CCF-01/02/03 | Pendiente: parámetros, RTC, recuperación y alineación combinados. | Tipos/rangos/defaults, filas dañadas, referencias posteriores y bytes exactos. |
@@ -2799,3 +2799,15 @@ JBG-09; la suite completa permanece reservada para la puerta final.
 
 JBG-09 queda cerrado con estas cinco filas. El siguiente criterio activo es
 JBG-10; la suite completa permanece reservada para la puerta final.
+
+### JBG-10: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia requerida para cerrarlo |
+|---|---|---|
+| Estados y transiciones MQ de T.88 Annex E | Demostrado en el núcleo: `all_mq_probability_states_match_external_itu_transitions` contrasta 188 casos externos (47 estados × 2 MPS × 2 vías); H.2 verifica 256 decisiones, rutas normal/estricta y byte stuffing. | Conciliar la integración con las rutas de segmento antes del cierre integral. |
+| Enteros IA, OOB e IAID de Annex A | Parcial: vectores de rangos/OOB e IAID tienen pruebas directas; las rutas de texto y diccionario usan contextos separados. | Verificar valores frontera, anchuras de ID, contextos insuficientes y consumo exacto. |
+| Reseteo y persistencia de contextos | Parcial: pruebas de diccionario y texto ejercitan retención de contextos y export runs IAEX. | Distinguir reinicio, reutilización permitida y referencias de segmento en flujo público. |
+| Predicción y terminación finita | Parcial: Annex H.2 y 266 casos MQ finitos del encoder ITU pasan; rutas genéricas/refinamiento y regiones indeterminadas tienen pruebas. | Conciliar truncamiento de cada prefijo y terminación exacta con salida/píxeles independientes. |
+| Oráculo y regresión | Pendiente de conciliación. | Norma Annex A/E, encoder ITU y pruebas focales/públicas sobre el estado final; registrar límites del oráculo TT3/TT4/TT5/TT7. |
+
+No se iniciará CCF-02 hasta cerrar todas estas filas.
