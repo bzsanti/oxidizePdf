@@ -853,6 +853,22 @@ mod tests {
     }
 
     #[test]
+    fn annex_h2_byte_prefixes_cannot_reproduce_the_complete_block() {
+        // The final AC byte is an optional explicit marker; the preceding FF
+        // is the finite flush. Earlier byte prefixes are truncated blocks.
+        for end in 0..H2_CODE.len() - 1 {
+            let prefix = &H2_CODE[..end];
+            if let Ok(mut decoder) = MQDecoder::new_strict(prefix) {
+                let decisions = h2_decisions(&mut decoder);
+                assert!(
+                    decisions != H2_DECISIONS || decoder.ensure_terminated().is_err(),
+                    "prefix length {end} reproduces the complete H.2 block"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn nonstandard_resynchronization_is_rejected_instead_of_scanning() {
         let flush = &H2_CODE[..29];
         let mut trailing = flush.to_vec();
@@ -1141,6 +1157,7 @@ mod tests {
             for value in expected {
                 assert_eq!(decoder.decode_iaid(&mut contexts, width).unwrap(), value);
             }
+            decoder.ensure_terminated().unwrap();
         }
     }
 
