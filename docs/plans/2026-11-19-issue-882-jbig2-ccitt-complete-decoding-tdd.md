@@ -2811,3 +2811,13 @@ JBG-10; la suite completa permanece reservada para la puerta final.
 | Oráculo y regresión | Pendiente de conciliación. | Norma Annex A/E, encoder ITU y pruebas focales/públicas sobre el estado final; registrar límites del oráculo TT3/TT4/TT5/TT7. |
 
 No se iniciará CCF-02 hasta cerrar todas estas filas.
+
+Intento de oráculo TPGD (2026-11-24): el ejecutable de muestra ITU 2018 codificó
+el BMP `Sym000.bmp` (5×8, plantilla 3, TPGDON=1), pero su archivo declaró
+un operador de región distinto del valor por defecto sin habilitar el override
+de página. Corregido solo ese flag en memoria, el bloque aritmético quedó
+`FF FF 7F 00`: incluye un marcador interior y carece de la terminación
+exigida por [T.88 Annex E.2.9](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-200002-S%21%21PDF-E&lang=e&type=items).
+Se verificó el rechazo por ambas causas y se
+descartó el vector; no se usa como oráculo positivo ni se relaja la validación
+para aceptarlo. Predicción típica sigue pendiente de un vector conforme.
