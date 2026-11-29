@@ -731,6 +731,46 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_halftone_patterns_obey_all_combination_truth_tables() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let mut black = Bitmap::new(1, 1).unwrap();
+        black.set_pixel(0, 0, 1);
+        patterns.patterns.push(black);
+        let plane = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/mmr-halftone-plane-2x1.mmr"
+        )); // libtiff: pattern indices [0, 1].
+        for (operator, from_zero, from_one) in [
+            (CombinationOperator::Or, 1, 1),
+            (CombinationOperator::And, 0, 0),
+            (CombinationOperator::Xor, 1, 0),
+            (CombinationOperator::Xnor, 1, 0),
+            (CombinationOperator::Replace, 1, 1),
+        ] {
+            for (initial, expected) in [(0, from_zero), (1, from_one)] {
+                let flags = HalftoneRegionFlags {
+                    uses_mmr: true,
+                    combination_operator: operator,
+                    default_pixel: initial,
+                    grid_width: 2,
+                    grid_height: 1,
+                    grid_vector_x: 0, // Both 1x1 patterns overlap at (0,0).
+                    ..HalftoneRegionFlags::default()
+                };
+                let mut budget =
+                    DecodeBudget::configured(DecodeLimits::default(), plane.len()).unwrap();
+                let bitmap = decode_halftone(plane, 1, 1, &flags, &patterns, &mut budget).unwrap();
+                assert_eq!(
+                    bitmap.get_pixel(0, 0),
+                    expected,
+                    "operator={operator:?}, initial={initial}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn mmr_halftone_charges_encoded_input_and_plane_merge_work() {
         let mut patterns = PatternDictionary::new(1, 1);
         patterns.patterns.push(Bitmap::new(1, 1).unwrap());

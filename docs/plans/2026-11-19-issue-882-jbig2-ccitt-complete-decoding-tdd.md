@@ -2712,7 +2712,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 10 | CCF-06 | CCF-01/02/03/04/05 | Demostrado el 2026-11-29; ver las tres filas de evidencia siguientes. | Filtro único, cadenas y órdenes, parámetros por índice/referencia, polaridad, límites y raster Poppler. |
 | 11 | JBG-03 | JBG-01/02/10, CCF-03 | Cerrado: plantillas, AT, TP, MMR, dimensiones y terminación con oráculos y límites por ruta. | Plantillas 0–3/extendida, MMR/MQ, límites y raster por variante. |
 | 12 | JBG-08 | JBG-03 | Cerrado: MMR/MQ 0–3, geometrías, conteos, separación y límites por ruta. | MMR/MQ 0–3, collective split, GRAYMAX y overflow; cada patrón exacto. |
-| 13 | JBG-07 | JBG-03/08 | Pendiente: grids/HSKIP y operadores; Poppler discrepa en ciertos HSKIP. | MMR/MQ y geometrías con raster normativo; resolver discrepancias externas. |
+| 13 | JBG-07 | JBG-03/08 | Activo: grids/HSKIP, planos, operadores y referencias; Poppler discrepa en ciertos HSKIP. | MMR/MQ y geometrías con raster normativo; resolver discrepancias externas. |
 | 14 | JBG-06 | JBG-03/09/10 | Pendiente: clases, exportación, refinamiento y agregación. | Cada bitmap y orden exportado, referencias/conteos/errores y oráculos reproducibles. |
 | 15 | JBG-04 | JBG-03/10 | Pendiente: referencias, offsets y stripes de refinamiento. | Tipos 40/42/43, plantillas, TPGRON, geometrías y raster externo. |
 | 16 | JBG-05 | JBG-04/06/09/10 | Pendiente: strips, tablas y variantes de texto; perfil 3, esquina y transposición ya tienen positivos. | Tipos 4/6/7, aritmética/Huffman, OOB, refinamiento, colocación y errores. |
@@ -2943,3 +2943,15 @@ JBG-08 queda cerrado. Regresión focal: 22/22 pruebas del módulo acotado,
 PBM idénticos entre Poppler y jbig2dec para las cuatro plantillas, formato y
 `git diff --check`. JBG-07 es el siguiente criterio activo; la suite completa
 permanece reservada para la puerta final.
+
+### JBG-07: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia pendiente / bloqueo |
+|---|---|---|
+| Planos MMR y aritméticos | Parcial: los contratos públicos libtiff cubren uno, dos y tres planos MMR, dos filas, Gray/XOR e índices no potencia de dos; Annex H cubre las plantillas aritméticas 0–3, y `arithmetic_halftone_skip_two_planes_selects_third_pattern` cubre dos planos aritméticos. | Conciliar cierre, conteo y raster de todos los planos con los casos de cero celdas y errores de longitud. |
+| HENABLESKIP y geometría | Parcial: existen raster externos para grids desplazados, rotados y fraccionarios, skip vacío, skip parcial de uno y dos planos, y skip completo bajo presupuesto. Poppler 24.02.0 discrepa en ciertos skip; el código fuente y los casos reproducibles están documentados arriba. | Comprobar normativamente cada decisión omitida y los límites de grid/origen/vector; separar divergencias externas de fallos propios. |
+| Píxel inicial, operadores y tipos 20/22/23 | Parcial: `annex_h_halftone_composition_variants_match_poppler_pixels` cubre AND, XOR, XNOR, REPLACE, inicial 1 y tipo 22; `overlapping_halftone_patterns_obey_all_combination_truth_tables` comprueba los cinco operadores con píxel inicial 0/1 y dos patrones 1×1 superpuestos, seleccionados por un plano MMR libtiff [0,1]. `intermediate_halftone_is_consumed_by_immediate_refinement` prueba el tipo 20; el tipo 23 está en los casos base. Poppler y jbig2dec discrepan de la identidad normativa AND/inicial 1 sobre mosaicos sin solapamiento. | Verificar los tipos y operadores con raster externo en casos superpuestos y resolver la discrepancia de los decodificadores externos. |
+| Referencias y límites | Parcial: `halftone_region_rejects_non_pattern_and_missing_references` prueba en la API pública un segmento previo de tipo incorrecto y una referencia inexistente; JBG-02 valida tipos y cantidades estructurales. Los contratos de halftone verifican presupuesto de salida y memoria/trabajo en algunas rutas. | Completar los límites exactos de grids, planos y composición. |
+
+JBG-07 es el único criterio activo. JBG-06 espera el cierre de estas cuatro
+filas; la suite completa permanece reservada para la puerta final.

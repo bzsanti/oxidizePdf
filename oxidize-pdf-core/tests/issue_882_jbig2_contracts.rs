@@ -5203,6 +5203,33 @@ fn annex_h_halftone_composition_variants_match_poppler_pixels() {
 }
 
 #[test]
+fn halftone_region_rejects_non_pattern_and_missing_references() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
+    let mut isolated = source[..30].to_vec();
+    isolated.extend_from_slice(&source[120..]);
+    assert_eq!(&isolated[69..77], &[0, 0, 0, 13, 23, 0x20, 12, 2]);
+    decode_embedded(&isolated, &[], DecodeLimits::default()).unwrap();
+
+    isolated[5] |= 1; // Keep page information available as an invalid reference type.
+    isolated[75] = 8; // Page information is prior and retained, but cannot serve as a pattern.
+    let wrong_type = decode_embedded(&isolated, &[], DecodeLimits::default()).unwrap_err();
+    assert!(
+        matches!(&wrong_type, DecodeError::InvalidData(message)
+            if message.contains("invalid segment reference type or count")),
+        "{wrong_type}"
+    );
+
+    isolated[75] = 11; // No such prior segment exists in this isolated stream.
+    assert!(matches!(
+        decode_embedded(&isolated, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message))
+            if message.contains("missing or forward segment reference")
+    ));
+}
+
+#[test]
 fn annex_h_halftone_shifted_grid_matches_poppler_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     use sha2::{Digest, Sha256};
