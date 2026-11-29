@@ -725,6 +725,77 @@ mod export_tests {
     }
 
     #[test]
+    fn annex_h_arithmetic_refinement_symbols_match_page_crops() {
+        let globals = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/annex-h-refinement-globals.jb2"
+        ));
+        let page = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/annex-h-refinement-page.jb2"
+        ));
+        let poppler = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/annex-h-refinement-samples.bin"
+        ));
+        let source = &globals[11..33];
+        let source_params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x0800),
+            at_pixels: vec![AtPixel { dx: 2, dy: -1 }],
+            num_exported: 1,
+            num_new_symbols: 1,
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), source.len()).unwrap();
+        let (source_dict, _) =
+            decode(&source[12..], &source_params, &[], None, false, &mut budget).unwrap();
+        assert_eq!(&page[30..42], &[0, 0, 0, 17, 0, 0x21, 16, 3, 0, 0, 0, 32]);
+        let body = &page[42..74];
+        assert_eq!(
+            &body[..16],
+            &[8, 2, 2, 255, 255, 255, 255, 255, 0, 0, 0, 3, 0, 0, 0, 2]
+        );
+        let params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x0802),
+            at_pixels: vec![AtPixel { dx: 2, dy: -1 }],
+            refinement_at_pixels: vec![AtPixel { dx: -1, dy: -1 }, AtPixel { dx: -1, dy: -1 }],
+            num_exported: 3,
+            num_new_symbols: 2,
+            referred_symbols: source_dict.exported_symbols().to_vec(),
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+        let (dictionary, aggregated) =
+            decode(&body[16..], &params, &[], None, false, &mut budget).unwrap();
+        assert!(aggregated);
+        assert_eq!(dictionary.all_symbols().len(), 3);
+        assert_eq!(dictionary.exported_symbols().len(), 3);
+        assert!(Arc::ptr_eq(
+            &dictionary.all_symbols()[0],
+            &source_dict.exported_symbols()[0]
+        ));
+        let native: Vec<u8> = poppler.iter().map(|byte| !byte).collect();
+        assert_eq!(native.len(), 5 * 8);
+        // The Annex H text region places these symbols at separate visible
+        // positions; compare every pixel of each dictionary bitmap to Poppler.
+        for (index, (x_offset, width)) in [(8, 6), (0, 6), (23, 14)].into_iter().enumerate() {
+            let bitmap = dictionary.get_symbol(index).unwrap();
+            assert_eq!((bitmap.width(), bitmap.height()), (width, 6));
+            assert!(Arc::ptr_eq(
+                &dictionary.all_symbols()[index],
+                &dictionary.exported_symbols()[index]
+            ));
+            for y in 0..6 {
+                for x in 0..width {
+                    let page_x = x_offset + x;
+                    let page_bit =
+                        (native[y as usize * 5 + (page_x / 8) as usize] >> (7 - page_x % 8)) & 1;
+                    assert_eq!(bitmap.get_pixel(x, y), page_bit, "symbol {index} ({x},{y})");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn zero_runs_are_stopped_by_the_work_budget() {
         let mut budget = DecodeBudget::configured(
             DecodeLimits {
