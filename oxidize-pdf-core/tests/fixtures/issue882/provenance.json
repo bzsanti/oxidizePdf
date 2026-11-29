@@ -201,7 +201,7 @@
     "generic-refinement-page-template-0": {
       "origin": "Hand-assembled T.88 type-42 12x12 page-reference refinement, template 0, AT=(-1,-1),(-1,-1); arithmetic bytes from the ITU encoder stream used by generate_reference.py; Poppler pdfimages raster and qpdf syntax check",
       "generator": "generate_jbig2_refinement_region_oracle.py",
-      "generator_sha256": "9f4199638c511b57a542429499d294d136eb9069de45629079859397dd256922",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
       "page_sha256": "83733f5aa0f34ccc1c7f2b4293cb9c0cfe9de6f9b73edd711237cbcc8aefd876",
       "pdf_sha256": "33e8a4fdc616252ee7b82dc74ad4aab2e0bdb40f8e3eeb1923a55b4193e2900b",
       "samples_sha256": "b59db0067aa9dc81b8ad627b2a150310bb40f71019bed390b0cbbb06ab539057"
@@ -209,7 +209,7 @@
     "generic-refinement-page-template-1": {
       "origin": "Hand-assembled T.88 type-42 12x12 page-reference refinement, template 1; arithmetic bytes from the ITU encoder stream used by generate_reference.py; Poppler pdfimages raster and qpdf syntax check",
       "generator": "generate_jbig2_refinement_region_oracle.py",
-      "generator_sha256": "9f4199638c511b57a542429499d294d136eb9069de45629079859397dd256922",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
       "page_sha256": "d0ea3b8ddc8e7dc23021def3d48d5c2e4f4391b4d892ff17496fc00c67e910d0",
       "pdf_sha256": "596bb8a666b602a712fbeea9f9166c8d8248612e94bb24a9cf074b4abc9d36e8",
       "samples_sha256": "b59db0067aa9dc81b8ad627b2a150310bb40f71019bed390b0cbbb06ab539057"
@@ -217,7 +217,7 @@
     "generic-refinement-chain-template-0": {
       "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference, type-40 intermediate refinement and type-42 immediate refinement, template 0; Poppler pdfimages raster and qpdf syntax check",
       "generator": "generate_jbig2_refinement_region_oracle.py",
-      "generator_sha256": "9f4199638c511b57a542429499d294d136eb9069de45629079859397dd256922",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
       "page_sha256": "d7bbd63df4709f7b3d1980d75211e7497d08845f03c30044489119b7d5f3d7e8",
       "pdf_sha256": "4c9b97ba14c3b7d1a47ee3a6c16e28ee6a19c499cc6d497e53119ff1fcfda729",
       "samples_sha256": "7deb73a9f9548ab729529f03ba59664da7b4e4dc37246ec02513f36eca32fbc4"
@@ -225,7 +225,7 @@
     "generic-refinement-chain-template-1": {
       "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference, type-40 intermediate refinement and type-42 immediate refinement, template 1; Poppler pdfimages raster and qpdf syntax check",
       "generator": "generate_jbig2_refinement_region_oracle.py",
-      "generator_sha256": "9f4199638c511b57a542429499d294d136eb9069de45629079859397dd256922",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
       "page_sha256": "58e2a05953ccc70ba128e0344cecc92c289f5684759592e385464e9e7ee47605",
       "pdf_sha256": "44f717b7b623868345dcdb49195b2e394a23bcfd1b422bf0ebac515a97c12350",
       "samples_sha256": "09e79406da7485eece13eff817ef75ccc0c6c2b941df61cbe58d3b91c2badc59"
@@ -233,7 +233,7 @@
     "generic-refinement-lossless-template-0": {
       "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference and type-43 immediate lossless refinement, template 0; Poppler pdfimages raster and qpdf syntax check",
       "generator": "generate_jbig2_refinement_region_oracle.py",
-      "generator_sha256": "9f4199638c511b57a542429499d294d136eb9069de45629079859397dd256922",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
       "page_sha256": "47cbbeb7d0de620669edf7f6fa1288f110106a1a5858b20b555b9efe83441904",
       "pdf_sha256": "ba790bbdec7d9ed2a6e5456b8b09e099ffab80ed1e123409c80f9a96c409ccf7",
       "samples_sha256": "b59db0067aa9dc81b8ad627b2a150310bb40f71019bed390b0cbbb06ab539057"
@@ -241,7 +241,7 @@
     "generic-refinement-lossless-template-1": {
       "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference and type-43 immediate lossless refinement, template 1; Poppler pdfimages raster and qpdf syntax check",
       "generator": "generate_jbig2_refinement_region_oracle.py",
-      "generator_sha256": "9f4199638c511b57a542429499d294d136eb9069de45629079859397dd256922",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
       "page_sha256": "0acb478d8dc36ea22ac98e4f2a076f29c27c74855fd2a32613c83131644a7f4b",
       "pdf_sha256": "d4db16e27bf3f82a1600abb18ef6e320f9802bc5f5d75bbd316c74aaa7293f2e",
       "samples_sha256": "b59db0067aa9dc81b8ad627b2a150310bb40f71019bed390b0cbbb06ab539057"
@@ -249,10 +249,58 @@
     "generic-refinement-adaptive-template-0": {
       "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference, type-40 first pass and type-42 second pass with template-0 AT1=(-2,-1), AT2=(1,0); Poppler pdfimages raster and qpdf syntax check",
       "generator": "generate_jbig2_refinement_region_oracle.py",
-      "generator_sha256": "9f4199638c511b57a542429499d294d136eb9069de45629079859397dd256922",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
       "page_sha256": "ddac9f8fed71d7db5097780beada22dafc1693c16287ed7a65b67d2b41e80b80",
       "pdf_sha256": "a71b6845afa8e37852701930b6a59ccc3e05bd67c7623802ddbe78235f0a6cac",
       "samples_sha256": "46d63adb36be2219ec8b9288963df0c27b597e2b77dfcbb4b1de9d32a17f761d"
+    },
+    "generic-refinement-origin-template-0": {
+      "origin": "Hand-assembled T.88 template 0 page-reference refinement. Two immediate type-42 passes at (0,0) over a 24x24 page; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
+      "page_sha256": "53d5936ae20844153e55ff029e33982fa937cfbb78526ab031ce5eb220c0d2a8",
+      "pdf_sha256": "2aa718246865198f323748df5bc0a1fe5e0cd18aecadcf470d5fee3a94518135",
+      "samples_sha256": "182f273e8f9da86b9be836c45d11cabe4fddd73d06a345fb57db2570bf174380"
+    },
+    "generic-refinement-origin-template-1": {
+      "origin": "Hand-assembled T.88 template 1 page-reference refinement. Two immediate type-42 passes at (0,0) over a 24x24 page; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
+      "page_sha256": "8af202289696d5b18e8d59b412222f1cbf72fb3b5d6e3074ac138dcbd14fe2c5",
+      "pdf_sha256": "9349c643843976fad0d8124747ebfa10eac6f122017b3b59a0c960ae82c544e0",
+      "samples_sha256": "7d9a17f18c064785453bff92cf3564de036d66d968edef020dea0e546553ccf0"
+    },
+    "generic-refinement-interior-template-0": {
+      "origin": "Hand-assembled T.88 template 0 page-reference refinement. Two immediate type-42 passes at (4,3); expected raster translated from the origin Poppler oracle, since Poppler REPLACE retains prior bits at this byte-aligned right edge",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
+      "page_sha256": "67f2455d9aca8ce2ff3f3fe5215d96b107471f8b4c643b73d4bb85b591c3ec04",
+      "pdf_sha256": "e7951eee1e4d2998ab6b237cf6474c2b5b5a3ef9a574eadcd599b43638aa0a3a",
+      "samples_sha256": "1047e016c15bdfd8686b15413689e68fc9d51794c9788aa0bc3a97bd6c4d473c"
+    },
+    "generic-refinement-interior-template-1": {
+      "origin": "Hand-assembled T.88 template 1 page-reference refinement. Two immediate type-42 passes at (4,3); expected raster translated from the origin Poppler oracle, since Poppler REPLACE retains prior bits at this byte-aligned right edge",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
+      "page_sha256": "ecb0ee33a556e3598199b49ac8a876aba7502191017570c6525595f0849e0398",
+      "pdf_sha256": "a6712e74e706a5f50f0b45ca6d6edfa88f40f334aa63930dfa8c0ce08be5293c",
+      "samples_sha256": "5441c36872f93c6729fc43b4bc568f81cfe4b18dcf3f932ac1340f346d75d41c"
+    },
+    "generic-refinement-edge-template-0": {
+      "origin": "Hand-assembled T.88 template 0 page-reference refinement. One immediate type-42 pass at (18,19) clipped by the right and bottom page edges; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
+      "page_sha256": "7e21169626cf1fa81644b8b6f17afdc9e66f1f0529f0565e2426deb0c3bda77e",
+      "pdf_sha256": "86101928c27aa55e65732742d3feb08bca9991562bf014239b7525f02b8d07a0",
+      "samples_sha256": "e3fe9109001184742359ddb4fe2def096cd1c680931ed702890068ccf0ef61c0"
+    },
+    "generic-refinement-edge-template-1": {
+      "origin": "Hand-assembled T.88 template 1 page-reference refinement. One immediate type-42 pass at (18,19) clipped by the right and bottom page edges; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "305820f387f7224bac072bfc688a5f21ec16ece086b41c54c091a888161f74a9",
+      "page_sha256": "cbda41fd77b9b407e70a037c25778b6eaf220b7939f7fbb8a838d031190322ee",
+      "pdf_sha256": "9af5964924f860b21fe9376c2ed80a77993e21918c6a3e0c841576d725793197",
+      "samples_sha256": "e3fe9109001184742359ddb4fe2def096cd1c680931ed702890068ccf0ef61c0"
     },
     "refinement-wide-template-0": {
       "origin": "Hand-assembled T.88 refinement, 6x6 reference expanded to12x12; RDX=-1,RDY=1; nominal or explicit non-nominal AT",

@@ -5563,6 +5563,59 @@ fn generic_refinement_templates_match_poppler_twelve_by_twelve_pixels() {
 }
 
 #[test]
+fn generic_refinement_shifted_and_clipped_regions_match_oracles() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let cases: [(&str, &[u8], &[u8]); 6] = [
+        (
+            "origin template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-origin-template-0-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-origin-template-0-samples.bin"),
+        ),
+        (
+            "origin template 1",
+            include_bytes!("fixtures/issue882/generic-refinement-origin-template-1-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-origin-template-1-samples.bin"),
+        ),
+        (
+            "interior template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-interior-template-0-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-interior-template-0-samples.bin"),
+        ),
+        (
+            "interior template 1",
+            include_bytes!("fixtures/issue882/generic-refinement-interior-template-1-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-interior-template-1-samples.bin"),
+        ),
+        (
+            "edge template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-edge-template-0-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-edge-template-0-samples.bin"),
+        ),
+        (
+            "edge template 1",
+            include_bytes!("fixtures/issue882/generic-refinement-edge-template-1-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-edge-template-1-samples.bin"),
+        ),
+    ];
+    for (label, stream, expected) in cases {
+        let mut complete = stream.to_vec();
+        complete.extend_from_slice(&[0, 0, 0, 3, 49, 0, 1, 0, 0, 0, 0]);
+        let decoded = decode_embedded(&complete, &[], DecodeLimits::default()).unwrap();
+        let page = &decoded.pages[0];
+        assert_eq!((page.width, page.height), (24, 24), "{label}");
+        assert_eq!(expected.len(), 72, "{label}");
+        assert_eq!(
+            page.pixels,
+            PagePixels::Bilevel {
+                data: expected.to_vec()
+            },
+            "{label}"
+        );
+    }
+}
+
+#[test]
 fn auxiliary_refinement_pdf_filter_matches_poppler_oracle() {
     use oxidize_pdf::parser::{
         filters::decode_stream_with_limit,
