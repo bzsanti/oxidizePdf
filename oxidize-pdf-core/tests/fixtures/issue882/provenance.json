@@ -567,6 +567,21 @@
       "pdf_samples_hex": "00",
       "oracles": "qpdf --check accepts the generated PDF; Poppler 24.02.0 pdftoppm -r 72 -mono -singlefile emits P4 8x1 with raster 00. The separate unknown-height variant is covered only by T.88 7.4.8.6 and the public Rust contract, because Poppler reports invalid width/height for it."
     },
+    "jbig2-annex-h-arithmetic-pattern-matrix": {
+      "origin": "Annex H arithmetic pattern dictionary from annex-h-halftone-page.jb2, template selector varied 0-3; project-written C generator uses libtiff Group 4 to encode four Gray-code planes selecting pattern indices 0..15 exactly once in a 64x4 page. The project Python generator wraps the unchanged Annex H MQ payload and the planes as JBIG2/PDF.",
+      "license": "MIT for the new generators and MMR planes; Annex H sample provenance is recorded under annex-h",
+      "mmr_generator": "generate_jbig2_pattern_matrix_planes.c",
+      "mmr_generator_sha256": "078437bfe68125cc58ca19a97dda6d1ddede042816728e613a7a79733d717966",
+      "pdf_generator": "generate_jbig2_pattern_matrix_oracle.py",
+      "pdf_generator_sha256": "1e10ca89aaca51bde728ba606913c007130b2e9e872871822f537b86eb6e8f46",
+      "plane_sha256_descending_bit_order": ["c7fe98fb6349935bc3fc3793b086fe082d7c39a0e6d780569aaa595c49d9d668", "f9ce27081f4013909332f99b276087b816c038d9f438db277297012c5500847f", "93e73adc940932274b7c2ce1025e1c6e7c058cbd1731396ca884a53597bf1f89", "ef7ccef298325545dfbae6ca4761bb613bd36330f5dc07dc6757c9e91c540da8"],
+      "pdf_sha256_template_0_to_3": ["a0fb1b9fc3d885994748a5df69e47b5f9ed3e23bcd83b1eace6370e499460b0f", "7f7a99460df4d6621a0e010cebf777f95d7ff82828d3a35c1ba3f64b31f7d87b", "29f4fcc7cedf53b80a382b36d999bd420d1bcc1bc3443078537c5d3e3c59c41e", "000b1283a0020dfcf49246195a0760eb044ea4226eb290ff28a7100b7ee2343e"],
+      "pbm_sha256_template_0_to_3": ["719e0593258afa12c141f5d4c0238aebb9e3cfe979df130e1fca34896db86b07", "0e46a624a6848fded07493aa5a88636c8cac8c0a5ed3b3e25f96c357db6a4098", "df916d6dfa28629918430af910ddfafaf8c666a3a5682c2d532c56e28abb6ea0", "05af733022906dc9fe285c9c1c7ef24c09cfa4fbd5523fb045ff939a1b140b25"],
+      "dimensions": [64, 4],
+      "patterns": 16,
+      "pattern_dimensions": [4, 4],
+      "oracle_scope": "qpdf --check validates all four generated PDFs. Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e produce identical 40-byte PBMs for each template. The Rust unit test compares every pixel of each of 16 decoded pattern bitmaps against its corresponding 4x4 cell in those PBMs; the four Poppler PBMs are versioned. The MMR plane strips and generators reproduce the mapping and the PDFs."
+    },
     "jbig2-three-rectangular-mmr-patterns": {
       "origin": "Project-generated collective bitmap of three 2x3 patterns (white, black, diagonal), encoded by libtiff Group 4; two 3x1 planes encode halftone indices [2,0,1] in Gray code. generate_jbig2_three_patterns_mmr.c and generate_jbig2_three_patterns_oracle.py reproduce the streams and PDF.",
       "license": "MIT (original project generators and bitmaps)",

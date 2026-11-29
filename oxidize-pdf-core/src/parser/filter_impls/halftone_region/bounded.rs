@@ -512,6 +512,121 @@ mod tests {
     }
 
     #[test]
+    fn annex_h_arithmetic_templates_match_each_pattern_from_two_decoders() {
+        let annex = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/annex-h-halftone-page.jb2"
+        ));
+        let oracles: [&[u8]; 4] = [
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/pattern-matrix-template-0.pbm"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/pattern-matrix-template-1.pbm"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/pattern-matrix-template-2.pbm"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/pattern-matrix-template-3.pbm"
+            )),
+        ];
+        for (template, oracle) in oracles.into_iter().enumerate() {
+            assert_eq!(&oracle[..8], b"P4\n64 4\n");
+            assert_eq!(oracle.len(), 40);
+            let mut encoded = annex[131..159].to_vec();
+            encoded[0] = (template as u8) << 1;
+            let flags = PatternDictFlags::from_bytes(&encoded).unwrap();
+            let mut budget =
+                DecodeBudget::configured(DecodeLimits::default(), encoded.len()).unwrap();
+            let dictionary = decode_patterns(&encoded[7..], &flags, &mut budget).unwrap();
+            assert_eq!(dictionary.pattern_count(), 16);
+            for index in 0..16 {
+                let pattern = dictionary.get_pattern(index).unwrap();
+                assert_eq!((pattern.width(), pattern.height()), (4, 4));
+                for y in 0..4 {
+                    for x in 0..4 {
+                        let page_x = index * 4 + x;
+                        let byte = oracle[8 + y * 8 + page_x / 8];
+                        let expected = (byte >> (7 - page_x % 8)) & 1;
+                        assert_eq!(
+                            pattern.get_pixel(x as u32, y as u32),
+                            expected,
+                            "template {template}, pattern {index}, ({x},{y})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn arithmetic_pattern_dictionary_charges_collective_decode_and_split_work() {
+        let data = [0xff, 0xac];
+        let flags = PatternDictFlags {
+            uses_mmr: false,
+            template: Template::Template3,
+            pattern_width: 1,
+            pattern_height: 1,
+            gray_max: 0,
+        };
+        for (limit, succeeds) in [(2, false), (3, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: limit,
+                    ..DecodeLimits::default()
+                },
+                data.len(),
+            )
+            .unwrap();
+            let result = decode_patterns(&data, &flags, &mut budget);
+            if succeeds {
+                assert_eq!(result.unwrap().get_pattern(0).unwrap().data(), &[0x80]);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn annex_h_pattern_dictionary_requires_exact_mq_termination() {
+        let annex = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/annex-h-halftone-page.jb2"
+        ));
+        let payload = &annex[131..159];
+        let flags = PatternDictFlags::from_bytes(payload).unwrap();
+        let valid = &payload[7..];
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), valid.len()).unwrap();
+        let expected = decode_patterns(valid, &flags, &mut budget).unwrap();
+        let finite = &valid[..valid.len() - 1]; // Final FF without explicit AC.
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), finite.len()).unwrap();
+        let decoded = decode_patterns(finite, &flags, &mut budget).unwrap();
+        for index in 0..16 {
+            assert_eq!(
+                decoded.get_pattern(index).unwrap().data(),
+                expected.get_pattern(index).unwrap().data()
+            );
+        }
+        let trailing = [valid, &[0x5a]].concat();
+        for malformed in [&valid[..valid.len() - 2], trailing.as_slice()] {
+            let mut budget =
+                DecodeBudget::configured(DecodeLimits::default(), malformed.len()).unwrap();
+            assert!(decode_patterns(malformed, &flags, &mut budget).is_err());
+        }
+    }
+
+    #[test]
     fn pattern_dictionary_accepts_maximum_width_and_height() {
         // Every T.6 V(0) code is one bit and copies an all-white reference row.
         // The last of 255 codes shares its byte with the unused fill bit.
