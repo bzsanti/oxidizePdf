@@ -1724,6 +1724,43 @@ mod tests {
     }
 
     #[test]
+    fn bounded_ccitt_group3_mixed_rows_match_independent_encoder_in_public_filter() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(4));
+        params.insert("Columns".into(), PdfObject::Integer(16));
+        params.insert("Rows".into(), PdfObject::Integer(4));
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params.clone()));
+
+        // OxiArc oxiarc-tiff 0.4.2, T.4 Group 3 mixed rows with the
+        // uncompressed extension enabled. The source pixels are independent.
+        let encoded = [
+            0x00, 0x18, 0x07, 0xd5, 0x2a, 0x81, 0x00, 0x0a, 0xed, 0xdc, 0x00, 0x50, 0xc3, 0x80,
+            0x08, 0x0f, 0x99, 0x66, 0x02,
+        ];
+        let expected = [0xaa, 0x55, 0xcc, 0x33, 0xf0, 0x0f, 0x99, 0x66];
+        assert_eq!(
+            decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 8).unwrap(),
+            expected
+        );
+        assert!(decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 7).is_err());
+
+        params.insert("K".into(), PdfObject::Integer(i64::MAX));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        assert_eq!(
+            decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 8).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
     fn bounded_ccitt_group4_uncompressed_exit_crosses_rows_in_public_filter() {
         let mut dict = PdfDictionary::new();
         dict.insert(

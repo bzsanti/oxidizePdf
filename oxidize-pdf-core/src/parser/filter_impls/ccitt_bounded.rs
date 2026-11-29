@@ -1921,6 +1921,80 @@ mod tests {
     }
 
     #[test]
+    fn group3_2d_all_vertical_offsets_move_both_reference_edges() {
+        // T.4 Table 4: the reference row has black pixels [6,10). Two
+        // vertical codes shift its first and second transitions together.
+        let mut params = parameters(2);
+        params.insert("Columns".into(), PdfObject::Integer(16));
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        for (offset, word) in [
+            (-3, "0000010"),
+            (-2, "000010"),
+            (-1, "010"),
+            (0, "1"),
+            (1, "011"),
+            (2, "000011"),
+            (3, "0000011"),
+        ] {
+            let encoded = encoded_bits(&format!(
+                "0000000000011{}0000000000010{}{}1",
+                "11100111110", // 1D: white 6, black 4, white 6.
+                word,
+                word
+            ));
+            let mut expected = [0u8; 4];
+            expected[..2].copy_from_slice(&[0x03, 0xc0]);
+            for x in (6 + offset)..(10 + offset) {
+                expected[2 + x as usize / 8] |= 0x80 >> (x as usize % 8);
+            }
+            assert_eq!(
+                decode(&encoded, Some(&params), expected.len())
+                    .unwrap_or_else(|error| panic!("vertical offset {offset}: {error}")),
+                expected,
+                "vertical offset {offset}"
+            );
+        }
+    }
+
+    #[test]
+    fn group3_2d_pass_skips_the_reference_black_run() {
+        let mut params = parameters(1);
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        let encoded = encoded_bits(concat!(
+            "0000000000011", // 1D: EOL + tag.
+            "1000111000",    // White 3, black 2, white 3.
+            "0000000000010", // 2D: EOL + tag.
+            "0001",          // Pass: skip reference black [3,5).
+            "1"              // V(0): finish the white row.
+        ));
+        assert_eq!(decode(&encoded, Some(&params), 2).unwrap(), [0x18, 0x00]);
+    }
+
+    #[test]
+    fn group3_2d_rejects_vertical_and_horizontal_runs_past_columns() {
+        let mut params = parameters(1);
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        let first = "000000000001110011"; // EOL + 1D tag + white run 8.
+        for (mode, expected_error) in [
+            ("011", "vertical transition outside row"),
+            ("00110011010", "horizontal second run"),
+            (
+                "000000000000",
+                "unexpected end marker or unsupported 2D extension",
+            ),
+        ] {
+            let encoded = encoded_bits(&format!("{first}0000000000010{mode}"));
+            let error = decode(&encoded, Some(&params), 2).unwrap_err();
+            assert!(
+                error.to_string().contains(expected_error),
+                "mode={mode}: {error}"
+            );
+        }
+    }
+
+    #[test]
     fn group3_2d_uncompressed_extension_decodes_t4_exit_codes() {
         let mut params = parameters(2);
         params.insert("EndOfLine".into(), PdfObject::Boolean(true));
@@ -2168,20 +2242,14 @@ mod tests {
         params.insert("Rows".into(), PdfObject::Integer(8));
         params.insert("EndOfLine".into(), PdfObject::Boolean(true));
         params.insert("BlackIs1".into(), PdfObject::Boolean(true));
-        assert_eq!(
-            decode(&encoded, Some(&params), expected.len()).unwrap(),
-            expected
-        );
-        params.insert("K".into(), PdfObject::Integer(1));
-        assert_eq!(
-            decode(&encoded, Some(&params), expected.len()).unwrap(),
-            expected
-        );
-        params.insert("K".into(), PdfObject::Integer(4));
-        assert_eq!(
-            decode(&encoded, Some(&params), expected.len()).unwrap(),
-            expected
-        );
+        for k in [1, 2, 4, 8, i64::MAX] {
+            params.insert("K".into(), PdfObject::Integer(k));
+            assert_eq!(
+                decode(&encoded, Some(&params), expected.len()).unwrap(),
+                expected,
+                "K={k}"
+            );
+        }
         assert!(decode(&encoded, Some(&params), expected.len() - 1).is_err());
     }
 

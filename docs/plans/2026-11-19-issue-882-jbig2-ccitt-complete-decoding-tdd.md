@@ -2705,7 +2705,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 3 | JBG-02 | JBG-01 | Demostrado el 2026-11-24; ver las cinco filas de evidencia siguientes. | Referencias válidas/inválidas de §7.3.1, límites de numeración y errores exactos. |
 | 4 | JBG-09 | JBG-01/02 | Demostrado el 2026-11-24; ver las cinco filas de evidencia siguientes. | 498 vectores normativos, tipo 53, escapes y referencias inválidas. |
 | 5 | JBG-10 | JBG-01/02/09 | Demostrado el 2026-11-29; ver las cinco filas de evidencia siguientes. | Annex A/E, reset/persistencia, predicción y truncamiento con oráculo. |
-| 6 | CCF-02 | CCF-01 | Pendiente: modos T.4 y extensión sin compresión. | Pass/H/V, K, errores de fila y píxeles frente a decoder independiente. |
+| 6 | CCF-02 | CCF-01/JBG-10 | Demostrado el 2026-11-29; ver las cinco filas de evidencia siguientes. | Pass/H/V, K, errores de fila y píxeles frente a decoder independiente. |
 | 7 | CCF-03 | CCF-02 | Pendiente: cruce de filas T.6 sin segundo decoder conforme confirmado; bloqueo de oráculo documentado. | Resolver discrepancia de extensión y completar EOFB/modos/límites con píxeles independientes. |
 | 8 | CCF-04 | CCF-01/02/03 | Pendiente: parámetros, RTC, recuperación y alineación combinados. | Tipos/rangos/defaults, filas dañadas, referencias posteriores y bytes exactos. |
 | 9 | CCF-05 | CCF-01/02/03/04 | Pendiente: topes y trabajo/carga de todas las rutas. | Límite exacto/uno menos de entrada, scratch, output, recovery y EOD. |
@@ -2839,3 +2839,16 @@ rechazo original y corrige solo ese byte a asociación 0. El bloque MQ
 las ocho filas del BMP; desactivar TPGDON cambia la salida, los cinco
 cortes anteriores a `FF` fallan y el flush finito sin `AC` reproduce los
 mismos píxeles. Esta evidencia sustituye el intento descartado anterior.
+
+### CCF-02: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia requerida para cerrarlo |
+|---|---|---|
+| Modos pass, horizontal y vertical ±0–3 | Demostrado: `group3_2d_all_vertical_offsets_move_both_reference_edges` contrasta los siete códigos T.4 con dos transiciones desplazadas y píxeles exactos; `group3_2d_pass_skips_the_reference_black_run` verifica pass y V(0); `group3_mixed_accepts_optional_eol_when_end_of_line_is_false` cubre horizontal. Los 60 strips Group 3 2D del corpus libtiff añaden cambios de referencia, anchura, alineación y patrones variados. | Ninguno. |
+| Mezcla 1D/2D y `K` positivo | Demostrado: `group3_2d_matches_libtiff_mixed_rows` compara ocho filas de libtiff con `K=1/2/4/8/i64::MAX`; la ruta pública repite `K=4/i64::MAX`. El lector usa la misma vía etiquetada para todo `K>0`; `group3_2d_first_row_and_run_lengths_are_checked` exige primera fila 1D, y se rechazan selector reservado y marcador inesperado. | Ninguno. |
+| EOL/EOB y frontera de fila | Demostrado: `group3_end_of_block_uses_six_eol_tag_words_for_mixed_mode`, `group3_rtc_requires_consecutive_eol_words_after_initial_fill` y los tests de EOL opcional/fill cubren marcadores y alineación. `group3_2d_rejects_vertical_and_horizontal_runs_past_columns` comprueba sobrepaso, y `group3_uncompressed_exit_at_row_end_resets_next_row_color` prueba el comienzo blanco de la fila siguiente. El corpus libtiff de ocho filas comprueba cierre antes de cada EOL. | Ninguno. |
+| Extensión T.4 sin compresión | Demostrado: `group3_2d_uncompressed_extension_decodes_t4_exit_codes` usa entrada, salida, selector reservado y patrón que cruza fila según tablas 4/5; `group3_uncompressed_exit_at_row_end_resets_next_row_color` verifica salida exacta; `uncompressed_rows_match_independent_tiff_encoder` contrasta cuatro filas de OxiArc. | Ninguno. |
+| Oráculo y regresión | Demostrado: [T.4 (07/2003), tablas 4/5](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.4-200307-I%21%21PDF-E&lang=e&type=items) para palabras normativas; libtiff 4.5.1 aporta 60 strips mixtos independientes y OxiArc 0.4.2 aporta el modo sin compresión. `bounded_ccitt_group3_mixed_rows_match_independent_encoder_in_public_filter` verifica los ocho bytes por filtro PDF con límite exacto/uno menos. Regresión final: 54/54 `ccitt_bounded::tests`, prueba pública focal, formato y diff. | Ninguno. |
+
+CCF-02 queda cerrado con estas cinco filas. El siguiente criterio activo es
+CCF-03; la suite completa permanece reservada para la puerta final.
