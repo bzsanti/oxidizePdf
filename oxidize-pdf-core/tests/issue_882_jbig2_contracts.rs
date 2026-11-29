@@ -5436,6 +5436,82 @@ fn generic_refinement_segments_decode_against_the_page_buffer() {
 }
 
 #[test]
+fn generic_refinement_templates_match_poppler_twelve_by_twelve_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::{
+        filters::decode_stream_with_limit,
+        objects::{PdfDictionary, PdfName, PdfObject},
+        ParseOptions,
+    };
+
+    let cases: [(&str, &[u8], &[u8], u8); 6] = [
+        (
+            "page template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-page-template-0-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-page-template-0-samples.bin"),
+            2,
+        ),
+        (
+            "page template 1",
+            include_bytes!("fixtures/issue882/generic-refinement-page-template-1-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-page-template-1-samples.bin"),
+            2,
+        ),
+        (
+            "chain template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-chain-template-0-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-chain-template-0-samples.bin"),
+            4,
+        ),
+        (
+            "chain template 1",
+            include_bytes!("fixtures/issue882/generic-refinement-chain-template-1-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-chain-template-1-samples.bin"),
+            4,
+        ),
+        (
+            "lossless template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-lossless-template-0-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-lossless-template-0-samples.bin"),
+            3,
+        ),
+        (
+            "lossless template 1",
+            include_bytes!("fixtures/issue882/generic-refinement-lossless-template-1-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-lossless-template-1-samples.bin"),
+            3,
+        ),
+    ];
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    for (label, stream, expected, end_number) in cases {
+        let mut complete = stream.to_vec();
+        complete.extend_from_slice(&[0, 0, 0, end_number, 49, 0, 1, 0, 0, 0, 0]);
+        let document = decode_embedded(&complete, &[], DecodeLimits::default()).unwrap();
+        assert_eq!(
+            (document.pages[0].width, document.pages[0].height),
+            (12, 12),
+            "{label}"
+        );
+        assert_eq!(
+            document.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: expected.to_vec()
+            },
+            "{label}"
+        );
+        assert_eq!(
+            decode_stream_with_limit(stream, &dict, &ParseOptions::default(), 24).unwrap(),
+            expected.iter().map(|value| !value).collect::<Vec<_>>(),
+            "PDF samples for {label}"
+        );
+    }
+}
+
+#[test]
 fn auxiliary_refinement_pdf_filter_matches_poppler_oracle() {
     use oxidize_pdf::parser::{
         filters::decode_stream_with_limit,
