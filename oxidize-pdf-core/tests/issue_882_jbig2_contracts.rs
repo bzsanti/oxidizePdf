@@ -4521,6 +4521,57 @@ fn huffman_multi_export_keeps_referred_symbol_order() {
 }
 
 #[test]
+fn arithmetic_generic_typical_prediction_matches_independent_encoder_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits, PagePixels};
+
+    // jbig2enc 0.29 -d on ITU sample Sym000.bmp (5x8); the source BMP has
+    // top-down black-pixel bytes F0 88 88 88 F0 80 80 80.
+    let mut file = include_bytes!("fixtures/issue882/arithmetic-tpgd-jbig2enc.jb2").to_vec();
+    assert!(decode_file(&file, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("invalid segment page association"));
+    file[103] = 0; // jbig2enc incorrectly associates EOF with page 1.
+    let decoded = decode_file(&file, DecodeLimits::default()).unwrap();
+    assert_eq!(decoded.pages.len(), 1);
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (5, 8));
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![0xf0, 0x88, 0x88, 0x88, 0xf0, 0x80, 0x80, 0x80]
+        }
+    );
+
+    let mut without_prediction = file.clone();
+    without_prediction[71] &= !8;
+    assert_ne!(
+        decode_file(&without_prediction, DecodeLimits::default())
+            .map(|document| document.pages[0].pixels.clone())
+            .ok(),
+        Some(decoded.pages[0].pixels.clone())
+    );
+
+    // The six-byte MQ block ends FF AC. Every earlier cut loses termination.
+    for cut in 0..5 {
+        let mut truncated = file[..80 + cut].to_vec();
+        truncated[50..54].copy_from_slice(&(26 + cut as u32).to_be_bytes());
+        truncated.extend_from_slice(&file[86..]);
+        assert!(
+            decode_file(&truncated, DecodeLimits::default()).is_err(),
+            "MQ cut {cut}"
+        );
+    }
+    // The final FF also provides the finite termination form without AC.
+    let mut finite = file[..85].to_vec();
+    finite[50..54].copy_from_slice(&31u32.to_be_bytes());
+    finite.extend_from_slice(&file[86..]);
+    assert_eq!(
+        decode_file(&finite, DecodeLimits::default()).unwrap().pages[0].pixels,
+        decoded.pages[0].pixels
+    );
+}
+
+#[test]
 fn arithmetic_iaex_exports_multiple_referred_symbols_in_order() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 

@@ -2704,7 +2704,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 2 | JBG-01 | Ninguna | Demostrado el 2026-11-23; ver las cinco filas de evidencia siguientes. | Organizaciones y flags, cabeceras normativas, retención, longitudes determinadas/indeterminadas y píxeles `jbig2dec`. |
 | 3 | JBG-02 | JBG-01 | Demostrado el 2026-11-24; ver las cinco filas de evidencia siguientes. | Referencias válidas/inválidas de §7.3.1, límites de numeración y errores exactos. |
 | 4 | JBG-09 | JBG-01/02 | Demostrado el 2026-11-24; ver las cinco filas de evidencia siguientes. | 498 vectores normativos, tipo 53, escapes y referencias inválidas. |
-| 5 | JBG-10 | JBG-01/02/09 | En curso: conciliar estados MQ, IA/IAID, contextos y terminación. | Annex A/E, reset/persistencia, predicción y truncamiento con oráculo. |
+| 5 | JBG-10 | JBG-01/02/09 | Demostrado el 2026-11-29; ver las cinco filas de evidencia siguientes. | Annex A/E, reset/persistencia, predicción y truncamiento con oráculo. |
 | 6 | CCF-02 | CCF-01 | Pendiente: modos T.4 y extensión sin compresión. | Pass/H/V, K, errores de fila y píxeles frente a decoder independiente. |
 | 7 | CCF-03 | CCF-02 | Pendiente: cruce de filas T.6 sin segundo decoder conforme confirmado; bloqueo de oráculo documentado. | Resolver discrepancia de extensión y completar EOFB/modos/límites con píxeles independientes. |
 | 8 | CCF-04 | CCF-01/02/03 | Pendiente: parámetros, RTC, recuperación y alineación combinados. | Tipos/rangos/defaults, filas dañadas, referencias posteriores y bytes exactos. |
@@ -2804,20 +2804,38 @@ JBG-10; la suite completa permanece reservada para la puerta final.
 
 | Caso del contrato | Estado actual | Evidencia requerida para cerrarlo |
 |---|---|---|
-| Estados y transiciones MQ de T.88 Annex E | Demostrado en el núcleo: `all_mq_probability_states_match_external_itu_transitions` contrasta 188 casos externos (47 estados × 2 MPS × 2 vías); H.2 verifica 256 decisiones, rutas normal/estricta y byte stuffing. | Conciliar la integración con las rutas de segmento antes del cierre integral. |
-| Enteros IA, OOB e IAID de Annex A | Demostrado en el núcleo: `annex_a_checked_integer_decoder_preserves_full_magnitude` recorre los seis rangos, signo, OOB y límites; `annex_a_iaid_matches_independent_context_paths` verifica 1/3/9/25 bits, extremos, repetición de símbolos y terminación exacta. Anchura 0, >32 y almacén insuficiente no consumen datos; texto/diccionario usan contextos separados. | Conciliar el uso de IA/IAID por las rutas públicas antes del cierre integral. |
-| Reseteo y persistencia de contextos | Parcial: pruebas de diccionario y texto ejercitan retención de contextos y export runs IAEX. | Distinguir reinicio, reutilización permitida y referencias de segmento en flujo público. |
-| Predicción y terminación finita | Parcial: Annex H.2 y 266 casos MQ finitos del encoder ITU pasan; `annex_h2_byte_prefixes_cannot_reproduce_the_complete_block` comprueba que ningún corte previo al flush reproduce y termina el bloque H.2 completo. Las rutas genéricas/refinamiento e indeterminadas tienen pruebas. | Conciliar predicción típica, truncamiento de bloques de segmento y terminación exacta con salida/píxeles independientes. |
-| Oráculo y regresión | Pendiente de conciliación. | Norma Annex A/E, encoder ITU y pruebas focales/públicas sobre el estado final; registrar límites del oráculo TT3/TT4/TT5/TT7. |
+| Estados y transiciones MQ de T.88 Annex E | Demostrado: `all_mq_probability_states_match_external_itu_transitions` contrasta 188 casos externos (47 estados × 2 MPS × 2 vías); H.2 verifica 256 decisiones, rutas normal/estricta y byte stuffing. Los contratos públicos de región genérica, texto y diccionario ejercitan esas transiciones en segmentos reales con rasters independientes. | Ninguno. |
+| Enteros IA, OOB e IAID de Annex A | Demostrado: `annex_a_checked_integer_decoder_preserves_full_magnitude` recorre los seis rangos, signo, OOB y límites; `annex_a_iaid_matches_independent_context_paths` verifica 1/3/9/25 bits, extremos, repetición de símbolos y terminación exacta. Anchura 0, >32 y almacén insuficiente no consumen datos; `arithmetic_iaex_exports_multiple_referred_symbols_in_order` y los contratos de texto/diccionario prueban su integración pública. | Ninguno. |
+| Reseteo y persistencia de contextos | Demostrado: `symbol_dictionary_reuses_only_retained_bitmap_contexts` y `symbol_dictionary_reuses_retained_refinement_contexts` comparan salida con y sin SDCONTEXTUSED, exigen SDCONTEXTRETAINED en el origen y rechazan contextos incompatibles. Los enteros de Annex A retienen sus contextos entre valores del mismo flujo y los decodificadores de texto/diccionario crean almacenes separados. | Ninguno. |
+| Predicción y terminación finita | Demostrado: 266 casos MQ finitos del encoder ITU y H.2 pasan; ningún corte anterior al flush reproduce H.2 completo. `arithmetic_generic_typical_prediction_matches_independent_encoder_pixels` contrasta ocho filas TPGD con el BMP de entrada, rechaza desactivar la predicción, cubre cada corte anterior a `FF`, acepta flush finito y `FF AC`. `generic_refinement_segments_decode_against_the_page_buffer` cubre TPGRON. | Ninguno; geometrías, plantillas y variaciones de cada región se cierran en JBG-03/04. |
+| Oráculo y regresión | Demostrado: [T.88 Annex A/E](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-200002-S%21%21PDF-E&lang=e&type=items), 188 trazas de transición y 266 bloques finitos del encoder ITU, H.2, vectores IA/IAID independientes, y BMP TPGD de `jbig2enc` 0.29. La limitación del software de muestra ITU para TPGD queda acotada abajo; sus TT3/TT4/TT5/TT7 no se usan como oráculo de exportación IAEX. Regresión final: 40/40 pruebas `mq_coder`, 124/124 contratos públicos, `cargo fmt --all -- --check` y `git diff --check`. | Ninguno. |
 
-No se iniciará CCF-02 hasta cerrar todas estas filas.
+JBG-10 queda cerrado con estas cinco filas. El siguiente criterio activo es
+CCF-02; la suite completa permanece reservada para la puerta final.
 
 Intento de oráculo TPGD (2026-11-24): el ejecutable de muestra ITU 2018 codificó
 el BMP `Sym000.bmp` (5×8, plantilla 3, TPGDON=1), pero su archivo declaró
 un operador de región distinto del valor por defecto sin habilitar el override
-de página. Corregido solo ese flag en memoria, el bloque aritmético quedó
-`FF FF 7F 00`: incluye un marcador interior y carece de la terminación
+de página. Corregido solo ese flag en memoria, el bloque aritmético real,
+tras los dos bytes de AT `(3,-1)`, es `FF 7F 00`: carece de la terminación
 exigida por [T.88 Annex E.2.9](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-200002-S%21%21PDF-E&lang=e&type=items).
-Se verificó el rechazo por ambas causas y se
-descartó el vector; no se usa como oráculo positivo ni se relaja la validación
-para aceptarlo. Predicción típica sigue pendiente de un vector conforme.
+Se verificó el rechazo por ambas causas y se descartó el vector original;
+no se relaja la validación para aceptarlo. Sustituir solo el último `00` por
+`FF` o `FF AC` permitió decodificar, pero produjo filas
+`00 58 58 F8 F8 78 78 80`, distintas del BMP de entrada
+`F0 88 88 88 F0 80 80 80`. El propio decodificador de muestra produjo
+`00 58 58 00 00 B0 B0 00` sobre el archivo original. Ninguna de esas
+salidas sirve como oráculo positivo de predicción típica; hace falta otro
+vector conforme e independiente.
+
+Oráculo TPGD conforme: `jbig2enc` 0.29 (`jbig2 -d Sym000.bmp`) produjo
+`arithmetic-tpgd-jbig2enc.jb2` (SHA-256
+`549c0e68966f9fe5c101033a98099e34093499f6ed9408c1b1e71d79c`)
+desde el BMP de muestra ITU (SHA-256
+`1c5b1e3f67a9eee42d860ebcb5669ba3c4741c1783479d571c3909cbb768395f`).
+El codificador escribió EOF asociado a página 1; el contrato verifica el
+rechazo original y corrige solo ese byte a asociación 0. El bloque MQ
+`08 2E 04 D7 FF AC` y TPGDON permanecen intactos. La ruta pública entrega
+las ocho filas del BMP; desactivar TPGDON cambia la salida, los cinco
+cortes anteriores a `FF` fallan y el flush finito sin `AC` reproduce los
+mismos píxeles. Esta evidencia sustituye el intento descartado anterior.
