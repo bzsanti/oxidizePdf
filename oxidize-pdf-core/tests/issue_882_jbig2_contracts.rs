@@ -5230,6 +5230,38 @@ fn halftone_region_rejects_non_pattern_and_missing_references() {
 }
 
 #[test]
+fn overlapping_halftone_operators_match_poppler_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let source = include_bytes!("fixtures/issue882/halftone-overlap-base.jb2");
+    assert_eq!((source.len(), source[81]), (117, 1));
+    // Poppler 24.02.0 decodes the ten PDFs produced by the adjacent oracle
+    // generator to P4 1x1 rasters. jbig2dec 0.20 agrees in eight cases; it
+    // returns black for XOR/XNOR with initial 1, contrary to the truth table.
+    for (operator, from_zero, from_one) in [
+        (0u8, 0x80, 0x80), // OR
+        (1, 0, 0),         // AND
+        (2, 0x80, 0),      // XOR
+        (3, 0x80, 0),      // XNOR
+        (4, 0x80, 0x80),   // REPLACE
+    ] {
+        for (initial, expected) in [(0u8, from_zero), (1, from_one)] {
+            let mut stream = source.to_vec();
+            stream[81] = 1 | operator << 4 | initial << 7;
+            let decoded = decode_embedded(&stream, &[], DecodeLimits::default()).unwrap();
+            assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (1, 1));
+            assert_eq!(
+                decoded.pages[0].pixels,
+                PagePixels::Bilevel {
+                    data: vec![expected]
+                },
+                "operator={operator}, initial={initial}"
+            );
+        }
+    }
+}
+
+#[test]
 fn annex_h_halftone_shifted_grid_matches_poppler_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     use sha2::{Digest, Sha256};
@@ -5455,6 +5487,38 @@ fn annex_h_pattern_dictionary_templates_match_two_decoders() {
         assert_eq!(
             format!("{:x}", Sha256::digest(data)),
             digest,
+            "template {template}"
+        );
+    }
+}
+
+#[test]
+fn four_mmr_halftone_planes_render_all_sixteen_arithmetic_patterns() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let streams: [&[u8]; 4] = [
+        include_bytes!("fixtures/issue882/pattern-matrix-template-0.jb2"),
+        include_bytes!("fixtures/issue882/pattern-matrix-template-1.jb2"),
+        include_bytes!("fixtures/issue882/pattern-matrix-template-2.jb2"),
+        include_bytes!("fixtures/issue882/pattern-matrix-template-3.jb2"),
+    ];
+    let oracles: [&[u8]; 4] = [
+        include_bytes!("fixtures/issue882/pattern-matrix-template-0.pbm"),
+        include_bytes!("fixtures/issue882/pattern-matrix-template-1.pbm"),
+        include_bytes!("fixtures/issue882/pattern-matrix-template-2.pbm"),
+        include_bytes!("fixtures/issue882/pattern-matrix-template-3.pbm"),
+    ];
+    for (template, (stream, oracle)) in streams.into_iter().zip(oracles).enumerate() {
+        assert_eq!(&oracle[..8], b"P4\n64 4\n");
+        let page = &decode_embedded(stream, &[], DecodeLimits::default())
+            .unwrap_or_else(|error| panic!("template {template}: {error}"))
+            .pages[0];
+        assert_eq!((page.width, page.height), (64, 4));
+        assert_eq!(
+            page.pixels,
+            PagePixels::Bilevel {
+                data: oracle[8..].to_vec()
+            },
             "template {template}"
         );
     }

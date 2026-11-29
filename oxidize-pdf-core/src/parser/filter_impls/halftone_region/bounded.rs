@@ -841,6 +841,56 @@ mod tests {
     }
 
     #[test]
+    fn single_pattern_grid_charges_each_overlapping_placement_and_rejects_huge_grid() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        let mut black = Bitmap::new(1, 1).unwrap();
+        black.set_pixel(0, 0, 1);
+        patterns.patterns.push(black);
+        let flags = HalftoneRegionFlags {
+            grid_width: 2,
+            grid_height: 1,
+            grid_vector_x: 0,
+            ..HalftoneRegionFlags::default()
+        };
+        // Two grid scans, one output pixel, two overlapping placements.
+        for (limit, succeeds) in [(4, false), (5, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: limit,
+                    ..DecodeLimits::default()
+                },
+                0,
+            )
+            .unwrap();
+            let result = decode_halftone(&[], 1, 1, &flags, &patterns, &mut budget);
+            if succeeds {
+                assert_eq!(result.unwrap().data(), &[0x80]);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+            }
+        }
+        let huge = HalftoneRegionFlags {
+            grid_width: u32::MAX,
+            grid_height: u32::MAX,
+            ..flags
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 0).unwrap();
+        assert!(matches!(
+            decode_halftone(&[], 1, 1, &huge, &patterns, &mut budget),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Work,
+                ..
+            })
+        ));
+    }
+
+    #[test]
     fn skipped_halftone_grid_charges_mask_and_render_scans() {
         let mut patterns = PatternDictionary::new(1, 1);
         patterns.patterns.push(Bitmap::new(1, 1).unwrap());
@@ -937,6 +987,30 @@ mod tests {
     }
 
     #[test]
+    fn fractional_rotated_skip_decodes_only_the_visible_cell() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let mut black = Bitmap::new(1, 1).unwrap();
+        black.set_pixel(0, 0, 1);
+        patterns.patterns.push(black);
+        let flags = HalftoneRegionFlags {
+            enable_skip: true,
+            grid_width: 2,
+            grid_height: 2,
+            grid_offset_x: -128,
+            grid_offset_y: -128,
+            grid_vector_x: 256,
+            grid_vector_y: 128,
+            ..HalftoneRegionFlags::default()
+        };
+        // T.88 6.6.5 places (0,0), (1,0), (0,1), (1,1) at
+        // (-1,-1), (0,-1), (0,0), (1,0). Only the third cell is visible.
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 2).unwrap();
+        let bitmap = decode_halftone(&[0xff, 0xac], 1, 1, &flags, &patterns, &mut budget).unwrap();
+        assert_eq!(bitmap.data(), &[0x80]);
+    }
+
+    #[test]
     fn zero_plane_halftone_rejects_unused_payload() {
         let mut patterns = PatternDictionary::new(1, 1);
         patterns.patterns.push(Bitmap::new(1, 1).unwrap());
@@ -950,6 +1024,63 @@ mod tests {
             decode_halftone(&[0x42], 1, 1, &flags, &patterns, &mut budget),
             Err(DecodeError::InvalidData(message)) if message.contains("trailing halftone data")
         ));
+    }
+
+    #[test]
+    fn empty_halftone_grid_requires_exact_plane_termination_and_work() {
+        let mut patterns = PatternDictionary::new(1, 1);
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        patterns.patterns.push(Bitmap::new(1, 1).unwrap());
+        let flags = HalftoneRegionFlags {
+            uses_mmr: true,
+            grid_width: 0,
+            grid_height: 2,
+            ..HalftoneRegionFlags::default()
+        };
+        // One empty MMR bitplane still needs its 24-bit EOFB. The 2x1
+        // default bitmap adds two work units after scanning those 24 bits.
+        for (limit, succeeds) in [(25, false), (26, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: limit,
+                    ..DecodeLimits::default()
+                },
+                3,
+            )
+            .unwrap();
+            let result = decode_halftone(&[0, 0x10, 1], 2, 1, &flags, &patterns, &mut budget);
+            if succeeds {
+                assert_eq!(result.unwrap().data(), &[0]);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+            }
+        }
+        for malformed in [&[0, 0x10][..], &[0, 0x10, 2], &[0, 0x10, 1, 0]] {
+            let mut budget =
+                DecodeBudget::configured(DecodeLimits::default(), malformed.len()).unwrap();
+            assert!(decode_halftone(malformed, 2, 1, &flags, &patterns, &mut budget).is_err());
+        }
+        let arithmetic = HalftoneRegionFlags {
+            uses_mmr: false,
+            ..flags
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 2).unwrap();
+        assert_eq!(
+            decode_halftone(&[0xff, 0xac], 2, 1, &arithmetic, &patterns, &mut budget)
+                .unwrap()
+                .data(),
+            &[0]
+        );
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 3).unwrap();
+        assert!(
+            decode_halftone(&[0xff, 0xac, 0], 2, 1, &arithmetic, &patterns, &mut budget).is_err()
+        );
     }
 
     #[test]

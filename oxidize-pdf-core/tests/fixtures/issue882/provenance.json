@@ -567,6 +567,22 @@
       "pdf_samples_hex": "00",
       "oracles": "qpdf --check accepts the generated PDF; Poppler 24.02.0 pdftoppm -r 72 -mono -singlefile emits P4 8x1 with raster 00. The separate unknown-height variant is covered only by T.88 7.4.8.6 and the public Rust contract, because Poppler reports invalid width/height for it."
     },
+    "jbig2-overlapping-halftone-operators": {
+      "origin": "Project-generated 1x1 JBIG2/PDF halftone with two overlapping 1x1 patterns (white, black) selected by an existing libtiff Group 4 plane [0,1]. The generator varies the five region operators and HDEFPIXEL 0/1.",
+      "license": "MIT (original project generator; existing libtiff strip provenance is recorded separately)",
+      "generator": "generate_jbig2_halftone_overlap_oracle.py",
+      "generator_sha256": "6540b47e5f5d9d820e98800e9385d29b4f384d4d0ae14a4c0b208a66d872217d",
+      "base_stream_sha256": "e7d722818f01ee1a556a2455d8f57b495a535afd781da63849cfa877f2798cfc",
+      "pdf_sha256_by_operator_and_initial": {
+        "or": ["8161412b19403c19717d0ba7abed5ea4394a333f9bc88adc9768db029e1d02e1", "7bde906e915e169eac891d0294ce6e545b62c9d0642612bd1f2898126ed88866"],
+        "and": ["23fe6d9841cf9c375d3f3ddbe5907d0503a463e9ecf44d24bffcd38dcc399e2f", "65fbf50e8c689731764a547f51eaaf017a831872cff743cdc6855c883321325f"],
+        "xor": ["c201a2b1987a26b6e2346cc743dbe391895d255796f8e329336ce6e7e9334f92", "8f5042614001c27ad6c5763374029387c1245669280dc8edf6d68ff7ce2bccea"],
+        "xnor": ["5b7cf37c216b2b2c5d0709df4e8847afe45bab20f862d964dca2b1e52aa30762", "6efb5a8cdd76fbd9f5d74c8449a1565a68389b12523245940352a26b95ae2c12"],
+        "replace": ["56bbdfb4f9baeada6fd9dfea73f9f711d44950a39e510a48c0597292e5252fef", "8c829645bb9960121bc66e61a643e9c602855710618469f760da99f17e790235"]
+      },
+      "poppler_native_pixel_by_operator_and_initial": {"or": [1, 1], "and": [0, 0], "xor": [1, 0], "xnor": [1, 0], "replace": [1, 1]},
+      "oracle_scope": "qpdf --check accepts all ten PDFs. Poppler 24.02.0 pdfimages yields P4 1x1 matching the T.88 bitwise operator truth tables and the Rust public test for all ten. jbig2dec 0.20 -e matches eight; for XOR/XNOR with HDEFPIXEL=1 it emits black instead of the expected white. The base stream is versioned and the Rust test mutates only its halftone flags to exercise every variant."
+    },
     "jbig2-annex-h-arithmetic-pattern-matrix": {
       "origin": "Annex H arithmetic pattern dictionary from annex-h-halftone-page.jb2, template selector varied 0-3; project-written C generator uses libtiff Group 4 to encode four Gray-code planes selecting pattern indices 0..15 exactly once in a 64x4 page. The project Python generator wraps the unchanged Annex H MQ payload and the planes as JBIG2/PDF.",
       "license": "MIT for the new generators and MMR planes; Annex H sample provenance is recorded under annex-h",
@@ -576,11 +592,12 @@
       "pdf_generator_sha256": "1e10ca89aaca51bde728ba606913c007130b2e9e872871822f537b86eb6e8f46",
       "plane_sha256_descending_bit_order": ["c7fe98fb6349935bc3fc3793b086fe082d7c39a0e6d780569aaa595c49d9d668", "f9ce27081f4013909332f99b276087b816c038d9f438db277297012c5500847f", "93e73adc940932274b7c2ce1025e1c6e7c058cbd1731396ca884a53597bf1f89", "ef7ccef298325545dfbae6ca4761bb613bd36330f5dc07dc6757c9e91c540da8"],
       "pdf_sha256_template_0_to_3": ["a0fb1b9fc3d885994748a5df69e47b5f9ed3e23bcd83b1eace6370e499460b0f", "7f7a99460df4d6621a0e010cebf777f95d7ff82828d3a35c1ba3f64b31f7d87b", "29f4fcc7cedf53b80a382b36d999bd420d1bcc1bc3443078537c5d3e3c59c41e", "000b1283a0020dfcf49246195a0760eb044ea4226eb290ff28a7100b7ee2343e"],
+      "page_stream_sha256_template_0_to_3": ["b8c9395fb70563ab2dcfb143af2ccb51c286934fb476dc2ed9d44ba7e2f71ff9", "0fdd63b471c5138d66833990403047e6615b6dd4060ca602df8d09bcda9326", "aef5d3358c1d010eafcab18a28c88db2bb11a11af3e158a7f5181c3eb715880d", "63976923f579ee011f923cc83457c6f6942368d9d0fc8186533914e01e086d66"],
       "pbm_sha256_template_0_to_3": ["719e0593258afa12c141f5d4c0238aebb9e3cfe979df130e1fca34896db86b07", "0e46a624a6848fded07493aa5a88636c8cac8c0a5ed3b3e25f96c357db6a4098", "df916d6dfa28629918430af910ddfafaf8c666a3a5682c2d532c56e28abb6ea0", "05af733022906dc9fe285c9c1c7ef24c09cfa4fbd5523fb045ff939a1b140b25"],
       "dimensions": [64, 4],
       "patterns": 16,
       "pattern_dimensions": [4, 4],
-      "oracle_scope": "qpdf --check validates all four generated PDFs. Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e produce identical 40-byte PBMs for each template. The Rust unit test compares every pixel of each of 16 decoded pattern bitmaps against its corresponding 4x4 cell in those PBMs; the four Poppler PBMs are versioned. The MMR plane strips and generators reproduce the mapping and the PDFs."
+      "oracle_scope": "qpdf --check validates all four generated PDFs. Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e produce identical 40-byte PBMs for each template. The Rust unit test compares every pixel of each of 16 decoded pattern bitmaps against its corresponding 4x4 cell in those PBMs; the public test checks that four MMR Gray bitplanes render all 16 patterns and match each external PBM. The four page streams and PBMs are versioned; the MMR plane strips and generators reproduce the mapping and PDFs."
     },
     "jbig2-three-rectangular-mmr-patterns": {
       "origin": "Project-generated collective bitmap of three 2x3 patterns (white, black, diagonal), encoded by libtiff Group 4; two 3x1 planes encode halftone indices [2,0,1] in Gray code. generate_jbig2_three_patterns_mmr.c and generate_jbig2_three_patterns_oracle.py reproduce the streams and PDF.",
