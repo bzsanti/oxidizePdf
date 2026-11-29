@@ -4110,6 +4110,72 @@ fn huffman_raw_dictionary_advances_height_classes() {
 }
 
 #[test]
+fn huffman_dictionary_rejects_invalid_collective_geometry_and_sizes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let raw_page = include_bytes!("fixtures/issue882/huffman-raw-collective-pair-0-page.jb2");
+    let raw_globals = include_bytes!("fixtures/issue882/huffman-raw-collective-pair-0-globals.jb2");
+    let mmr_page = include_bytes!("fixtures/issue882/huffman-mmr-collective-pair-0-page.jb2");
+    let mmr_globals = include_bytes!("fixtures/issue882/huffman-mmr-collective-pair-0-globals.jb2");
+
+    // The custom DH and DW tables encode a constant height/width delta.
+    // Only their bounds change, leaving the valid entropy stream intact.
+    for (name, low_range, high_range, low, high, expected) in [
+        (
+            "height zero",
+            12..16,
+            16..20,
+            -1i32,
+            0i32,
+            "invalid symbol height",
+        ),
+        (
+            "height too large",
+            12..16,
+            16..20,
+            65_535,
+            65_536,
+            "invalid symbol height",
+        ),
+        ("width zero", 54..58, 58..62, 0, 1, "invalid symbol width"),
+        (
+            "width too large",
+            54..58,
+            58..62,
+            65_536,
+            65_537,
+            "invalid symbol width",
+        ),
+    ] {
+        let mut globals = raw_globals.to_vec();
+        globals[low_range].copy_from_slice(&low.to_be_bytes());
+        globals[high_range].copy_from_slice(&high.to_be_bytes());
+        let error = decode_embedded(raw_page, &globals, DecodeLimits::default()).unwrap_err();
+        assert!(
+            matches!(error, DecodeError::InvalidData(_)),
+            "{name}: {error}"
+        );
+        assert!(error.to_string().contains(expected), "{name}: {error}");
+    }
+
+    // The custom BMSIZE table selects the compressed collective bitmap size.
+    for (name, low, high, expected) in [
+        ("negative size", -1i32, 0i32, "negative bitmap size"),
+        ("truncated size", 100, 101, "truncated collective bitmap"),
+    ] {
+        let mut globals = mmr_globals.to_vec();
+        globals[33..37].copy_from_slice(&low.to_be_bytes());
+        globals[37..41].copy_from_slice(&high.to_be_bytes());
+        let error = decode_embedded(mmr_page, &globals, DecodeLimits::default()).unwrap_err();
+        assert!(
+            matches!(error, DecodeError::InvalidData(_)),
+            "{name}: {error}"
+        );
+        assert!(error.to_string().contains(expected), "{name}: {error}");
+    }
+}
+
+#[test]
 fn custom_aggregation_count_combines_two_independent_symbol_instances() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     let globals = include_bytes!("fixtures/issue882/custom-aggregation-globals.jb2");
@@ -4872,6 +4938,33 @@ fn annex_h_arithmetic_template_two_symbols_render_independently() {
     assert_ne!(cases[0].1, cases[1].1);
     for (page, poppler_samples) in cases {
         let document = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((document.pages[0].width, document.pages[0].height), (6, 6));
+        assert_eq!(
+            document.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: poppler_samples.iter().map(|sample| !sample).collect(),
+            }
+        );
+    }
+}
+
+#[test]
+fn arithmetic_template_three_symbols_render_independently() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let cases: [(&[u8], &[u8]); 2] = [
+        (
+            include_bytes!("fixtures/issue882/arithmetic-template3-symbol-pair-0-page.jb2"),
+            include_bytes!("fixtures/issue882/arithmetic-template3-symbol-pair-0-samples.bin"),
+        ),
+        (
+            include_bytes!("fixtures/issue882/arithmetic-template3-symbol-pair-1-page.jb2"),
+            include_bytes!("fixtures/issue882/arithmetic-template3-symbol-pair-1-samples.bin"),
+        ),
+    ];
+    assert_ne!(cases[0].1, cases[1].1);
+    for (page, poppler_samples) in cases {
+        let document = decode_embedded(page, &[], DecodeLimits::default()).unwrap();
         assert_eq!((document.pages[0].width, document.pages[0].height), (6, 6));
         assert_eq!(
             document.pages[0].pixels,

@@ -250,6 +250,23 @@ for symbol_id in [0, 1]:
     manifest["fixtures"][name]["mq_hex"] = new_symbol_mq
     manifest["fixtures"][name]["mq_reference_source_sha256"] = "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
 
+# The two 1x1 symbols exercise only generic context zero, so the calibrated
+# MQ payload is valid with template 3 and its single AT pixel as well.
+template3_header = (0x0c00).to_bytes(2, "big") + bytes([2, 255]) + (2).to_bytes(4, "big") * 2
+template3_dictionary = segment(17, 0, 3,
+                               template3_header + bytes.fromhex(new_symbol_mq),
+                               retain_current=True)
+for symbol_id in [0, 1]:
+    template3_text = segment(18, 7, 3,
+                             text_header + pair_lengths +
+                             packed("00" + "000000000" + str(symbol_id) + "01"), [17])
+    name = f"arithmetic-template3-symbol-pair-{symbol_id}"
+    save_reference(name, b"", page + template3_dictionary + template3_text,
+                   6, 6,
+                   f"ITU 2018 MQ stream for two 1x1 symbols (black, white), all generic context zero; template 3 AT=(2,-1); text renders ID {symbol_id}; Poppler pixels")
+    manifest["fixtures"][name]["mq_hex"] = new_symbol_mq
+    manifest["fixtures"][name]["mq_reference_source_sha256"] = "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+
 # Two height classes: IADH=1/IADW=1/black pixel/IADW=OOB, then
 # IADH=1/IADW=1/white pixel/black pixel/IADW=OOB; IAEX=0,2.
 # Both pixels in the second 1x2 symbol use zero generic context because its

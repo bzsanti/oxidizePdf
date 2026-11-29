@@ -544,6 +544,107 @@ mod export_tests {
     }
 
     #[test]
+    fn itu_arithmetic_template_one_symbols_match_source_and_poppler() {
+        let page = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/arithmetic-template1-refined-text-page.jb2"
+        ));
+        let poppler = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/arithmetic-template1-refined-text-samples.bin"
+        ));
+        assert_eq!(&page[30..41], &[0, 0, 0, 17, 0, 1, 3, 0, 0, 0, 34]);
+        let body = &page[41..75];
+        assert_eq!(&body[..12], &[4, 0, 3, 255, 0, 0, 0, 3, 0, 0, 0, 3]);
+        let params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x0400),
+            at_pixels: vec![AtPixel { dx: 3, dy: -1 }],
+            num_exported: 3,
+            num_new_symbols: 3,
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+        let (dictionary, aggregated) =
+            decode(&body[12..], &params, &[], None, false, &mut budget).unwrap();
+        assert!(!aggregated);
+        assert_eq!(dictionary.all_symbols().len(), 3);
+        assert_eq!(dictionary.exported_symbols().len(), 3);
+        let expected: [(&[u8], u32, u32); 3] = [
+            (&[0x78, 0x04, 0x7c, 0x84, 0x84, 0x7c], 6, 8),
+            (&[0x78, 0x84, 0x80, 0x80, 0x84, 0x78], 6, 0),
+            (
+                &[
+                    0x78, 0x78, 0x04, 0x84, 0x7c, 0x80, 0x84, 0x80, 0x84, 0x84, 0x7c, 0x78,
+                ],
+                14,
+                23,
+            ),
+        ];
+        let native: Vec<u8> = poppler.iter().map(|byte| !byte).collect();
+        assert_eq!(native.len(), 5 * 8);
+        for (index, (source_pixels, width, page_x)) in expected.into_iter().enumerate() {
+            let bitmap = dictionary.get_symbol(index).unwrap();
+            assert_eq!((bitmap.width(), bitmap.height()), (width, 6));
+            assert_eq!(bitmap.data(), source_pixels);
+            assert!(Arc::ptr_eq(
+                &dictionary.all_symbols()[index],
+                &dictionary.exported_symbols()[index]
+            ));
+            for y in 0..6 {
+                for x in 0..width {
+                    let px = page_x + x;
+                    let sample = (native[y as usize * 5 + (px / 8) as usize] >> (7 - px % 8)) & 1;
+                    assert_eq!(bitmap.get_pixel(x, y), sample, "symbol {index} ({x},{y})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn arithmetic_template_three_exports_two_independent_bitmaps() {
+        let page = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/arithmetic-template3-symbol-pair-0-page.jb2"
+        ));
+        assert_eq!(&page[30..41], &[0, 0, 0, 17, 0, 1, 3, 0, 0, 0, 18]);
+        let body = &page[41..59];
+        assert_eq!(&body[..12], &[12, 0, 2, 255, 0, 0, 0, 2, 0, 0, 0, 2]);
+        let params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x0c00),
+            at_pixels: vec![AtPixel { dx: 2, dy: -1 }],
+            num_exported: 2,
+            num_new_symbols: 2,
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+        let (dictionary, aggregated) =
+            decode(&body[12..], &params, &[], None, false, &mut budget).unwrap();
+        assert!(!aggregated);
+        assert_eq!(dictionary.all_symbols().len(), 2);
+        assert_eq!(dictionary.exported_symbols().len(), 2);
+        let samples: [&[u8]; 2] = [
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/arithmetic-template3-symbol-pair-0-samples.bin"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/arithmetic-template3-symbol-pair-1-samples.bin"
+            )),
+        ];
+        for (index, expected) in [0x80, 0].into_iter().enumerate() {
+            let bitmap = dictionary.get_symbol(index).unwrap();
+            assert_eq!((bitmap.width(), bitmap.height()), (1, 1));
+            assert_eq!(bitmap.data(), &[expected]);
+            assert_eq!(bitmap.data(), &[!samples[index][0]]);
+            assert!(Arc::ptr_eq(
+                &dictionary.all_symbols()[index],
+                &dictionary.exported_symbols()[index]
+            ));
+        }
+    }
+
+    #[test]
     fn annex_h_huffman_symbols_keep_each_bitmap_and_import_order() {
         let globals = include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),

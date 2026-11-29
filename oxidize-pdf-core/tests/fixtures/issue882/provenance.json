@@ -674,6 +674,18 @@
       "source_bitmap_sha256": "9e076ceaf246b6003d9c2680a2b4cf0bffd069805902b0b5edeebf49039fe4bd",
       "mmr_strip_sha256": "c2a705995b5d494eb8990bbcf00dca61510c5bb26bf00a5d0440c5483c09638e",
       "tiff_sha256": "5a0bc0502fc98e62f44ea871eb5de6693d8c4269693f675f4842a65ff593c2bd"
+    },
+    "arithmetic-template3-symbol-pair-0": {
+      "origin": "ITU 2018 MQ stream for two 1x1 symbols (black, white), all generic context zero; template 3 AT=(2,-1); text renders ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45",
+      "mq_hex": "943a64bfffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "arithmetic-template3-symbol-pair-1": {
+      "origin": "ITU 2018 MQ stream for two 1x1 symbols (black, white), all generic context zero; template 3 AT=(2,-1); text renders ID 1; Poppler pixels",
+      "samples_sha256": "ce8bee525d6736e9825261b19a9b51719f9dc4bb728e95cf7067a2142b03b362",
+      "mq_hex": "943a64bfffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
     }
   },
   "poppler": "pdfimages version 24.02.0\nCopyright 2005-2024 The Poppler Developers - http://poppler.freedesktop.org\nCopyright 1996-2011, 2022 Glyph & Cog, LLC\n"
