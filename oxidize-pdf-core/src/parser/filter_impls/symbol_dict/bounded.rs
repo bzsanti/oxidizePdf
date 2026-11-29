@@ -580,6 +580,105 @@ mod export_tests {
     }
 
     #[test]
+    fn refined_and_aggregated_huffman_symbols_match_poppler_bitmaps() {
+        let globals = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-refined-symbol-globals.jb2"
+        ));
+        let source = &globals[11..33];
+        assert_eq!(&source[..4], &[8, 0, 2, 255]);
+        let source_params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x0800),
+            at_pixels: vec![AtPixel { dx: 2, dy: -1 }],
+            num_exported: 1,
+            num_new_symbols: 1,
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), source.len()).unwrap();
+        let (source_dict, _) =
+            decode(&source[12..], &source_params, &[], None, false, &mut budget).unwrap();
+        assert_eq!(source_dict.exported_symbols().len(), 1);
+        assert_eq!(
+            (
+                source_dict.get_symbol(0).unwrap().width(),
+                source_dict.get_symbol(0).unwrap().height()
+            ),
+            (6, 6)
+        );
+        assert_eq!(
+            source_dict.get_symbol(0).unwrap().data(),
+            &[0x78, 0x04, 0x7c, 0x84, 0x84, 0x7c]
+        );
+        let source_symbols = source_dict.exported_symbols().to_vec();
+
+        let cases: [(&[u8], &[u8], u32, u32, bool); 2] = [
+            (
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/issue882/huffman-refined-symbol-page.jb2"
+                )),
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/issue882/huffman-refined-symbol-samples.bin"
+                )),
+                6,
+                6,
+                false,
+            ),
+            (
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/issue882/huffman-aggregate-symbol-page.jb2"
+                )),
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/issue882/huffman-aggregate-symbol-samples.bin"
+                )),
+                11,
+                6,
+                true,
+            ),
+        ];
+        for (page, poppler, width, height, expected_aggregation) in cases {
+            assert_eq!(&page[30..41], &[0, 0, 0, 17, 0, 0x21, 16, 3, 0, 0, 0]);
+            let body = &page[42..42 + page[41] as usize];
+            assert_eq!(&body[..10], &[0x10, 3, 0, 0, 0, 1, 0, 0, 0, 1]);
+            let params = SymbolDictParams {
+                flags: SymbolDictFlags::from_u16(0x1003),
+                num_exported: 1,
+                num_new_symbols: 1,
+                referred_symbols: source_symbols.clone(),
+                ..Default::default()
+            };
+            let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+            let (dictionary, aggregated) =
+                decode(&body[10..], &params, &[], None, false, &mut budget).unwrap();
+            assert_eq!(aggregated, expected_aggregation);
+            assert_eq!(dictionary.all_symbols().len(), 2);
+            assert_eq!(dictionary.exported_symbols().len(), 1);
+            assert!(Arc::ptr_eq(
+                &dictionary.all_symbols()[0],
+                &source_symbols[0]
+            ));
+            assert!(Arc::ptr_eq(
+                &dictionary.all_symbols()[1],
+                &dictionary.exported_symbols()[0]
+            ));
+            assert_eq!(
+                (
+                    dictionary.get_symbol(0).unwrap().width(),
+                    dictionary.get_symbol(0).unwrap().height()
+                ),
+                (width, height)
+            );
+            assert_eq!(
+                dictionary.get_symbol(0).unwrap().data(),
+                poppler.iter().map(|x| !x).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
     fn zero_runs_are_stopped_by_the_work_budget() {
         let mut budget = DecodeBudget::configured(
             DecodeLimits {
