@@ -2713,7 +2713,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 11 | JBG-03 | JBG-01/02/10, CCF-03 | Cerrado: plantillas, AT, TP, MMR, dimensiones y terminación con oráculos y límites por ruta. | Plantillas 0–3/extendida, MMR/MQ, límites y raster por variante. |
 | 12 | JBG-08 | JBG-03 | Cerrado: MMR/MQ 0–3, geometrías, conteos, separación y límites por ruta. | MMR/MQ 0–3, collective split, GRAYMAX y overflow; cada patrón exacto. |
 | 13 | JBG-07 | JBG-03/08 | Cerrado: planos, HSKIP, geometrías, operadores, referencias y límites por ruta. | MMR/MQ y geometrías con raster normativo; resolver discrepancias externas. |
-| 14 | JBG-06 | JBG-03/09/10 | Pendiente: clases, exportación, refinamiento y agregación. | Cada bitmap y orden exportado, referencias/conteos/errores y oráculos reproducibles. |
+| 14 | JBG-06 | JBG-03/09/10 | Activo: clases, exportación, refinamiento y agregación. | Cada bitmap y orden exportado, referencias/conteos/errores y oráculos reproducibles. |
 | 15 | JBG-04 | JBG-03/10 | Pendiente: referencias, offsets y stripes de refinamiento. | Tipos 40/42/43, plantillas, TPGRON, geometrías y raster externo. |
 | 16 | JBG-05 | JBG-04/06/09/10 | Pendiente: strips, tablas y variantes de texto; perfil 3, esquina y transposición ya tienen positivos. | Tipos 4/6/7, aritmética/Huffman, OOB, refinamiento, colocación y errores. |
 | 17 | JBG-11 | JBG-03/04/05/07 | Pendiente: páginas, stripes, operadores y cierres restantes. | Page info primero, multipágina, composición, EOS/EOP/EOF y píxeles exactos. |
@@ -2961,3 +2961,15 @@ públicos de halftone, 26/26 pruebas del módulo acotado, diez PDF aceptados
 por `qpdf --check`, formato, JSON de procedencia y `git diff --check`.
 JBG-06 es el siguiente criterio activo. La suite completa permanece
 reservada para la puerta final.
+
+### JBG-06: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia pendiente / bloqueo |
+|---|---|---|
+| Aritmética, clases de altura y símbolos nuevos | Parcial: `arithmetic_dictionary_exports_two_new_bitmaps_in_order` y `arithmetic_symbol_dictionary_advances_height_classes` contrastan páginas con samples Poppler; `independent_arithmetic_symbols_keep_each_bitmap_and_export_order` decodifica directamente los dos diccionarios del encoder ITU y comprueba cada bitmap (1×1 negro, 1×1 blanco; 1×1 negro, 1×2 blanco/negro), sus dimensiones y que ambos se exportan en el orden fuente. Los contextos genéricos retenidos se prueban por mutación. | Ampliar a más clases y variantes de plantilla/AT y contrastar otros conteos aritméticos. |
+| Huffman, bitmap colectivo y tamaños | Parcial: `custom_dictionary_tables_decode_independent_collective_bitmap`, `custom_dictionary_bitmap_size_decodes_independent_mmr` y `huffman_symbol_mmr_bmsize_distinguishes_eofb_from_trailing_bytes` contrastan raster externos y delimitación; `huffman_symbol_dictionary_rejects_trailing_segment_bytes` cubre cierre. | Comprobar cada símbolo separado, clases y variantes sin/MRR bitmap, no solo la página compuesta. |
+| Refinamiento, agregación y referencias | Parcial: `custom_dictionary_single_refinement_matches_independent_pixels`, `custom_aggregation_count_combines_two_independent_symbol_instances` y los vectores Huffman de símbolos refinados/agregados cubren caminos positivos; perfiles y contextos retenidos tienen contratos separados. | Verificar cada bitmap refinado/agregado y geometrías, referencias disponibles y conteos inválidos con oráculos reproducibles. |
+| Exportación y errores de conteo | Parcial: `huffman_multi_export_keeps_referred_symbol_order`, `arithmetic_iaex_exports_multiple_referred_symbols_in_order`, `arithmetic_dictionary_exports_two_new_bitmaps_in_order` y `export_runs_preserve_selected_symbol_bitmaps_and_order` cubren varias selecciones. `normative_u32_symbol_counts_are_limited_by_allocation_budget` y el límite de clases acotan recursos; el corpus TT3 de muestra no es oráculo positivo de IAEX porque su decoder ignora esos valores, como consta arriba. | Completar la matriz de runs exportados, orden de símbolos propios/referidos, conteos incorrectos y límites exactos por ruta. |
+
+JBG-06 es el único criterio activo. JBG-04 espera el cierre de estas cuatro
+filas; la suite completa permanece reservada para la puerta final.

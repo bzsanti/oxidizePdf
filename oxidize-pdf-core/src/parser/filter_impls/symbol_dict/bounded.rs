@@ -443,6 +443,61 @@ mod export_tests {
     }
 
     #[test]
+    fn independent_arithmetic_symbols_keep_each_bitmap_and_export_order() {
+        let cases: [(&[u8], &[&[u8]]); 2] = [
+            (
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/issue882/arithmetic-new-symbol-pair-0-page.jb2"
+                )),
+                &[&[0x80], &[0]],
+            ),
+            (
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/issue882/arithmetic-height-classes-0-page.jb2"
+                )),
+                &[&[0x80], &[0, 0x80]],
+            ),
+        ];
+        for (source, expected) in cases {
+            // The local type-0 segment follows the 30-byte page-info segment.
+            assert_eq!(&source[30..41], &[0, 0, 0, 17, 0, 1, 3, 0, 0, 0, 24]);
+            let body = &source[41..65];
+            assert_eq!(&body[..2], &[0, 0]); // Arithmetic, no refinement.
+            assert_eq!(&body[10..18], &[0, 0, 0, 2, 0, 0, 0, 2]);
+            let params = SymbolDictParams {
+                flags: SymbolDictFlags::from_u16(0),
+                at_pixels: body[2..10]
+                    .chunks_exact(2)
+                    .map(|pair| AtPixel {
+                        dx: pair[0] as i8,
+                        dy: pair[1] as i8,
+                    })
+                    .collect(),
+                num_exported: 2,
+                num_new_symbols: 2,
+                ..Default::default()
+            };
+            let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+            let (dictionary, aggregated) =
+                decode(&body[18..], &params, &[], None, false, &mut budget).unwrap();
+            assert!(!aggregated);
+            assert_eq!(dictionary.all_symbols().len(), expected.len());
+            assert_eq!(dictionary.exported_symbols().len(), expected.len());
+            for (index, &pixels) in expected.iter().enumerate() {
+                let bitmap = dictionary.get_symbol(index).unwrap();
+                assert_eq!((bitmap.width(), bitmap.height()), (1, pixels.len() as u32));
+                assert_eq!(bitmap.data(), pixels);
+                assert!(Arc::ptr_eq(
+                    &dictionary.all_symbols()[index],
+                    &dictionary.exported_symbols()[index]
+                ));
+            }
+        }
+    }
+
+    #[test]
     fn zero_runs_are_stopped_by_the_work_budget() {
         let mut budget = DecodeBudget::configured(
             DecodeLimits {
