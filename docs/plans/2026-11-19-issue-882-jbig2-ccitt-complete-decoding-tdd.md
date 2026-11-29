@@ -2707,7 +2707,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 5 | JBG-10 | JBG-01/02/09 | Demostrado el 2026-11-29; ver las cinco filas de evidencia siguientes. | Annex A/E, reset/persistencia, predicción y truncamiento con oráculo. |
 | 6 | CCF-02 | CCF-01/JBG-10 | Demostrado el 2026-11-29; ver las cinco filas de evidencia siguientes. | Pass/H/V, K, errores de fila y píxeles frente a decoder independiente. |
 | 7 | CCF-03 | CCF-02 | Demostrado el 2026-11-29; ver las cuatro filas de evidencia siguientes. | Pass/H/V, EOFB exacto, filas y cruce T.6 frente a decodificador separado de tabla 4. |
-| 8 | CCF-04 | CCF-01/02/03 | Pendiente: parámetros, RTC, recuperación y alineación combinados. | Tipos/rangos/defaults, filas dañadas, referencias posteriores y bytes exactos. |
+| 8 | CCF-04 | CCF-01/02/03 | Demostrado el 2026-11-29; ver las cuatro filas de evidencia siguientes. | Ocho defaults/tipos/rangos, recuperación, referencia 2D, RTC/alineación y EOD; 59 pruebas internas y 18 públicas focales verdes. |
 | 9 | CCF-05 | CCF-01/02/03/04 | Pendiente: topes y trabajo/carga de todas las rutas. | Límite exacto/uno menos de entrada, scratch, output, recovery y EOD. |
 | 10 | CCF-06 | CCF-01/02/03/04/05 | Pendiente: órdenes y parámetros de cadenas PDF. | DecodeParms por índice/referencia, polaridad, presupuesto común y raster externo. |
 | 11 | JBG-03 | JBG-01/02/10, CCF-03 | Pendiente: dimensiones, AT, TP y terminación genérica. | Plantillas 0–3/extendida, MMR/MQ, límites y raster por variante. |
@@ -2874,3 +2874,17 @@ arriba como límite de esos lectores, no como oráculo positivo.
 
 CCF-03 queda cerrado con estas cuatro filas. El siguiente criterio activo es
 CCF-04; la suite completa permanece reservada para la puerta final.
+
+### CCF-04: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia pendiente |
+|---|---|---|
+| Ocho parámetros: valores válidos, ausentes, tipos y rangos | Demostrado: `pdf_decode_params_defaults_match_explicit_values` comprueba los ocho defaults sobre una fila T.4 de 1728 píxeles y la ausencia de cada clave. `pdf_decode_params_reject_wrong_types_and_out_of_range_values` rechaza tres tipos incorrectos por clave, dimensiones fuera de `u32`/cero y recuperación negativa. Las pruebas previas cubren `K` positivo, cero y negativo (incluidos extremos `i64`), ambas polaridades y booleanos activos. Los enteros `K` carecen de rango numérico prohibido; los booleanos solo admiten dos valores. La ruta pública rechaza `K` de tipo erróneo. | Ninguno. |
+| Recuperación acotada y sustitución | Demostrado: `damaged_group3_row_reuses_previous_good_row`, `first_and_consecutive_damaged_rows_use_white_recovery` y `damaged_row_recovery_requires_group3_eol` cubren límite 0/1/2, primera fila blanca, fila anterior válida, `K<0` y ausencia de EOL/marcador de resincronización. `bounded_ccitt_public_filter_recovers_damaged_row_with_exact_limit` contrasta `ff ff 00` del strip PDF con límite exacto/uno menos; libtiff confirma por separado la primera y tercera filas, y PDF Reference define la sustitución intermedia. Poppler no aplica dicha sustitución y no se usa como oráculo positivo. | Ninguno. |
+| Referencia 2D, EOL alineado y RTC tras daño | Demostrado: `recovered_mixed_row_preserves_reference_through_aligned_eol_and_rtc` combina recuperación, referencia negra en la siguiente fila 2D, EOL alineados, RTC mixto y `Rows=1` sobrepasado por EOB. Las pruebas separadas comprueban RTC 1D/mixto, truncamiento, EOL desalineado y resincronización. La prueba integrada detectó un vector inicialmente desalineado: el decoder lo rechazó y, al corregir los cuatro bits de relleno faltantes, produjo las tres filas exactas. | Ninguno. |
+| EOD, `Rows=0` y relleno de alineación | Demostrado: `declared_rows_do_not_preallocate_rows_after_early_eod`, `unknown_rows_without_end_marker_stop_at_input_end`, `unknown_rows_honor_encoded_byte_alignment_between_rows` y la ruta pública de terminación Group 4 exigen bytes exactos, fin temprano y relleno cero. La alineación también se prueba con EOL explícito y ausente. | Ninguno. |
+
+CCF-04 queda cerrado con estas cuatro filas. Regresión final: 59/59 pruebas
+`ccitt_bounded::tests` y 18/18 pruebas públicas `bounded_ccitt_`; formato y
+`git diff --check`. El siguiente criterio activo es CCF-05; la suite completa
+permanece reservada para la puerta final.

@@ -873,6 +873,101 @@ mod tests {
         params
     }
 
+    #[test]
+    fn pdf_decode_params_defaults_match_explicit_values() {
+        // T.4 white 1728 makeup plus white zero terminator, then six-EOL RTC.
+        // This exercises the PDF default width, not the 8-pixel test width.
+        let data = encoded_bits(&format!("01001101100110101{}", "000000000001".repeat(6)));
+        let expected = vec![0xff; 216];
+        let mut explicit = PdfDictionary::new();
+        for (name, value) in [
+            ("K", 0),
+            ("Columns", 1728),
+            ("Rows", 0),
+            ("DamagedRowsBeforeError", 0),
+        ] {
+            explicit.insert(name.into(), PdfObject::Integer(value));
+        }
+        for (name, value) in [
+            ("EndOfLine", false),
+            ("EncodedByteAlign", false),
+            ("EndOfBlock", true),
+            ("BlackIs1", false),
+        ] {
+            explicit.insert(name.into(), PdfObject::Boolean(value));
+        }
+        assert_eq!(decode(&data, None, 216).unwrap(), expected);
+        assert_eq!(decode(&data, Some(&explicit), 216).unwrap(), expected);
+        for name in [
+            "K",
+            "Columns",
+            "Rows",
+            "DamagedRowsBeforeError",
+            "EndOfLine",
+            "EncodedByteAlign",
+            "EndOfBlock",
+            "BlackIs1",
+        ] {
+            let mut missing = explicit.clone();
+            missing
+                .0
+                .remove(&crate::parser::objects::PdfName(name.to_string()));
+            assert_eq!(
+                decode(&data, Some(&missing), 216).unwrap(),
+                expected,
+                "missing {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn pdf_decode_params_reject_wrong_types_and_out_of_range_values() {
+        let data = [0x98]; // One 8-pixel white row.
+        let valid = parameters(0);
+        for name in ["K", "Columns", "Rows", "DamagedRowsBeforeError"] {
+            for wrong in [
+                PdfObject::Boolean(false),
+                PdfObject::Real(1.0),
+                PdfObject::Null,
+            ] {
+                let mut params = valid.clone();
+                params.insert(name.into(), wrong);
+                assert!(
+                    decode(&data, Some(&params), 1)
+                        .unwrap_err()
+                        .to_string()
+                        .contains(name),
+                    "{name}"
+                );
+            }
+        }
+        for name in ["EndOfLine", "EncodedByteAlign", "EndOfBlock", "BlackIs1"] {
+            for wrong in [PdfObject::Integer(0), PdfObject::Real(1.0), PdfObject::Null] {
+                let mut params = valid.clone();
+                params.insert(name.into(), wrong);
+                assert!(
+                    decode(&data, Some(&params), 1)
+                        .unwrap_err()
+                        .to_string()
+                        .contains(name),
+                    "{name}"
+                );
+            }
+        }
+        for (name, value) in [
+            ("Columns", 0),
+            ("Columns", -1),
+            ("Columns", u32::MAX as i64 + 1),
+            ("Rows", -1),
+            ("Rows", u32::MAX as i64 + 1),
+            ("DamagedRowsBeforeError", -1),
+        ] {
+            let mut params = valid.clone();
+            params.insert(name.into(), PdfObject::Integer(value));
+            assert!(decode(&data, Some(&params), 1).is_err(), "{name}={value}");
+        }
+    }
+
     fn encoded_bits(bits: &str) -> Vec<u8> {
         let mut bytes = vec![0; bits.len().div_ceil(8)];
         for (index, bit) in bits.bytes().enumerate() {
@@ -1320,6 +1415,32 @@ mod tests {
         params.insert("BlackIs1".into(), PdfObject::Boolean(true));
         params.insert("DamagedRowsBeforeError".into(), PdfObject::Integer(1));
         assert_eq!(decode(&data, Some(&params), 3).unwrap(), [0xff; 3]);
+    }
+
+    #[test]
+    fn recovered_mixed_row_preserves_reference_through_aligned_eol_and_rtc() {
+        let bits = format!(
+            "{}{}{}{}{}{}{}{}",
+            "0000",                        // First EOL ends on a byte boundary.
+            "000000000001100110101000101", // 1D black row.
+            "00000",                       // Fill before second EOL.
+            "000000000001111111111",       // Invalid 1D row.
+            "00000000000",                 // Fill before third EOL.
+            "000000000001011",             // 2D V(0) twice: copy recovered black.
+            "0000000000011".repeat(6),     // Mixed Group 3 RTC.
+            ""
+        );
+        let data = encoded_bits(&bits);
+        let mut params = parameters(2);
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        params.insert("EndOfLine".into(), PdfObject::Boolean(true));
+        params.insert("EncodedByteAlign".into(), PdfObject::Boolean(true));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        params.insert("DamagedRowsBeforeError".into(), PdfObject::Integer(1));
+        assert_eq!(decode(&data, Some(&params), 3).unwrap(), [0xff; 3]);
+        params.insert("DamagedRowsBeforeError".into(), PdfObject::Integer(0));
+        assert!(decode(&data, Some(&params), 3).is_err());
     }
 
     #[test]
