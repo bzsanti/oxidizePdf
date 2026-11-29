@@ -2997,3 +2997,17 @@ habilita por sí sola el paso a JBG-05.
 Las cuatro filas de JBG-04 están cerradas con pruebas públicas y oráculos de
 bitmap exacto. El criterio se marca cerrado tras la verificación integrada;
 JBG-05 es el siguiente de la lista y no comenzó antes de este cierre.
+
+### JBG-05: verificaciones necesarias para cerrar el criterio activo
+
+JBG-05 es el único criterio activo. Los casos siguen el orden de dependencia
+de esta tabla; una prueba previa solo demuestra los píxeles y campos que
+efectivamente compara. No se inicia JBG-11 hasta cerrar las cinco filas.
+
+| Caso y dependencia | Estado y evidencia actual | Pendiente para el cierre |
+| --- | --- | --- |
+| Cabecera de texto y referencias: tipos 4/6/7, diccionarios, tablas y flags; requiere JBG-02/06/09 | Parcial: `custom_text_tables_follow_reference_order_and_render_independent_pixel` verifica el orden de tablas referidas; `text_without_refinement_rejects_nonzero_refinement_template` y los perfiles 3 prueban flags concretos. `huffman_text_public_header_rejects_invalid_selector_reference_and_count` comprueba por la API pública el bit reservado de selectores, una referencia a PageInfo, conteos 0/2 incompatibles con el payload, conteo máximo bloqueado por Work y cuatro truncamientos de SBNUMINSTANCES. Las pruebas de texto Huffman/aritmético usan los tres tipos. | Completar selectores inválidos por rol, referencias sin símbolos y cabeceras aritméticas/truncadas; error tipado por caso. |
+| Entropía Huffman: FS/DS/DT/OOB, deltas de refinamiento y tablas estándar/personalizadas; requiere cabecera y JBG-09 | Parcial: `huffman_text_all_standard_fs_ds_dt_selectors_match_two_oracles` cubre 18 selecciones con FS=0, DS=1, OOB y DT=1; `huffman_text_refinement_delta_selectors_match_poppler_pixels` cubre 16 combinaciones B.14/B.15 para un valor por rol. | Cubrir rangos y signos discriminantes por rol, tabla personalizada en cada selector admitido, OOB fuera de DS y terminación exacta frente a oráculo independiente. |
+| Colocación Huffman: franjas, CURT, esquinas, transposición, SBDSOFFSET, operador y píxel inicial; requiere entropía Huffman | Parcial: `huffman_text_multiple_instances_cross_strip_boundary_match_two_oracles`, `huffman_text_strip_sizes_and_within_strip_offsets_match_two_oracles`, las pruebas de esquinas/transposición/offset y la matriz de operadores contrastan bitmaps externos. | Auditar recorte de símbolos en bordes, tamaños de franja y offsets extremos, y errores de coordenada/instancias por la ruta pública; conservar un raster exacto por variante necesaria. |
+| Entropía aritmética y refinamiento por instancia: IAID, enteros, RI, templates/AT y geometría; requiere JBG-04/06/10 | Parcial: `arithmetic_refined_text_operators_and_default_match_two_oracles`, `arithmetic_refined_text_corners_and_transposition_match_jbig2dec` y los casos de Annex H cubren cuatro instancias y una refinada. | Cubrir símbolos/strips múltiples con IAID no trivial, RI=0/1, ambos templates y offsets de refinamiento con raster independiente; probar entradas inválidas y terminación MQ. |
+| Composición de tipos 4/6/7 y límites públicos; requiere las cuatro filas anteriores | Parcial: los tipos inmediatos 6/7 y el intermedio 4 aparecen en contratos públicos; las comparaciones de raster son focales. | Cerrar composición y recorte en página, límites exactos de input/output/allocation/work y conteo de instancias, truncamientos sin éxito parcial y suite integrada del criterio. |

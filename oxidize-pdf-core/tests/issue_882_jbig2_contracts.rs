@@ -4829,6 +4829,66 @@ fn huffman_text_region_rejects_trailing_segment_bytes() {
 }
 
 #[test]
+fn huffman_text_public_header_rejects_invalid_selector_reference_and_count() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    assert!(decode_embedded(source, globals, DecodeLimits::default()).is_ok());
+
+    let mut reserved_selector = source.to_vec();
+    reserved_selector[86] |= 0x80; // Reserved bit 15 in SBHUFF selectors.
+    assert!(matches!(
+        decode_embedded(&reserved_selector, globals, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("reserved text Huffman selector bit")
+    ));
+
+    let mut wrong_reference_type = source.to_vec();
+    wrong_reference_type[61] = 15; // The page-information segment is not a symbol dictionary.
+    assert!(matches!(
+        decode_embedded(&wrong_reference_type, globals, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
+
+    let mut too_many_instances = source.to_vec();
+    too_many_instances[88..92].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert!(matches!(
+        decode_embedded(&too_many_instances, globals, DecodeLimits::default()),
+        Err(DecodeError::ResourceLimit {
+            resource: LimitKind::Work,
+            ..
+        })
+    ));
+
+    for count in [0u32, 2] {
+        let mut wrong_count = source.to_vec();
+        wrong_count[88..92].copy_from_slice(&count.to_be_bytes());
+        assert!(
+            matches!(
+                decode_embedded(&wrong_count, globals, DecodeLimits::default()),
+                Err(DecodeError::InvalidData(_))
+            ),
+            "declared instance count {count}"
+        );
+    }
+
+    for len in 0..4 {
+        let mut truncated_header = source.to_vec();
+        truncated_header[63..67].copy_from_slice(&(21u32 + len).to_be_bytes());
+        truncated_header.drain(88 + len as usize..112);
+        assert!(
+            matches!(
+                decode_embedded(&truncated_header, globals, DecodeLimits::default()),
+                Err(DecodeError::InvalidData(_))
+            ),
+            "instance count prefix {len}"
+        );
+    }
+}
+
+#[test]
 fn known_length_generic_mmr_rejects_trailing_non_eofb_data() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
