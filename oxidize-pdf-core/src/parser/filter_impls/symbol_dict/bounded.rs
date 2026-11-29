@@ -842,4 +842,28 @@ mod export_tests {
             })
         ));
     }
+
+    #[test]
+    fn huffman_u32_symbol_counts_are_limited_before_entropy_reads() {
+        let params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(1),
+            num_new_symbols: u32::MAX,
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(
+            DecodeLimits {
+                max_allocation_bytes: 65_536,
+                ..DecodeLimits::default()
+            },
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            decode(&[], &params, &[], None, false, &mut budget),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Allocation,
+                ..
+            })
+        ));
+    }
 }
