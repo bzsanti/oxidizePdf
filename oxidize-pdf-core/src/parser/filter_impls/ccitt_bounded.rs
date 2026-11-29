@@ -1011,6 +1011,41 @@ mod tests {
     }
 
     #[test]
+    fn budgeted_ccitt_input_limit_is_exact() {
+        let mut params = parameters(-1);
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        let mut limits = crate::parser::filter_impls::decode_budget::DecodeLimits::default();
+        limits.max_input_bytes = 1;
+        let mut budget = DecodeBudget::configured(limits, 1).unwrap();
+        assert_eq!(
+            decode_with_budget(&[0x80], Some(&params), 1, &mut budget).unwrap(),
+            [0xff]
+        );
+        limits.max_input_bytes = 0;
+        assert!(DecodeBudget::configured(limits, 1)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("Input limit"));
+    }
+
+    #[test]
+    fn maximum_dimensions_reject_before_geometric_allocation() {
+        let mut params = parameters(-1);
+        params.insert("Columns".into(), PdfObject::Integer(u32::MAX as i64));
+        params.insert("Rows".into(), PdfObject::Integer(u32::MAX as i64));
+        let mut budget = DecodeBudget::configured(
+            crate::parser::filter_impls::decode_budget::DecodeLimits::default(),
+            1,
+        )
+        .unwrap();
+        let error = decode_with_budget(&[0x80], Some(&params), 1, &mut budget).unwrap_err();
+        assert!(error.to_string().contains("Allocation limit"), "{error}");
+        let error = decode(&[0x80], Some(&params), 1).unwrap_err();
+        assert!(error.to_string().contains("byte limit"), "{error}");
+    }
+
+    #[test]
     fn budgeted_group4_allows_wide_row_when_caller_limits_permit() {
         // T.6 V(0) codes an all-white reference row with one bit. Rows=1
         // ends the PDF filter before a second row or EOFB is required.
@@ -1267,10 +1302,11 @@ mod tests {
     #[test]
     fn declared_rows_do_not_preallocate_rows_after_early_eod() {
         let mut params = parameters(0);
-        params.insert("Rows".into(), PdfObject::Integer(100));
+        params.insert("Rows".into(), PdfObject::Integer(u32::MAX as i64));
         params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
         // One complete white row; the remaining three zero bits are EOD fill.
-        // Scratch is 88 bytes, and only one output byte is materialized.
+        // Scratch is 88 bytes, and only one output byte is materialized,
+        // despite the maximum declared row count.
         for (allocation, should_succeed) in [(88, false), (89, true)] {
             let limits = crate::parser::filter_impls::decode_budget::DecodeLimits {
                 max_allocation_bytes: allocation,
@@ -1354,6 +1390,19 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("Work limit"));
+
+        // 64 input bits + 3 × 8 decoded pixels + 26 searched bits through
+        // the next EOL. Recovery search is charged, including its final byte.
+        for (work_limit, should_succeed) in [(113, false), (114, true)] {
+            limits.max_work = work_limit;
+            let mut budget = DecodeBudget::configured(limits, data.len()).unwrap();
+            let result = decode_with_budget(&data, Some(&params), 3, &mut budget);
+            if should_succeed {
+                assert_eq!(result.unwrap(), [0xff, 0xff, 0]);
+            } else {
+                assert!(result.unwrap_err().to_string().contains("Work limit"));
+            }
+        }
     }
 
     #[test]

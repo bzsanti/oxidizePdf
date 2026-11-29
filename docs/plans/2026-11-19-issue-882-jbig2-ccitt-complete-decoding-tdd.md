@@ -2708,7 +2708,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 6 | CCF-02 | CCF-01/JBG-10 | Demostrado el 2026-11-29; ver las cinco filas de evidencia siguientes. | Pass/H/V, K, errores de fila y píxeles frente a decoder independiente. |
 | 7 | CCF-03 | CCF-02 | Demostrado el 2026-11-29; ver las cuatro filas de evidencia siguientes. | Pass/H/V, EOFB exacto, filas y cruce T.6 frente a decodificador separado de tabla 4. |
 | 8 | CCF-04 | CCF-01/02/03 | Demostrado el 2026-11-29; ver las cuatro filas de evidencia siguientes. | Ocho defaults/tipos/rangos, recuperación, referencia 2D, RTC/alineación y EOD; 59 pruebas internas y 18 públicas focales verdes. |
-| 9 | CCF-05 | CCF-01/02/03/04 | Pendiente: topes y trabajo/carga de todas las rutas. | Límite exacto/uno menos de entrada, scratch, output, recovery y EOD. |
+| 9 | CCF-05 | CCF-01/02/03/04 | Demostrado el 2026-11-29; ver las cuatro filas de evidencia siguientes. | Fronteras exactas de entrada, scratch, output, trabajo y recuperación; dimensiones máximas y EOD. |
 | 10 | CCF-06 | CCF-01/02/03/04/05 | Pendiente: órdenes y parámetros de cadenas PDF. | DecodeParms por índice/referencia, polaridad, presupuesto común y raster externo. |
 | 11 | JBG-03 | JBG-01/02/10, CCF-03 | Pendiente: dimensiones, AT, TP y terminación genérica. | Plantillas 0–3/extendida, MMR/MQ, límites y raster por variante. |
 | 12 | JBG-08 | JBG-03 | Pendiente: geometrías, conteos y límites de patrones. | MMR/MQ 0–3, collective split, GRAYMAX y overflow; cada patrón exacto. |
@@ -2887,4 +2887,18 @@ CCF-04; la suite completa permanece reservada para la puerta final.
 CCF-04 queda cerrado con estas cuatro filas. Regresión final: 59/59 pruebas
 `ccitt_bounded::tests` y 18/18 pruebas públicas `bounded_ccitt_`; formato y
 `git diff --check`. El siguiente criterio activo es CCF-05; la suite completa
+permanece reservada para la puerta final.
+
+### CCF-05: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia pendiente |
+|---|---|---|
+| Dimensiones, stride y producto altura×fila | Demostrado: `maximum_dimensions_reject_before_geometric_allocation` rechaza `Columns=Rows=u32::MAX` con presupuesto bajo antes de reservar el producto; `scratch_bytes` usa operaciones comprobadas y la salida se construye por filas. `budgeted_group4_allows_wide_row_when_caller_limits_permit` prueba anchura 500 000 con presupuesto exacto; `group4_accepts_more_than_65535_rows_within_output_budget` supera la frontera de 16 bits. `declared_rows_do_not_preallocate_rows_after_early_eod` usa ahora `Rows=u32::MAX` y solo asigna las filas presentes. | Ninguno. |
+| Presupuesto de entrada, scratch y salida | Demostrado: `budgeted_ccitt_input_limit_is_exact` acepta un byte con límite uno y lo rechaza con límite cero. `budgeted_group4_allows_wide_row_when_caller_limits_permit` comprueba scratch, output, asignación y trabajo con límite exacto y uno menos, y el límite heredado de la ruta sin presupuesto. `damaged_group3_row_reuses_previous_good_row` comprueba scratch de recuperación en 99/98 bytes y salida en 3/2. | Ninguno. |
+| EOB, EOD y trabajo real | Demostrado: `group4_end_marker_overrides_rows_in_allocation_budget` y `group4_budget_charges_actual_output_growth_before_eofb` prueban que EOB prevalece sobre `Rows` y que dos filas se cobran en vez del máximo permitido. `declared_rows_do_not_preallocate_rows_after_early_eod` acepta EOD temprano con `Rows=u32::MAX` y presupuesto de una fila. `final_zero_fill_does_not_charge_a_phantom_row` fija el trabajo en 8 bits de entrada más 8 píxeles. | Ninguno. |
+| Entrada agotada y recuperación dañada | Demostrado: los tests de EOFB truncado, filas 1D/2D y `unknown_rows_without_end_marker_stop_at_input_end` rechazan agotamiento o marcador incompleto. `damaged_row_recovery_requires_group3_eol` rechaza daño sin marcador de resincronización. `damaged_group3_row_reuses_previous_good_row` contabiliza 64 bits de entrada, 24 píxeles y 26 bits de búsqueda: trabajo 114 pasa y 113 falla. | Ninguno. |
+
+CCF-05 queda cerrado con estas cuatro filas. Regresión final: 61/61 pruebas
+`ccitt_bounded::tests` y 18/18 pruebas públicas `bounded_ccitt_`; formato y
+`git diff --check`. El siguiente criterio activo es CCF-06; la suite completa
 permanece reservada para la puerta final.
