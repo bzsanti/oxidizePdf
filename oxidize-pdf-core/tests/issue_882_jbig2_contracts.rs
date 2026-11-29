@@ -4681,6 +4681,28 @@ fn power_jbig2_typical_refinement_matches_original_source_bitmap() {
 }
 
 #[test]
+fn power_jbig2_template_one_typical_refinement_matches_jbig2dec() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let stream = include_bytes!("fixtures/issue882/power-refinement-template1-tpgron.jb2");
+    let decoded = decode_file(stream, DecodeLimits::default()).unwrap();
+    let page = &decoded.pages[0];
+    assert_eq!((page.width, page.height), (1728, 2339));
+    let PagePixels::Bilevel { data } = &page.pixels else {
+        panic!("expected bilevel output");
+    };
+    assert_eq!(
+        format!("{:x}", Sha256::digest(data)),
+        "2c4ef327aefc65a9f60f1a12f6d4f5053a6dbcdbd5f12623f89f82950be4c75c"
+    );
+    let mut no_prediction = stream.to_vec();
+    no_prediction[14581] = 1; // Keep template 1, clear TPGRON.
+    let other = decode_file(&no_prediction, DecodeLimits::default()).unwrap();
+    assert_ne!(other.pages[0].pixels, page.pixels);
+}
+
+#[test]
 fn symbol_dictionary_reuses_only_retained_bitmap_contexts() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
     let page = include_bytes!("fixtures/issue882/context-reuse-page.jb2");

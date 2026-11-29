@@ -48,6 +48,18 @@
       "reference_decoder": "jbig2dec 0.20 from Ubuntu 24.04 package, run on the original .jb2; its PBM raster SHA-256 equals the source BMP raster SHA-256",
       "oracle_scope": "power_jbig2_typical_refinement_matches_original_source_bitmap compares the full public decode_file raster hash with the independent BMP source. Only the leading comment and EOF page-association bytes are normalized in memory (offsets 19 and 87); the compressed payload is unchanged. Poppler 24.02.0 is excluded for TPGRON because its source applies prediction at pixel rather than row scope."
     },
+    "power-jbig2-template1-tpgron-derived": {
+      "origin": "Derived from the published Power JBIG-2 042_24.jb2 template-0 TPGRON stream. The type-42 flag selects template 1 instead, its four template-0 AT bytes are removed, the random-access segment length is reduced by four, and two legacy page associations are normalized. The arithmetic payload is unchanged.",
+      "source": "https://nico.github.io/power-jbig2-tests/042_24.jb2",
+      "generator": "derive_power_template1_tpgron.py",
+      "generator_sha256": "9884f6fe73b2ad7f88378cdc7f5e5bbd0c7dec217e606870d023d44ab5b0e817",
+      "source_stream_sha256": "4911335aa6515ac9105e4318d02ba3796b3e15675af4b92bd589d727a3221d09",
+      "stream_sha256": "031777b5120947f8f4ba113408fe81c31d499efb587a6d80af9705686ae98f4c",
+      "dimensions": [1728, 2339],
+      "reference_decoder": "jbig2dec 0.20-1ubuntu0.24.04.1: jbig2dec -t pbm -o OUTPUT.pbm power-refinement-template1-tpgron.jb2; no diagnostics",
+      "reference_native_raster_sha256": "2c4ef327aefc65a9f60f1a12f6d4f5053a6dbcdbd5f12623f89f82950be4c75c",
+      "oracle_scope": "power_jbig2_template_one_typical_refinement_matches_jbig2dec compares the entire native raster and proves that clearing TPGRON changes it. The derived stream is a decoder differential vector, not a claim that the original Power encoder produced a template-1 image."
+    },
     "ccitt-group3-libtiff": {
       "origin": "Project-written generate_ccitt_group3_libtiff.c encodes deterministic 12-row bitmaps with libtiff 4.5.1, TIFF MINISWHITE and MSB-first fill order",
       "license": "MIT (original project generator and bitmap)",
