@@ -4658,6 +4658,29 @@ fn power_jbig2_generic_modes_match_source_bitmap() {
 }
 
 #[test]
+fn power_jbig2_typical_refinement_matches_original_source_bitmap() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    // Power JBIG-2's 042_24 stream uses type-42 generic refinement with
+    // TPGRON=1. Its 042.bmp is the independently supplied source bitmap.
+    let mut stream = include_bytes!("fixtures/issue882/042_24.jb2").to_vec();
+    stream[19] = 0; // Normalize the comment extension's page association.
+    stream[87] = 0; // End-of-file must have page association zero.
+    let decoded = decode_file(&stream, DecodeLimits::default()).unwrap();
+    assert_eq!(decoded.pages.len(), 1);
+    let page = &decoded.pages[0];
+    assert_eq!((page.width, page.height), (1728, 2339));
+    let PagePixels::Bilevel { data } = &page.pixels else {
+        panic!("expected bilevel output");
+    };
+    assert_eq!(
+        format!("{:x}", Sha256::digest(data)),
+        "8a84537ddb942c80525f17222b91a64810e61285fab298979284ba283979edd6"
+    );
+}
+
+#[test]
 fn symbol_dictionary_reuses_only_retained_bitmap_contexts() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
     let page = include_bytes!("fixtures/issue882/context-reuse-page.jb2");
@@ -5444,7 +5467,7 @@ fn generic_refinement_templates_match_poppler_twelve_by_twelve_pixels() {
         ParseOptions,
     };
 
-    let cases: [(&str, &[u8], &[u8], u8); 6] = [
+    let cases: [(&str, &[u8], &[u8], u8); 7] = [
         (
             "page template 0",
             include_bytes!("fixtures/issue882/generic-refinement-page-template-0-page.jb2"),
@@ -5480,6 +5503,12 @@ fn generic_refinement_templates_match_poppler_twelve_by_twelve_pixels() {
             include_bytes!("fixtures/issue882/generic-refinement-lossless-template-1-page.jb2"),
             include_bytes!("fixtures/issue882/generic-refinement-lossless-template-1-samples.bin"),
             3,
+        ),
+        (
+            "adaptive template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-adaptive-template-0-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-adaptive-template-0-samples.bin"),
+            4,
         ),
     ];
     let mut dict = PdfDictionary::new();

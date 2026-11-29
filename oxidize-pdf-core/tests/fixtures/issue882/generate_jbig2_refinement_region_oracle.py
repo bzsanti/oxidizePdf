@@ -3,7 +3,10 @@
 The terminated arithmetic bytes are from the ITU sample encoder stream used
 by generate_reference.py. The three streams exercise page-reference type 42,
 intermediate type 40 followed by type 42, and lossless type 43. The pixel
-oracles come from Poppler, independently of oxidize-pdf.
+oracles come from Poppler, independently of oxidize-pdf. A second-pass
+variant exercises a non-default adaptive template. Poppler's TPGRON path
+does not follow the row-level procedure in T.88, so it is not used as an
+oracle for prediction.
 
 Run from any directory: python3 generate_jbig2_refinement_region_oracle.py
 Requires pdfimages and qpdf. The checked-in PDF, JB2 and sample files are
@@ -59,6 +62,9 @@ for template in (0, 1):
         + segment(1, 36, generic)
         + segment(2, 43, refinement, (1,)),
     }
+    if template == 0:
+        adaptive = region + bytes([0, 0xfe, 0xff, 1, 0]) + bytes.fromhex('010203040506ffac')
+        cases['adaptive'] = segment(0, 48, page_info) + segment(1, 36, generic) + segment(2, 40, refinement, (1,)) + segment(3, 42, adaptive, (2,))
     for variant, data in cases.items():
         name = f'generic-refinement-{variant}-template-{template}'
         page = ROOT / f'{name}-page.jb2'

@@ -143,11 +143,14 @@ impl Refinement {
                     }
                 }
                 let mut context = 0usize;
-                for (dx, dy) in current {
-                    context = (context << 1) | usize::from(pixel(&output, x + dx, y + dy));
-                }
+                // The encoded context layout places reference pixels above
+                // the four already decoded output pixels. The row-prediction
+                // context (0x100 or 0x40) shares this same MQ context array.
                 for (dx, dy) in offsets {
                     context = (context << 1) | usize::from(pixel(reference, rx + dx, ry + dy));
+                }
+                for (dx, dy) in current {
+                    context = (context << 1) | usize::from(pixel(&output, x + dx, y + dy));
                 }
                 let value = decoder.decode(&mut self.contexts[context]);
                 output.set_pixel(x as u32, y as u32, value);
