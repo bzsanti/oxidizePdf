@@ -2852,3 +2852,14 @@ mismos píxeles. Esta evidencia sustituye el intento descartado anterior.
 
 CCF-02 queda cerrado con estas cinco filas. El siguiente criterio activo es
 CCF-03; la suite completa permanece reservada para la puerta final.
+
+### CCF-03: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia pendiente |
+|---|---|---|
+| Pass, horizontal, vertical y filas de referencia | Parcial: `group4_matches_independent_encoder_and_decoder_for_row_patterns` y `group4_matches_independent_fax_across_widths_and_changing_rows` comparan píxeles con el codificador y decodificador `fax` en 138 anchuras, doce filas y ambas polaridades; hay corpus libtiff de 16 anchos. | Auditar el corpus contra todos los modos y la ruta pública, con matriz de casos exacta. |
+| EOFB, relleno y fin de fila | Parcial: [T.6 §2.4.1.1–2](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.6-198811-I%21%21PDF-E&lang=e&type=items) fija dos palabras de 12 bits y relleno cero después. `group4_eofb_is_exact_at_every_bit_alignment_and_never_pads_a_row` comprueba ocho alineaciones, los 24 prefijos truncados, límite exacto/uno menos y relleno no nulo. | Completar casos `EndOfBlock=false`, `Rows` conocido/desconocido y rechazo de entrada comprimida truncada sin copiarla ni completar píxeles. |
+| Filas blancas, negras y mixtas | Parcial: están en los vectores `fax` y libtiff, incluidos cambios de referencia. | Reconciliar bitmaps exactos del filtro PDF y la matriz de anchuras. |
+| Extensión T.6 sin compresión y cruce de filas | Parcial: `group4_uncompressed_pattern_crosses_row_boundary`, `group4_uncompressed_code_spans_three_rows` y la prueba de filtro público comparan píxeles y límites derivados de [T.6 §2.3.1/tabla 4](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.6-198811-I%21%21PDF-E&lang=e&type=items), que permite concatenar patrones entre filas. libtiff 4.5.1 informa que no soporta el modo y Poppler 24.02.0 rechaza el strip. | Resolver el bloqueo de oráculo: conseguir un segundo decodificador conforme que acepte el cruce o un vector oficial con raster esperado independiente del decoder bajo prueba. No usar el rechazo de libtiff/Poppler como oráculo positivo. |
+
+CCF-03 sigue abierto; CCF-04 no se inicia hasta demostrar todas las filas.

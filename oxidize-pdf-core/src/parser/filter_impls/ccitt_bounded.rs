@@ -1055,6 +1055,37 @@ mod tests {
     }
 
     #[test]
+    fn group4_eofb_is_exact_at_every_bit_alignment_and_never_pads_a_row() {
+        let mut params = parameters(-1);
+        params.insert("Rows".into(), PdfObject::Integer(0));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+        let marker = "000000000001000000000001"; // T.6 §2.4.1.1: exactly 24 bits.
+        for rows in 1..=8 {
+            let row_bits = "1".repeat(rows);
+            let encoded = encoded_bits(&format!("{row_bits}{marker}"));
+            assert_eq!(
+                decode(&encoded, Some(&params), rows).unwrap(),
+                vec![0xff; rows]
+            );
+            assert!(decode(&encoded, Some(&params), rows - 1).is_err());
+            if rows < 8 {
+                let mut nonzero_pad = encoded.clone();
+                *nonzero_pad.last_mut().unwrap() |= 1;
+                assert!(decode(&nonzero_pad, Some(&params), rows).is_err());
+            }
+        }
+
+        // A missing portion of EOFB cannot be synthesized from byte padding.
+        for prefix in 0..marker.len() {
+            let encoded = encoded_bits(&format!("1{}", &marker[..prefix]));
+            assert!(
+                decode(&encoded, Some(&params), 1).is_err(),
+                "accepted {prefix} of 24 EOFB bits"
+            );
+        }
+    }
+
+    #[test]
     fn known_length_jbig2_mmr_skips_bytes_after_optional_eofb_only() {
         let mut params = parameters(-1);
         params.insert("Rows".into(), PdfObject::Integer(1));
