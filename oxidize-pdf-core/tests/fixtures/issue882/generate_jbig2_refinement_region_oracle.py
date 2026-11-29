@@ -95,6 +95,10 @@ for template in (0, 1):
     if template == 0:
         adaptive = region + bytes([0, 0xfe, 0xff, 1, 0]) + bytes.fromhex('010203040506ffac')
         cases['adaptive'] = segment(0, 48, page_info) + segment(1, 36, generic) + segment(2, 40, refinement, (1,)) + segment(3, 42, adaptive, (2,))
+    striped_info = w.to_bytes(4, 'big') + (0xffffffff).to_bytes(4, 'big') + bytes(8) + bytes([0x62, 0x80, 12])
+    second_region = w.to_bytes(4, 'big') + h.to_bytes(4, 'big') + (0).to_bytes(4, 'big') + (12).to_bytes(4, 'big') + bytes([4])
+    second_refinement = second_region + bytes([template]) + (bytes.fromhex('ffffffff') if template == 0 else b'') + bytes.fromhex('010203040506ffac')
+    cases['stripes'] = segment(0, 48, striped_info) + segment(1, 42, refinement) + segment(2, 50, (11).to_bytes(4, 'big')) + segment(3, 42, second_refinement) + segment(4, 50, (23).to_bytes(4, 'big'))
     for variant, x, y in [('origin', 0, 0), ('interior', 4, 3), ('edge', 18, 19)]:
         shifted_page_info = (24).to_bytes(4, 'big') * 2 + bytes(8) + bytes([0x62, 0, 0])
         shifted_region = (12).to_bytes(4, 'big') * 2 + x.to_bytes(4, 'big') + y.to_bytes(4, 'big') + bytes([4])
@@ -103,7 +107,8 @@ for template in (0, 1):
         if variant != 'edge':
             cases[variant] += segment(2, 42, shifted_refinement)
     for variant, data in cases.items():
-        page_width = page_height = 24 if variant in ('origin', 'interior', 'edge') else 12
+        page_width = 24 if variant in ('origin', 'interior', 'edge') else 12
+        page_height = 24 if variant in ('origin', 'interior', 'edge', 'stripes') else 12
         name = f'generic-refinement-{variant}-template-{template}'
         samples = render_case(name, data, (page_width, page_height))
         if variant == 'interior':

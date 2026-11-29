@@ -5630,6 +5630,85 @@ fn generic_refinement_shifted_and_clipped_regions_match_oracles() {
 }
 
 #[test]
+fn generic_refinement_two_stripes_match_poppler_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let cases: [(&str, &[u8], &[u8]); 2] = [
+        (
+            "template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-stripes-template-0-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-stripes-template-0-samples.bin"),
+        ),
+        (
+            "template 1",
+            include_bytes!("fixtures/issue882/generic-refinement-stripes-template-1-page.jb2"),
+            include_bytes!("fixtures/issue882/generic-refinement-stripes-template-1-samples.bin"),
+        ),
+    ];
+    for (label, stream, expected) in cases {
+        let mut complete = stream.to_vec();
+        complete.extend_from_slice(&[0, 0, 0, 5, 49, 0, 1, 0, 0, 0, 0]);
+        let decoded = decode_embedded(&complete, &[], DecodeLimits::default()).unwrap();
+        let page = &decoded.pages[0];
+        assert_eq!((page.width, page.height), (12, 24), "{label}");
+        assert_eq!(expected.len(), 48, "{label}");
+        assert_eq!(
+            page.pixels,
+            PagePixels::Bilevel {
+                data: expected.to_vec()
+            },
+            "{label}"
+        );
+        assert_eq!(&expected[..24], &expected[24..], "{label}");
+    }
+}
+
+#[test]
+fn lossless_refinement_obeys_reference_and_page_metadata_rules() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    for (label, fixture) in [
+        (
+            "template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-lossless-template-0-page.jb2")
+                .as_slice(),
+        ),
+        (
+            "template 1",
+            include_bytes!("fixtures/issue882/generic-refinement-lossless-template-1-page.jb2")
+                .as_slice(),
+        ),
+    ] {
+        let mut invalid_operator = fixture.to_vec();
+        invalid_operator[89] = 0; // Type 43 must match its referred region's REPLACE operator.
+        invalid_operator.extend_from_slice(&[0, 0, 0, 3, 49, 0, 1, 0, 0, 0, 0]);
+        assert!(
+            decode_embedded(&invalid_operator, &[], DecodeLimits::default())
+                .unwrap_err()
+                .to_string()
+                .contains("refinement region differs from its reference region"),
+            "{label}"
+        );
+
+        let mut missing_reference = fixture.to_vec();
+        missing_reference[67] = 9; // Type 43 names a nonexistent intermediate region.
+        missing_reference.extend_from_slice(&[0, 0, 0, 3, 49, 0, 1, 0, 0, 0, 0]);
+        assert!(
+            decode_embedded(&missing_reference, &[], DecodeLimits::default()).is_err(),
+            "{label}"
+        );
+
+        let mut forbidden_refinement = fixture.to_vec();
+        forbidden_refinement[27] &= !2; // Page says that no refinement may be associated.
+        forbidden_refinement.extend_from_slice(&[0, 0, 0, 3, 49, 0, 1, 0, 0, 0, 0]);
+        assert!(
+            decode_embedded(&forbidden_refinement, &[], DecodeLimits::default()).is_err(),
+            "{label}"
+        );
+    }
+}
+
+#[test]
 fn generic_refinement_clipped_page_reference_matches_jbig2dec_oracle() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
