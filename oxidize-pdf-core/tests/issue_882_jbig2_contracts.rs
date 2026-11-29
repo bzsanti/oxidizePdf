@@ -5709,6 +5709,197 @@ fn lossless_refinement_obeys_reference_and_page_metadata_rules() {
 }
 
 #[test]
+fn generic_refinement_public_decoder_rejects_invalid_flags_geometry_and_entropy() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    fn with_page_end(mut stream: Vec<u8>) -> Vec<u8> {
+        stream.extend_from_slice(&[0, 0, 0, 2, 49, 0, 1, 0, 0, 0, 0]);
+        stream
+    }
+
+    for (template, fixture, entropy_start) in [
+        (
+            0,
+            include_bytes!("fixtures/issue882/generic-refinement-page-template-0-page.jb2")
+                .as_slice(),
+            63,
+        ),
+        (
+            1,
+            include_bytes!("fixtures/issue882/generic-refinement-page-template-1-page.jb2")
+                .as_slice(),
+            59,
+        ),
+    ] {
+        for label in ["reserved flag", "zero width", "zero height"] {
+            let mut stream = fixture.to_vec();
+            match label {
+                "reserved flag" => stream[58] = 0x04,
+                "zero width" => stream[41..45].fill(0),
+                "zero height" => stream[45..49].fill(0),
+                _ => unreachable!(),
+            }
+            assert!(
+                matches!(
+                    decode_embedded(&with_page_end(stream), &[], DecodeLimits::default()),
+                    Err(DecodeError::InvalidData(_))
+                ),
+                "template {template}: {label}"
+            );
+        }
+        if template == 0 {
+            for (label, dx, dy) in [("current pixel", 0, 0), ("future row", 0, 1)] {
+                let mut stream = fixture.to_vec();
+                stream[59] = dx;
+                stream[60] = dy;
+                assert!(
+                    matches!(
+                        decode_embedded(&with_page_end(stream), &[], DecodeLimits::default()),
+                        Err(DecodeError::InvalidData(_))
+                    ),
+                    "template {template}: AT1 {label}"
+                );
+            }
+            let mut missing_at = fixture[..61].to_vec();
+            missing_at[37..41].copy_from_slice(&20u32.to_be_bytes());
+            assert!(matches!(
+                decode_embedded(&with_page_end(missing_at), &[], DecodeLimits::default()),
+                Err(DecodeError::InvalidData(_))
+            ));
+        }
+        for prefix in 0..7 {
+            let mut truncated = fixture[..entropy_start + prefix].to_vec();
+            truncated[37..41]
+                .copy_from_slice(&((entropy_start - 41 + prefix) as u32).to_be_bytes());
+            assert!(
+                matches!(
+                    decode_embedded(&with_page_end(truncated), &[], DecodeLimits::default()),
+                    Err(DecodeError::InvalidData(_))
+                ),
+                "template {template}: arithmetic prefix {prefix}"
+            );
+        }
+        let mut ff_flush = fixture[..entropy_start + 7].to_vec();
+        ff_flush[37..41].copy_from_slice(&((entropy_start - 41 + 7) as u32).to_be_bytes());
+        let flushed =
+            decode_embedded(&with_page_end(ff_flush), &[], DecodeLimits::default()).unwrap();
+        let marked = decode_embedded(
+            &with_page_end(fixture.to_vec()),
+            &[],
+            DecodeLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            flushed.pages[0].pixels, marked.pages[0].pixels,
+            "template {template}"
+        );
+        let mut invalid_marker = fixture.to_vec();
+        *invalid_marker.last_mut().unwrap() = 0xab;
+        assert!(matches!(
+            decode_embedded(&with_page_end(invalid_marker), &[], DecodeLimits::default()),
+            Err(DecodeError::InvalidData(_))
+        ));
+        let mut trailing = fixture.to_vec();
+        let extended_length = (trailing.len() - 41 + 1) as u32;
+        trailing[37..41].copy_from_slice(&extended_length.to_be_bytes());
+        trailing.push(0);
+        assert!(matches!(
+            decode_embedded(&with_page_end(trailing), &[], DecodeLimits::default()),
+            Err(DecodeError::InvalidData(_))
+        ));
+        assert!(matches!(
+            decode_embedded(fixture, &[], DecodeLimits::default()),
+            Err(DecodeError::InvalidData(_))
+        ));
+    }
+}
+
+#[test]
+fn generic_refinement_public_budget_boundaries_are_enforced() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    for (template, fixture) in [
+        (
+            0,
+            include_bytes!("fixtures/issue882/generic-refinement-page-template-0-page.jb2")
+                .as_slice(),
+        ),
+        (
+            1,
+            include_bytes!("fixtures/issue882/generic-refinement-page-template-1-page.jb2")
+                .as_slice(),
+        ),
+    ] {
+        let mut stream = fixture.to_vec();
+        stream.extend_from_slice(&[0, 0, 0, 2, 49, 0, 1, 0, 0, 0, 0]);
+        let mut limits = DecodeLimits::default();
+        limits.max_output_bytes = 24;
+        assert!(
+            decode_embedded(&stream, &[], limits).is_ok(),
+            "template {template}"
+        );
+        limits.max_output_bytes = 23;
+        assert!(
+            matches!(
+                decode_embedded(&stream, &[], limits),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Output,
+                    limit: 23
+                })
+            ),
+            "template {template}"
+        );
+
+        let mut smallest_fitting_work = DecodeLimits::default().max_work;
+        let mut failing_work = 0;
+        while smallest_fitting_work - failing_work > 1 {
+            let middle = failing_work + (smallest_fitting_work - failing_work) / 2;
+            let mut policy = DecodeLimits::default();
+            policy.max_work = middle;
+            if decode_embedded(&stream, &[], policy).is_ok() {
+                smallest_fitting_work = middle;
+            } else {
+                failing_work = middle;
+            }
+        }
+        let mut policy = DecodeLimits::default();
+        policy.max_work = smallest_fitting_work;
+        assert!(
+            decode_embedded(&stream, &[], policy).is_ok(),
+            "template {template}"
+        );
+        policy.max_work -= 1;
+        assert!(
+            matches!(
+                decode_embedded(&stream, &[], policy),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Work,
+                    limit
+                }) if limit == policy.max_work
+            ),
+            "template {template}"
+        );
+
+        let mut huge_region = stream.clone();
+        huge_region[41..45].copy_from_slice(&65_536u32.to_be_bytes());
+        let mut policy = DecodeLimits::default();
+        policy.max_work = 100;
+        assert!(
+            matches!(
+                decode_embedded(&huge_region, &[], policy),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Work,
+                    limit: 100
+                })
+            ),
+            "template {template}"
+        );
+    }
+}
+
+#[test]
 fn generic_refinement_clipped_page_reference_matches_jbig2dec_oracle() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
