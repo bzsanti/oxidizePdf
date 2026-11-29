@@ -1793,6 +1793,121 @@ mod tests {
     }
 
     #[test]
+    fn bounded_ccitt_group4_normative_modes_match_independent_fax_vectors() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/issue882/ccitt-t6-group4.json"
+        ))
+        .unwrap();
+        let width = manifest["width"].as_u64().unwrap() as usize;
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        for vector in manifest["vectors"].as_array().unwrap() {
+            let name = vector["name"].as_str().unwrap();
+            let hex = vector["encoded_hex"].as_str().unwrap();
+            let encoded: Vec<u8> = hex
+                .as_bytes()
+                .chunks_exact(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect();
+            let rows = vector["black_runs"].as_array().unwrap();
+            for k in [-1, i64::MIN] {
+                for black_is_one in [true, false] {
+                    let mut params = PdfDictionary::new();
+                    params.insert("K".into(), PdfObject::Integer(k));
+                    params.insert("Columns".into(), PdfObject::Integer(width as i64));
+                    params.insert("Rows".into(), PdfObject::Integer(0));
+                    params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+                    params.insert("BlackIs1".into(), PdfObject::Boolean(black_is_one));
+                    dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+                    let mut expected = Vec::with_capacity(rows.len() * width.div_ceil(8));
+                    for runs in rows {
+                        let mut pixels = vec![false; width];
+                        for run in runs.as_array().unwrap() {
+                            let start = run[0].as_u64().unwrap() as usize;
+                            let end = run[1].as_u64().unwrap() as usize;
+                            pixels[start..end].fill(true);
+                        }
+                        for chunk in pixels.chunks(8) {
+                            let mut byte = 0u8;
+                            for (bit, pixel) in chunk.iter().enumerate() {
+                                byte |= u8::from(*pixel == black_is_one) << (7 - bit);
+                            }
+                            expected.push(byte);
+                        }
+                    }
+                    let decoded = decode_stream_with_limit(
+                        &encoded,
+                        &dict,
+                        &ParseOptions::default(),
+                        expected.len(),
+                    )
+                    .unwrap_or_else(|error| {
+                        panic!("{name}, K={k}, BlackIs1={black_is_one}: {error}")
+                    });
+                    assert_eq!(decoded, expected, "{name}, K={k}, BlackIs1={black_is_one}");
+                    assert!(
+                        decode_stream_with_limit(
+                            &encoded,
+                            &dict,
+                            &ParseOptions::default(),
+                            expected.len() - 1,
+                        )
+                        .is_err(),
+                        "{name}, K={k}, BlackIs1={black_is_one}: undersized output"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bounded_ccitt_group4_row_termination_does_not_copy_or_pad_input() {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(-1));
+        params.insert("Columns".into(), PdfObject::Integer(8));
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+        params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params.clone()));
+
+        // V(0) codes a white line in one bit. The output must be decoded
+        // pixels, never the compressed byte 0x80 or an invented second row.
+        let one_row = [0x80];
+        assert_eq!(
+            decode_stream_with_limit(&one_row, &dict, &ParseOptions::default(), 1).unwrap(),
+            [0x00]
+        );
+        assert!(decode_stream_with_limit(&one_row, &dict, &ParseOptions::default(), 0).is_err());
+        params.insert("Rows".into(), PdfObject::Integer(2));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params.clone()));
+        assert_eq!(
+            decode_stream_with_limit(&one_row, &dict, &ParseOptions::default(), 2).unwrap(),
+            [0x00]
+        );
+
+        params.insert("Rows".into(), PdfObject::Integer(0));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params.clone()));
+        assert_eq!(
+            decode_stream_with_limit(&one_row, &dict, &ParseOptions::default(), 1).unwrap(),
+            [0x00]
+        );
+
+        // With EndOfBlock=true, the same finite input lacks its exact EOFB.
+        params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        assert!(decode_stream_with_limit(&one_row, &dict, &ParseOptions::default(), 1).is_err());
+        assert!(decode_stream_with_limit(&[0x00], &dict, &ParseOptions::default(), 1).is_err());
+    }
+
+    #[test]
     fn test_bounded_ccitt_unknown_rows_honors_exact_output_limit() {
         let mut dict = PdfDictionary::new();
         dict.insert(
