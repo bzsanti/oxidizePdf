@@ -4655,6 +4655,12 @@ fn arithmetic_generic_typical_prediction_matches_independent_encoder_pixels() {
         decode_file(&finite, DecodeLimits::default()).unwrap().pages[0].pixels,
         decoded.pages[0].pixels
     );
+
+    // A known-length arithmetic region must end exactly at its MQ marker.
+    let mut trailing = file.clone();
+    trailing[50..54].copy_from_slice(&33u32.to_be_bytes());
+    trailing.insert(86, 0x5a);
+    assert!(decode_file(&trailing, DecodeLimits::default()).is_err());
 }
 
 #[test]

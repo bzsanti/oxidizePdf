@@ -344,22 +344,57 @@ mod allocation_tests {
 
     #[test]
     fn arithmetic_primitive_charges_its_own_pixels() {
-        let mut budget = DecodeBudget::configured(
-            DecodeLimits {
-                max_work: 0,
-                ..DecodeLimits::default()
-            },
-            0,
-        )
-        .unwrap();
-        let result = decode(&[0xff, 0xac], &params(8), &mut budget);
-        assert!(matches!(
-            result,
-            Err(DecodeError::ResourceLimit {
-                resource: LimitKind::Work,
-                ..
-            })
-        ));
+        for (limit, succeeds) in [(7, false), (8, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: limit,
+                    ..DecodeLimits::default()
+                },
+                2,
+            )
+            .unwrap();
+            let result = decode(&[0xff, 0xac], &params(8), &mut budget);
+            if succeeds {
+                assert_eq!(result.unwrap().data().len(), 1);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn arithmetic_primitive_reserves_contexts_and_bitmap_at_exact_boundary() {
+        let context_bytes =
+            (1 << context_bits(Template::Template2)) * std::mem::size_of::<MQContext>() + 128;
+        let allocation = context_bytes + 128 + 1;
+        for (limit, succeeds) in [(allocation - 1, false), (allocation, true)] {
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_allocation_bytes: limit as u64,
+                    ..DecodeLimits::default()
+                },
+                2,
+            )
+            .unwrap();
+            let result = decode(&[0xff, 0xac], &params(8), &mut budget);
+            if succeeds {
+                assert_eq!(result.unwrap().data().len(), 1);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Allocation,
+                        ..
+                    })
+                ));
+            }
+        }
     }
 
     #[test]
@@ -370,6 +405,41 @@ mod allocation_tests {
             (bitmap.width(), bitmap.height(), bitmap.data().len()),
             (70_000, 1, 8_750)
         );
+        let mut tall = params(1);
+        tall.height = 70_000;
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), 2).unwrap();
+        let bitmap = decode(&[0xff, 0xac], &tall, &mut budget).unwrap();
+        assert_eq!(
+            (bitmap.width(), bitmap.height(), bitmap.data().len()),
+            (1, 70_000, 70_000)
+        );
+    }
+
+    #[test]
+    fn generic_primitive_rejects_zero_axes_and_unbounded_pixel_count() {
+        for is_mmr in [false, true] {
+            for (width, height) in [(0, 1), (1, 0)] {
+                let mut region = params(width);
+                region.height = height;
+                region.is_mmr = is_mmr;
+                let mut budget = DecodeBudget::configured(DecodeLimits::default(), 2).unwrap();
+                assert!(matches!(
+                    decode(&[0xff, 0xac], &region, &mut budget),
+                    Err(DecodeError::InvalidData(_))
+                ));
+            }
+            let mut region = params(u32::MAX);
+            region.height = u32::MAX;
+            region.is_mmr = is_mmr;
+            let mut budget = DecodeBudget::configured(DecodeLimits::default(), 2).unwrap();
+            assert!(matches!(
+                decode(&[0xff, 0xac], &region, &mut budget),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Work,
+                    ..
+                })
+            ));
+        }
     }
 
     #[test]
