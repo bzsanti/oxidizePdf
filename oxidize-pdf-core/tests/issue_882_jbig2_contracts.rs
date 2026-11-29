@@ -5566,7 +5566,7 @@ fn generic_refinement_templates_match_poppler_twelve_by_twelve_pixels() {
 fn generic_refinement_shifted_and_clipped_regions_match_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
-    let cases: [(&str, &[u8], &[u8]); 6] = [
+    let cases: [(&str, &[u8], &[u8]); 8] = [
         (
             "origin template 0",
             include_bytes!("fixtures/issue882/generic-refinement-origin-template-0-page.jb2"),
@@ -5597,6 +5597,20 @@ fn generic_refinement_shifted_and_clipped_regions_match_oracles() {
             include_bytes!("fixtures/issue882/generic-refinement-edge-template-1-page.jb2"),
             include_bytes!("fixtures/issue882/generic-refinement-edge-template-1-samples.bin"),
         ),
+        (
+            "edge double template 0",
+            include_bytes!("fixtures/issue882/generic-refinement-edge-double-template-0-page.jb2"),
+            include_bytes!(
+                "fixtures/issue882/generic-refinement-edge-double-template-0-samples.bin"
+            ),
+        ),
+        (
+            "edge double template 1",
+            include_bytes!("fixtures/issue882/generic-refinement-edge-double-template-1-page.jb2"),
+            include_bytes!(
+                "fixtures/issue882/generic-refinement-edge-double-template-1-samples.bin"
+            ),
+        ),
     ];
     for (label, stream, expected) in cases {
         let mut complete = stream.to_vec();
@@ -5605,6 +5619,67 @@ fn generic_refinement_shifted_and_clipped_regions_match_oracles() {
         let page = &decoded.pages[0];
         assert_eq!((page.width, page.height), (24, 24), "{label}");
         assert_eq!(expected.len(), 72, "{label}");
+        assert_eq!(
+            page.pixels,
+            PagePixels::Bilevel {
+                data: expected.to_vec()
+            },
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn generic_refinement_clipped_page_reference_matches_jbig2dec_oracle() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let cases: [(&str, &[u8], &[u8], &[u8], &[u8]); 2] = [
+        (
+            "template 0",
+            include_bytes!(
+                "fixtures/issue882/generic-refinement-edge-reference-template-0-page.jb2"
+            ),
+            include_bytes!(
+                "fixtures/issue882/generic-refinement-edge-reference-template-0-reference.bin"
+            ),
+            include_bytes!(
+                "fixtures/issue882/generic-refinement-edge-reference-template-0-samples.bin"
+            ),
+            include_bytes!("fixtures/issue882/generic-refinement-edge-template-0-samples.bin"),
+        ),
+        (
+            "template 1",
+            include_bytes!(
+                "fixtures/issue882/generic-refinement-edge-reference-template-1-page.jb2"
+            ),
+            include_bytes!(
+                "fixtures/issue882/generic-refinement-edge-reference-template-1-reference.bin"
+            ),
+            include_bytes!(
+                "fixtures/issue882/generic-refinement-edge-reference-template-1-samples.bin"
+            ),
+            include_bytes!("fixtures/issue882/generic-refinement-edge-template-1-samples.bin"),
+        ),
+    ];
+    for (label, stream, reference, expected, first_pass) in cases {
+        assert_eq!(reference.len(), 24, "{label}");
+        assert_eq!(expected.len(), 24, "{label}");
+        for row in 0..12 {
+            for col in 0..12 {
+                let actual = reference[row * 2 + col / 8] >> (7 - col % 8) & 1;
+                let source = if row < 5 && col < 6 {
+                    first_pass[(row + 19) * 3 + (col + 18) / 8] >> (7 - (col + 18) % 8) & 1
+                } else {
+                    0
+                };
+                assert_eq!(actual, source, "{label}: reference ({col},{row})");
+            }
+        }
+        let mut complete = stream.to_vec();
+        complete.extend_from_slice(&[0, 0, 0, 3, 49, 0, 1, 0, 0, 0, 0]);
+        let decoded = decode_embedded(&complete, &[], DecodeLimits::default()).unwrap();
+        let page = &decoded.pages[0];
+        assert_eq!((page.width, page.height), (12, 12), "{label}");
         assert_eq!(
             page.pixels,
             PagePixels::Bilevel {

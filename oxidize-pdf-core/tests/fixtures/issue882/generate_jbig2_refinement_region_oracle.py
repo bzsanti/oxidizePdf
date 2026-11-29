@@ -10,13 +10,16 @@ oracle for prediction. The two-pass page-reference oracle is rendered at the
 origin and translated to an interior position. Poppler's REPLACE combination
 retains old bits when a shifted region ends on a byte boundary, so its direct
 render of the shifted two-pass variant is not an oracle. The edge variant uses
-one pass to exercise composition clipping.
+one pass to exercise composition clipping. A second edge pass uses a libtiff
+MMR encoding of the clipped first-pass page slice at the origin; jbig2dec
+decodes the independent page-reference pair.
 
 Run from any directory: python3 generate_jbig2_refinement_region_oracle.py
-Requires pdfimages and qpdf. The checked-in PDF, JB2 and sample files are
-regenerated together.
+Requires pdfimages, qpdf, cc, libtiff and jbig2dec 0.20. JBIG2DEC can name
+its executable. The checked-in PDF, JB2 and sample files are regenerated together.
 """
 
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -49,6 +52,29 @@ def make_pdf(data, size):
     pdf.extend(b'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + str(xref).encode() + b'\n%%EOF\n')
     return pdf
 
+def render_case(name, data, size):
+    page_width, page_height = size
+    page = ROOT / f'{name}-page.jb2'
+    pdf = ROOT / f'{name}-subset.pdf'
+    page.write_bytes(data)
+    pdf.write_bytes(make_pdf(data, size))
+    syntax = subprocess.run(['qpdf', '--check', str(pdf)], check=True, capture_output=True)
+    if b'No syntax or stream encoding errors' not in syntax.stdout:
+        raise RuntimeError(syntax.stdout.decode() + syntax.stderr.decode())
+    with tempfile.TemporaryDirectory() as temporary:
+        prefix = str(Path(temporary) / 'oracle')
+        result = subprocess.run(['pdfimages', str(pdf), prefix], check=True, capture_output=True)
+        if result.stderr:
+            raise RuntimeError(result.stderr.decode())
+        pbm = Path(prefix + '-000.pbm').read_bytes()
+        header = f'P4\n{page_width} {page_height}\n'.encode()
+        if not pbm.startswith(header):
+            raise RuntimeError('unexpected Poppler bitmap dimensions')
+        samples = pbm[len(header):]
+        if len(samples) != (page_width + 7) // 8 * page_height:
+            raise RuntimeError('unexpected Poppler bitmap length')
+        return samples
+
 for template in (0, 1):
     w = h = 12
     page_info = w.to_bytes(4,'big') + h.to_bytes(4,'big') + bytes(8) + bytes([0x62,0,0])
@@ -79,31 +105,58 @@ for template in (0, 1):
     for variant, data in cases.items():
         page_width = page_height = 24 if variant in ('origin', 'interior', 'edge') else 12
         name = f'generic-refinement-{variant}-template-{template}'
-        page = ROOT / f'{name}-page.jb2'
-        pdf = ROOT / f'{name}-subset.pdf'
-        page.write_bytes(data)
-        pdf.write_bytes(make_pdf(data,(page_width,page_height)))
-        syntax = subprocess.run(['qpdf', '--check', str(pdf)], check=True, capture_output=True)
-        if b'No syntax or stream encoding errors' not in syntax.stdout:
-            raise RuntimeError(syntax.stdout.decode() + syntax.stderr.decode())
-        with tempfile.TemporaryDirectory() as temporary:
-            prefix = str(Path(temporary) / 'oracle')
-            result = subprocess.run(['pdfimages', str(pdf), prefix], check=True, capture_output=True)
-            if result.stderr:
-                raise RuntimeError(result.stderr.decode())
-            pbm = Path(prefix + '-000.pbm').read_bytes()
-            header = f'P4\n{page_width} {page_height}\n'.encode()
-            if not pbm.startswith(header):
-                raise RuntimeError('unexpected Poppler bitmap dimensions')
-            samples = pbm[len(header):]
-            if len(samples) != (page_width + 7) // 8 * page_height:
-                raise RuntimeError('unexpected Poppler bitmap length')
-            if variant == 'interior':
-                origin = (ROOT / f'generic-refinement-origin-template-{template}-samples.bin').read_bytes()
-                translated = bytearray(len(samples))
-                for row in range(12):
-                    for col in range(12):
-                        source = origin[row * 3 + col // 8] >> (7 - col % 8) & 1
-                        translated[(row + 3) * 3 + (col + 4) // 8] |= source << (7 - (col + 4) % 8)
-                samples = bytes(translated)
-            (ROOT / f'{name}-samples.bin').write_bytes(samples)
+        samples = render_case(name, data, (page_width, page_height))
+        if variant == 'interior':
+            origin = (ROOT / f'generic-refinement-origin-template-{template}-samples.bin').read_bytes()
+            translated = bytearray(len(samples))
+            for row in range(12):
+                for col in range(12):
+                    source = origin[row * 3 + col // 8] >> (7 - col % 8) & 1
+                    translated[(row + 3) * 3 + (col + 4) // 8] |= source << (7 - (col + 4) % 8)
+            samples = bytes(translated)
+        (ROOT / f'{name}-samples.bin').write_bytes(samples)
+
+    edge = (ROOT / f'generic-refinement-edge-template-{template}-samples.bin').read_bytes()
+    clipped_reference = bytearray(24)
+    for row in range(5):
+        for col in range(6):
+            source = edge[(row + 19) * 3 + (col + 18) // 8] >> (7 - (col + 18) % 8) & 1
+            clipped_reference[row * 2 + col // 8] |= source << (7 - col % 8)
+    with tempfile.TemporaryDirectory() as temporary:
+        temporary = Path(temporary)
+        encoder = temporary / 'encode-mmr'
+        source = temporary / 'reference.bin'
+        encoded = temporary / 'reference.mmr'
+        source.write_bytes(clipped_reference)
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', str(ROOT / 'encode_jbig2_refinement_reference_mmr.c'), '-ltiff', '-o', str(encoder)], check=True)
+        subprocess.run([str(encoder), str(source), str(encoded)], check=True)
+        mmr = encoded.read_bytes()
+    reference_data = segment(0, 48, page_info) + segment(1, 38, region + bytes([1]) + mmr) + segment(2, 42, refinement)
+    reference_name = f'generic-refinement-edge-reference-template-{template}'
+    poppler_samples = render_case(reference_name, reference_data, (12, 12))
+    with tempfile.TemporaryDirectory() as temporary:
+        temporary = Path(temporary)
+        standalone = temporary / 'reference.jb2'
+        pbm = temporary / 'reference.pbm'
+        standalone.write_bytes(bytes.fromhex('974a42320d0a1a0a0100000001') + reference_data + segment(3, 49, b'') + segment(4, 51, b''))
+        subprocess.run([os.environ.get('JBIG2DEC', 'jbig2dec'), '-t', 'pbm', '-o', str(pbm), str(standalone)], check=True, capture_output=True)
+        data = pbm.read_bytes()
+        if not data.startswith(b'P4\n12 12\n') or len(data) != 33:
+            raise RuntimeError('unexpected jbig2dec bitmap dimensions')
+        reference_samples = data[9:]
+    if poppler_samples[:10] != reference_samples[:10]:
+        raise RuntimeError('visible rows differ between Poppler and jbig2dec')
+    (ROOT / f'{reference_name}-reference.bin').write_bytes(clipped_reference)
+    (ROOT / f'{reference_name}-samples.bin').write_bytes(reference_samples)
+
+    edge_region = (12).to_bytes(4, 'big') * 2 + (18).to_bytes(4, 'big') + (19).to_bytes(4, 'big') + bytes([4])
+    edge_refinement = edge_region + bytes([template]) + (bytes.fromhex('ffffffff') if template == 0 else b'') + bytes.fromhex('010203040506ffac')
+    edge_data = cases['edge'] + segment(2, 42, edge_refinement)
+    double_name = f'generic-refinement-edge-double-template-{template}'
+    render_case(double_name, edge_data, (24, 24))
+    clipped_result = bytearray(72)
+    for row in range(5):
+        for col in range(6):
+            source = reference_samples[row * 2 + col // 8] >> (7 - col % 8) & 1
+            clipped_result[(row + 19) * 3 + (col + 18) // 8] |= source << (7 - (col + 18) % 8)
+    (ROOT / f'{double_name}-samples.bin').write_bytes(clipped_result)
