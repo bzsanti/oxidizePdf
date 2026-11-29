@@ -2153,6 +2153,72 @@ mod tests {
     }
 
     #[test]
+    fn group4_uncompressed_cross_rows_match_independent_t6_table_encoder() {
+        // Independent reference encoder for T.6 §2.3.1/Table 4 only. Build
+        // codewords from source pixels, with no row boundary in this encoder:
+        // 0^n1 emits n white + one black (n=0..4), 000001 emits five white,
+        // and 0^(6+n)1T exits after n white (n=0..4).
+        for width in 1usize..=9 {
+            for pattern in 0..4 {
+                let rows = 5;
+                let pixels: Vec<bool> = (0..width * rows)
+                    .map(|index| match pattern {
+                        0 => false,
+                        1 => true,
+                        2 => index % 2 == 0,
+                        _ => (index * 7 + width * 3) % 11 < 5,
+                    })
+                    .collect();
+                let mut bits = String::from("0000001111"); // T.6 entry from 2D.
+                let mut at = 0;
+                loop {
+                    let start = at;
+                    while at < pixels.len() && !pixels[at] {
+                        at += 1;
+                    }
+                    let mut whites = at - start;
+                    while whites >= 5 {
+                        bits.push_str("000001");
+                        whites -= 5;
+                    }
+                    if at == pixels.len() {
+                        bits.push_str(&"0".repeat(6 + whites));
+                        bits.push_str("10"); // Exit tag T=0; no following run.
+                        break;
+                    }
+                    bits.push_str(&"0".repeat(whites));
+                    bits.push('1'); // Black pixel from the source raster.
+                    at += 1;
+                }
+                bits.push_str("000000000001000000000001"); // Exact T.6 EOFB.
+                let encoded = encoded_bits(&bits);
+                let expected: Vec<u8> = pixels
+                    .chunks(width)
+                    .flat_map(|row| {
+                        row.chunks(8).map(|chunk| {
+                            chunk.iter().enumerate().fold(0u8, |byte, (bit, black)| {
+                                byte | (u8::from(*black) << (7 - bit))
+                            })
+                        })
+                    })
+                    .collect();
+                let mut params = parameters(-1);
+                params.insert("Columns".into(), PdfObject::Integer(width as i64));
+                params.insert("Rows".into(), PdfObject::Integer(0));
+                params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+                params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+                assert_eq!(
+                    decode(&encoded, Some(&params), expected.len())
+                        .unwrap_or_else(|error| panic!("width={width} pattern={pattern}: {error}")),
+                    expected,
+                    "width={width} pattern={pattern}"
+                );
+                assert!(decode(&encoded, Some(&params), expected.len() - 1).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn group3_1d_uncompressed_extension_returns_to_run_codes() {
         let mut params = parameters(2);
         params.insert("Rows".into(), PdfObject::Integer(1));
