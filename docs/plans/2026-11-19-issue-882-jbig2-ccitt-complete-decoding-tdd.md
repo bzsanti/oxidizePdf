@@ -2913,3 +2913,15 @@ permanece reservada para la puerta final.
 
 CCF-06 queda cerrado con estas tres filas. El siguiente criterio activo es
 JBG-03; la suite completa permanece reservada para la puerta final.
+
+### JBG-03: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia pendiente / bloqueo |
+|---|---|---|
+| Plantillas aritméticas 0–3 y AT ordinarios | La ruta acotada implementa los cuatro contextos y valida 4 AT para plantilla 0 o 1 AT para 1–3. Las pruebas del decodificador anterior ejercitan plantillas 1–3, pero faltan rasters independientes por plantilla a través de `decode_file`/`decode_embedded`. | Generar o localizar un oráculo independiente de píxeles para cada plantilla y desplazar AT a posiciones válidas distintas de las nominales. No cerrar por pruebas de contexto aisladas. |
+| Plantilla extendida y capacidad standalone | `extended_template_indeterminate_region_uses_all_twelve_at_pixels` compara el raster público con la muestra congelada y rechaza flags ilegales; `standalone_extended_template_requires_file_capability_bit` comprueba la declaración del bit de capacidad. | Verificar más de una posición AT efectiva y contraste externo del raster extendido. |
+| Predicción típica encendida/apagada | `arithmetic_generic_typical_prediction_matches_independent_encoder_pixels` compara ocho filas del BMP fuente con `jbig2enc`, demuestra que apagar TPGD cambia el resultado y prueba cortes del flush MQ. | Añadir vector aritmético independiente sin TPGD que cambie píxeles entre filas. |
+| MMR, dimensiones y terminación de filas | Hay vectores de longitud conocida/indeterminada, cero filas reales, EOFB opcional, rechazo de bytes sobrantes y ancho grande bajo presupuesto. El MMR comparte el decoder T.6 ya cerrado en CCF-03. | Conciliar filas y anchos extremos, terminación de cada modo y presupuestos exactos por ruta. |
+
+JBG-03 permanece abierto. Los oráculos faltantes de plantillas 1–3 son un
+bloqueo de evidencia dentro de este criterio; no autorizan pasar a JBG-08.
