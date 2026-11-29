@@ -480,6 +480,105 @@ mod tests {
     }
 
     #[test]
+    fn libtiff_mmr_collective_bitmap_splits_three_rectangular_patterns() {
+        let data = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/mmr-three-patterns-2x3-collective.mmr"
+        ));
+        let flags = PatternDictFlags {
+            uses_mmr: true,
+            pattern_width: 2,
+            pattern_height: 3,
+            gray_max: 2,
+            ..PatternDictFlags::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        let dictionary = decode_patterns(data, &flags, &mut budget).unwrap();
+        assert_eq!(dictionary.pattern_count(), 3);
+        let expected = [
+            [[0, 0], [0, 0], [0, 0]],
+            [[1, 1], [1, 1], [1, 1]],
+            [[1, 0], [0, 1], [1, 0]],
+        ];
+        for (index, rows) in expected.iter().enumerate() {
+            let pattern = dictionary.get_pattern(index).unwrap();
+            assert_eq!((pattern.width(), pattern.height()), (2, 3));
+            for (y, row) in rows.iter().enumerate() {
+                for (x, &pixel) in row.iter().enumerate() {
+                    assert_eq!(pattern.get_pixel(x as u32, y as u32), pixel);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pattern_dictionary_accepts_maximum_width_and_height() {
+        // Every T.6 V(0) code is one bit and copies an all-white reference row.
+        // The last of 255 codes shares its byte with the unused fill bit.
+        let data = [0xff; 32];
+        let flags = PatternDictFlags {
+            uses_mmr: true,
+            pattern_width: u8::MAX,
+            pattern_height: u8::MAX,
+            gray_max: 0,
+            ..PatternDictFlags::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        let dictionary = decode_patterns(&data, &flags, &mut budget).unwrap();
+        let pattern = dictionary.get_pattern(0).unwrap();
+        assert_eq!((pattern.width(), pattern.height()), (255, 255));
+        assert!(pattern.data().iter().all(|&byte| byte == 0));
+    }
+
+    #[test]
+    fn pattern_dictionary_reserves_each_bitmap_at_exact_allocation_boundary() {
+        for (uses_mmr, template, data) in [
+            (true, Template::Template0, &[0x80][..]),
+            (false, Template::Template3, &[0xff, 0xac][..]),
+        ] {
+            let flags = PatternDictFlags {
+                uses_mmr,
+                template,
+                pattern_width: 1,
+                pattern_height: 1,
+                gray_max: 0,
+            };
+            let entropy_bytes = if uses_mmr {
+                crate::parser::filter_impls::ccitt_bounded::scratch_bytes(1).unwrap()
+            } else {
+                (1 << context_bits(template)) * std::mem::size_of::<MQContext>() + 128
+            };
+            let allocation = entropy_bytes
+                + 2 * (128 + 1) // Collective and extracted bitmaps.
+                + 128
+                + std::mem::size_of::<Bitmap>(); // Pattern vector.
+            for (limit, succeeds) in [(allocation - 1, false), (allocation, true)] {
+                let mut budget = DecodeBudget::configured(
+                    DecodeLimits {
+                        max_allocation_bytes: limit as u64,
+                        ..DecodeLimits::default()
+                    },
+                    data.len(),
+                )
+                .unwrap();
+                let result = decode_patterns(data, &flags, &mut budget);
+                if succeeds {
+                    let expected = if uses_mmr { 0 } else { 0x80 };
+                    assert_eq!(result.unwrap().get_pattern(0).unwrap().data(), &[expected]);
+                } else {
+                    assert!(matches!(
+                        result,
+                        Err(DecodeError::ResourceLimit {
+                            resource: LimitKind::Allocation,
+                            ..
+                        })
+                    ));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn mmr_halftone_charges_transition_tables_without_mq_contexts() {
         let mut patterns = PatternDictionary::new(1, 1);
         patterns.patterns.push(Bitmap::new(1, 1).unwrap());

@@ -2711,7 +2711,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 9 | CCF-05 | CCF-01/02/03/04 | Demostrado el 2026-11-29; ver las cuatro filas de evidencia siguientes. | Fronteras exactas de entrada, scratch, output, trabajo y recuperación; dimensiones máximas y EOD. |
 | 10 | CCF-06 | CCF-01/02/03/04/05 | Demostrado el 2026-11-29; ver las tres filas de evidencia siguientes. | Filtro único, cadenas y órdenes, parámetros por índice/referencia, polaridad, límites y raster Poppler. |
 | 11 | JBG-03 | JBG-01/02/10, CCF-03 | Cerrado: plantillas, AT, TP, MMR, dimensiones y terminación con oráculos y límites por ruta. | Plantillas 0–3/extendida, MMR/MQ, límites y raster por variante. |
-| 12 | JBG-08 | JBG-03 | Pendiente: geometrías, conteos y límites de patrones. | MMR/MQ 0–3, collective split, GRAYMAX y overflow; cada patrón exacto. |
+| 12 | JBG-08 | JBG-03 | Activo: geometrías, conteos y límites de patrones. | MMR/MQ 0–3, collective split, GRAYMAX y overflow; cada patrón exacto. |
 | 13 | JBG-07 | JBG-03/08 | Pendiente: grids/HSKIP y operadores; Poppler discrepa en ciertos HSKIP. | MMR/MQ y geometrías con raster normativo; resolver discrepancias externas. |
 | 14 | JBG-06 | JBG-03/09/10 | Pendiente: clases, exportación, refinamiento y agregación. | Cada bitmap y orden exportado, referencias/conteos/errores y oráculos reproducibles. |
 | 15 | JBG-04 | JBG-03/10 | Pendiente: referencias, offsets y stripes de refinamiento. | Tipos 40/42/43, plantillas, TPGRON, geometrías y raster externo. |
@@ -2928,3 +2928,14 @@ focal: 13/13 contratos públicos con `generic`, 9/9 pruebas primitivas y 4/4
 casos de longitud indeterminada; formato y `git diff --check` pasan. JBG-08
 es el siguiente criterio de la secuencia. La suite completa permanece reservada
 para la puerta final.
+
+### JBG-08: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia pendiente / bloqueo |
+|---|---|---|
+| Aritmética, plantillas 0–3 | Parcial: `annex_h_pattern_dictionary_templates_match_two_decoders` contrasta cuatro rasters de página con Poppler y jbig2dec a partir del diccionario Annex H. | Verificar cada bitmap individual y no solo la composición de la página. |
+| MMR y separación del bitmap colectivo | Parcial: `libtiff_mmr_collective_bitmap_splits_into_sixteen_patterns` comprueba cada píxel de 16 patrones 4×4 contra la fórmula del generador libtiff; `three_rectangular_patterns_render_non_power_of_two_indices` contrasta tres patrones 2×3 en página. `libtiff_mmr_collective_bitmap_splits_three_rectangular_patterns` comprueba cada bitmap 2×3 por separado, incluidas filas que cambian entre patrones. | Ampliar las geometrías con oráculos de píxel independientes. |
+| GRAYMAX, dimensiones y desbordamientos | Parcial: `arithmetic_pattern_dictionary_accepts_65536_patterns`, `mmr_pattern_dictionary_accepts_65536_patterns`, `pattern_count_above_16_bits_is_limited_by_resources` y `maximum_graymax_is_a_resource_case` prueban el conteo grande y el extremo. `pattern_dictionary_accepts_maximum_width_and_height` comprueba 255×255; las flags rechazan cero y el corpus 2×3 prueba GRAYMAX=2. | Completar la matriz de conteos pequeños y geometrías con patrones distintos. |
+| Terminación y presupuestos | Parcial: `libtiff_mmr_pattern_dictionary_matches_two_decoders` prueba EOFB opcional y trailer; `pattern_dictionary_charges_collective_bitmap_split_work` prueba límite exacto/uno menos para separar patrones. `pattern_dictionary_reserves_each_bitmap_at_exact_allocation_boundary` verifica exacto/uno menos para memoria MMR y MQ. | Conciliar trabajo por MQ y cierres finitos aritméticos en diccionarios. |
+
+JBG-08 sigue abierto y es el único criterio activo. JBG-07 espera su cierre.
