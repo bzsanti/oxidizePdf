@@ -634,6 +634,14 @@
       "page_native_pixels_hex": "80",
       "pdf_samples_hex": "7f",
       "oracles": "Poppler 24.02.0 pdfimages yields a black P4 pixel after refinement; jbig2dec 0.20 does not retain type 20 as a refinement reference"
+    },
+    "arithmetic-annex-h-symbol-0": {
+      "origin": "Annex H segment 9 arithmetic symbol dictionary, template 2 AT=(2,-1); Huffman text renders exported symbol ID 0; Poppler pixels",
+      "samples_sha256": "cf046457c676f4b34466b6d23637b35c82cfbbafc2bf0ee633ed80fab5ffd2d1"
+    },
+    "arithmetic-annex-h-symbol-1": {
+      "origin": "Annex H segment 9 arithmetic symbol dictionary, template 2 AT=(2,-1); Huffman text renders exported symbol ID 1; Poppler pixels",
+      "samples_sha256": "18bb90d423a01813285e7d771dea21be2d30bcdfcb88281774c672e8ec7a7b9f"
     }
   },
   "poppler": "pdfimages version 24.02.0\nCopyright 2005-2024 The Poppler Developers - http://poppler.freedesktop.org\nCopyright 1996-2011, 2022 Glyph & Cog, LLC\n"

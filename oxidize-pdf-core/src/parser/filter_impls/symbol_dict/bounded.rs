@@ -498,6 +498,52 @@ mod export_tests {
     }
 
     #[test]
+    fn annex_h_arithmetic_template_two_symbols_match_poppler() {
+        let globals = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/arithmetic-annex-h-symbol-0-globals.jb2"
+        ));
+        assert_eq!(&globals[..11], &[0, 0, 0, 9, 0, 1, 0, 0, 0, 0, 27]);
+        let body = &globals[11..38];
+        assert_eq!(&body[..12], &[8, 0, 2, 255, 0, 0, 0, 2, 0, 0, 0, 2]);
+        let params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x0800),
+            at_pixels: vec![AtPixel { dx: 2, dy: -1 }],
+            num_exported: 2,
+            num_new_symbols: 2,
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+        let (dictionary, aggregated) =
+            decode(&body[12..], &params, &[], None, false, &mut budget).unwrap();
+        assert!(!aggregated);
+        assert_eq!(dictionary.all_symbols().len(), 2);
+        assert_eq!(dictionary.exported_symbols().len(), 2);
+        let samples: [&[u8]; 2] = [
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/arithmetic-annex-h-symbol-0-samples.bin"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/arithmetic-annex-h-symbol-1-samples.bin"
+            )),
+        ];
+        for (index, sample) in samples.into_iter().enumerate() {
+            let bitmap = dictionary.get_symbol(index).unwrap();
+            assert_eq!((bitmap.width(), bitmap.height()), (6, 6));
+            assert_eq!(
+                bitmap.data(),
+                sample.iter().map(|byte| !byte).collect::<Vec<_>>()
+            );
+            assert!(Arc::ptr_eq(
+                &dictionary.all_symbols()[index],
+                &dictionary.exported_symbols()[index]
+            ));
+        }
+    }
+
+    #[test]
     fn annex_h_huffman_symbols_keep_each_bitmap_and_import_order() {
         let globals = include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),

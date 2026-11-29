@@ -269,5 +269,17 @@ for symbol_id in [0, 1]:
     manifest["fixtures"][name]["mq_hex"] = height_class_mq
     manifest["fixtures"][name]["mq_reference_source_sha256"] = "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
 
+# Annex H segment 9 is an arithmetic dictionary with two new symbols and
+# generic template 2 (AT=2,-1). Render each exported symbol independently.
+arithmetic_annex_globals = bytearray(segments[9][0])
+arithmetic_annex_globals[segments[9][1]] = 0
+for symbol_id in [0, 1]:
+    annex_text = segment(18, 7, 3,
+                         text_header + pair_lengths +
+                         packed("00" + "000000000" + str(symbol_id) + "01"), [9])
+    save_reference(f"arithmetic-annex-h-symbol-{symbol_id}", arithmetic_annex_globals,
+                   page + annex_text, 6, 6,
+                   f"Annex H segment 9 arithmetic symbol dictionary, template 2 AT=(2,-1); Huffman text renders exported symbol ID {symbol_id}; Poppler pixels")
+
 manifest["poppler"] = subprocess.run(["pdfimages", "-v"], capture_output=True, text=True).stderr
 (root / "provenance.json").write_text(json.dumps(manifest, indent=2) + "\n")

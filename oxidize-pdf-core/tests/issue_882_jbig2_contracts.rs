@@ -4768,6 +4768,34 @@ fn arithmetic_iaex_exports_multiple_referred_symbols_in_order() {
 }
 
 #[test]
+fn annex_h_arithmetic_template_two_symbols_render_independently() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/arithmetic-annex-h-symbol-0-globals.jb2");
+    let cases: [(&[u8], &[u8]); 2] = [
+        (
+            include_bytes!("fixtures/issue882/arithmetic-annex-h-symbol-0-page.jb2"),
+            include_bytes!("fixtures/issue882/arithmetic-annex-h-symbol-0-samples.bin"),
+        ),
+        (
+            include_bytes!("fixtures/issue882/arithmetic-annex-h-symbol-1-page.jb2"),
+            include_bytes!("fixtures/issue882/arithmetic-annex-h-symbol-1-samples.bin"),
+        ),
+    ];
+    assert_ne!(cases[0].1, cases[1].1);
+    for (page, poppler_samples) in cases {
+        let document = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((document.pages[0].width, document.pages[0].height), (6, 6));
+        assert_eq!(
+            document.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: poppler_samples.iter().map(|sample| !sample).collect(),
+            }
+        );
+    }
+}
+
+#[test]
 fn arithmetic_dictionary_exports_two_new_bitmaps_in_order() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
