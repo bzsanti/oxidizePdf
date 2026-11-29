@@ -626,6 +626,245 @@ mod export_tests {
     }
 
     #[test]
+    fn custom_huffman_collective_bitmap_matches_raw_and_mmr_oracles() {
+        use crate::parser::filter_impls::huffman_bounded::parse_custom;
+
+        let mmr = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/custom-dictionary-mmr-globals.jb2"
+        ));
+        let reference = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/custom-dictionary-mmr-samples.bin"
+        ));
+        assert_eq!(reference, &[0x7f]); // Poppler white-is-one byte.
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), mmr.len()).unwrap();
+        let dh = parse_custom(&mmr[11..21], &mut budget).unwrap();
+        let dw = parse_custom(&mmr[53..63], &mut budget).unwrap();
+        let bmsize = parse_custom(&mmr[32..42], &mut budget).unwrap();
+        assert_eq!(
+            &mmr[63..77],
+            &[0, 0, 0, 4, 0, 0x6f, 1, 3, 2, 0, 0, 0, 0, 22]
+        );
+        let body = &mmr[77..99];
+        assert_eq!(&body[..10], &[0, 0x7d, 0, 0, 0, 1, 0, 0, 0, 1]);
+        let params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x7d),
+            num_exported: 1,
+            num_new_symbols: 1,
+            ..Default::default()
+        };
+        let (decoded, aggregated) = decode(
+            &body[10..],
+            &params,
+            &[&dh, &dw, &bmsize],
+            None,
+            false,
+            &mut budget,
+        )
+        .unwrap();
+        assert!(!aggregated);
+        assert_eq!(decoded.all_symbols().len(), 1);
+        assert_eq!(decoded.exported_symbols().len(), 1);
+        assert_eq!(
+            (
+                decoded.get_symbol(0).unwrap().width(),
+                decoded.get_symbol(0).unwrap().height()
+            ),
+            (2, 1)
+        );
+        assert_eq!(decoded.get_symbol(0).unwrap().data(), &[!reference[0]]);
+
+        // The same 2x1 collective bitmap with BMSIZE=0 is stored directly.
+        // This mutation changes only its selector/framing, not its pixels.
+        let mut raw = mmr.to_vec();
+        raw[68] = 0x47;
+        raw.remove(71);
+        raw[77] = 0x3d;
+        raw[72..76].copy_from_slice(&18u32.to_be_bytes());
+        raw[91] = 0x80;
+        raw.drain(92..96);
+        assert_eq!(&raw[63..76], &[0, 0, 0, 4, 0, 0x47, 1, 3, 0, 0, 0, 0, 18]);
+        let raw_body = &raw[76..94];
+        assert_eq!(&raw_body[..10], &[0, 0x3d, 0, 0, 0, 1, 0, 0, 0, 1]);
+        let raw_params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x3d),
+            ..params
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), raw.len()).unwrap();
+        let (decoded_raw, aggregated) = decode(
+            &raw_body[10..],
+            &raw_params,
+            &[&dh, &dw],
+            None,
+            false,
+            &mut budget,
+        )
+        .unwrap();
+        assert!(!aggregated);
+        assert_eq!(decoded_raw.all_symbols().len(), 1);
+        assert_eq!(decoded_raw.exported_symbols().len(), 1);
+        assert_eq!(decoded_raw.get_symbol(0).unwrap().data(), &[!reference[0]]);
+        assert_eq!(
+            decoded_raw.get_symbol(0).unwrap().data(),
+            decoded.get_symbol(0).unwrap().data()
+        );
+        let mut pair = raw;
+        pair[78..82].copy_from_slice(&2u32.to_be_bytes());
+        pair[82..86].copy_from_slice(&2u32.to_be_bytes());
+        pair[90] = 0x10; // DH=1, DW=2, DW=2, OOB.
+        pair.insert(91, 0); // BMSIZE=0 crosses a byte boundary; align raw bitmap.
+        pair[72..76].copy_from_slice(&19u32.to_be_bytes());
+        pair[92] = 0x90; // Collective bitmap: 10 | 0100, with zero row padding.
+        pair[94] = 0x80; // B.1 export runs 0,2.
+        let pair_params = SymbolDictParams {
+            num_exported: 2,
+            num_new_symbols: 2,
+            ..raw_params
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), pair.len()).unwrap();
+        let (pair_dictionary, aggregated) = decode(
+            &pair[86..95],
+            &pair_params,
+            &[&dh, &dw],
+            None,
+            false,
+            &mut budget,
+        )
+        .unwrap();
+        assert!(!aggregated);
+        assert_eq!(pair_dictionary.all_symbols().len(), 2);
+        assert_eq!(pair_dictionary.exported_symbols().len(), 2);
+        let pair_samples: [&[u8]; 2] = [
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/huffman-raw-collective-pair-0-samples.bin"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/huffman-raw-collective-pair-1-samples.bin"
+            )),
+        ];
+        for (index, (width, expected)) in [(2, 0x80), (4, 0x40)].into_iter().enumerate() {
+            let bitmap = pair_dictionary.get_symbol(index).unwrap();
+            assert_eq!((bitmap.width(), bitmap.height()), (width, 1));
+            assert_eq!(bitmap.data(), &[expected]);
+            assert_eq!(bitmap.data(), &[!pair_samples[index][0]]);
+            assert!(Arc::ptr_eq(
+                &pair_dictionary.all_symbols()[index],
+                &pair_dictionary.exported_symbols()[index]
+            ));
+        }
+
+        let mmr_pair = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-mmr-collective-pair-0-globals.jb2"
+        ));
+        let libtiff_strip = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-collective-pair.mmr"
+        ));
+        assert_eq!(&mmr_pair[92..99], libtiff_strip);
+        assert_eq!(&mmr_pair[77..87], &[0, 0x7d, 0, 0, 0, 2, 0, 0, 0, 2]);
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), mmr_pair.len()).unwrap();
+        let mmr_bmsize = parse_custom(&mmr_pair[32..42], &mut budget).unwrap();
+        let mmr_pair_params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x7d),
+            ..pair_params
+        };
+        let (mmr_pair_dictionary, aggregated) = decode(
+            &mmr_pair[87..101],
+            &mmr_pair_params,
+            &[&dh, &dw, &mmr_bmsize],
+            None,
+            false,
+            &mut budget,
+        )
+        .unwrap();
+        assert!(!aggregated);
+        assert_eq!(mmr_pair_dictionary.all_symbols().len(), 2);
+        assert_eq!(mmr_pair_dictionary.exported_symbols().len(), 2);
+        for index in 0..2 {
+            let raw_symbol = pair_dictionary.get_symbol(index).unwrap();
+            let mmr_symbol = mmr_pair_dictionary.get_symbol(index).unwrap();
+            assert_eq!(
+                (mmr_symbol.width(), mmr_symbol.height()),
+                (raw_symbol.width(), 1)
+            );
+            assert_eq!(mmr_symbol.data(), raw_symbol.data());
+            assert!(Arc::ptr_eq(
+                &mmr_pair_dictionary.all_symbols()[index],
+                &mmr_pair_dictionary.exported_symbols()[index]
+            ));
+        }
+    }
+
+    #[test]
+    fn custom_huffman_height_classes_keep_individual_bitmaps() {
+        use crate::parser::filter_impls::huffman_bounded::parse_custom;
+
+        let globals = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-raw-height-classes-0-globals.jb2"
+        ));
+        let samples: [&[u8]; 2] = [
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/huffman-raw-height-classes-0-samples.bin"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/huffman-raw-height-classes-1-samples.bin"
+            )),
+        ];
+        assert_eq!(
+            &globals[63..76],
+            &[0, 0, 0, 4, 0, 0x47, 1, 3, 0, 0, 0, 0, 25]
+        );
+        assert_eq!(&globals[76..86], &[0, 0x3d, 0, 0, 0, 2, 0, 0, 0, 2]);
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), globals.len()).unwrap();
+        let dh = parse_custom(&globals[11..21], &mut budget).unwrap();
+        let dw = parse_custom(&globals[53..63], &mut budget).unwrap();
+        let params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x3d),
+            num_exported: 2,
+            num_new_symbols: 2,
+            ..Default::default()
+        };
+        let (dictionary, aggregated) = decode(
+            &globals[86..101],
+            &params,
+            &[&dh, &dw],
+            None,
+            false,
+            &mut budget,
+        )
+        .unwrap();
+        assert!(!aggregated);
+        assert_eq!(dictionary.all_symbols().len(), 2);
+        assert_eq!(dictionary.exported_symbols().len(), 2);
+        for (index, expected) in [&[0x80][..], &[0x80, 0x40][..]].into_iter().enumerate() {
+            let bitmap = dictionary.get_symbol(index).unwrap();
+            assert_eq!(
+                (bitmap.width(), bitmap.height()),
+                (2, expected.len() as u32)
+            );
+            assert_eq!(bitmap.data(), expected);
+            assert_eq!(
+                bitmap.data(),
+                samples[index][..expected.len()]
+                    .iter()
+                    .map(|sample| !sample)
+                    .collect::<Vec<_>>()
+            );
+            assert!(Arc::ptr_eq(
+                &dictionary.all_symbols()[index],
+                &dictionary.exported_symbols()[index]
+            ));
+        }
+    }
+
+    #[test]
     fn refined_and_aggregated_huffman_symbols_match_poppler_bitmaps() {
         let globals = include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),

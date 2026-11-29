@@ -642,6 +642,38 @@
     "arithmetic-annex-h-symbol-1": {
       "origin": "Annex H segment 9 arithmetic symbol dictionary, template 2 AT=(2,-1); Huffman text renders exported symbol ID 1; Poppler pixels",
       "samples_sha256": "18bb90d423a01813285e7d771dea21be2d30bcdfcb88281774c672e8ec7a7b9f"
+    },
+    "huffman-raw-collective-pair-0": {
+      "origin": "Independently assembled T.88 custom Huffman tables, BMSIZE=0 raw collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45"
+    },
+    "huffman-raw-collective-pair-1": {
+      "origin": "Independently assembled T.88 custom Huffman tables, BMSIZE=0 raw collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID 1; Poppler pixels",
+      "samples_sha256": "53d50ac632cf251e71b7e5e390b7bfeb41f53df1e205d0d1f03ae06a2a83d2bf"
+    },
+    "huffman-mmr-collective-pair-0": {
+      "origin": "Independently assembled T.88 custom Huffman dictionary with libtiff Group 4 6x1 collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45"
+    },
+    "huffman-mmr-collective-pair-1": {
+      "origin": "Independently assembled T.88 custom Huffman dictionary with libtiff Group 4 6x1 collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID 1; Poppler pixels",
+      "samples_sha256": "53d50ac632cf251e71b7e5e390b7bfeb41f53df1e205d0d1f03ae06a2a83d2bf"
+    },
+    "huffman-raw-height-classes-0": {
+      "origin": "Independently assembled T.88 custom Huffman dictionary, two height classes 1 and 2, raw 2x1 and 2x2 bitmaps; text renders exported symbol ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45"
+    },
+    "huffman-raw-height-classes-1": {
+      "origin": "Independently assembled T.88 custom Huffman dictionary, two height classes 1 and 2, raw 2x1 and 2x2 bitmaps; text renders exported symbol ID 1; Poppler pixels",
+      "samples_sha256": "e7872facdacce3d0590cda42b65d55717013e16014a9d16d0b89a482111cde66"
+    },
+    "huffman-collective-pair-libtiff": {
+      "origin": "Project-written generate_jbig2_symbol_pair_mmr.c encodes the 6x1 source bitmap 10|0100 with libtiff Group 4; the raw TIFF strip is embedded in the two-symbol JBIG2 dictionary",
+      "license": "MIT (original project generator and bitmap)",
+      "generator_sha256": "4cd832b03ebfe6f7a259dbe8d3a2db28dcba2abc74630422ea1d86076c98217f",
+      "source_bitmap_sha256": "9e076ceaf246b6003d9c2680a2b4cf0bffd069805902b0b5edeebf49039fe4bd",
+      "mmr_strip_sha256": "c2a705995b5d494eb8990bbcf00dca61510c5bb26bf00a5d0440c5483c09638e",
+      "tiff_sha256": "5a0bc0502fc98e62f44ea871eb5de6693d8c4269693f675f4842a65ff593c2bd"
     }
   },
   "poppler": "pdfimages version 24.02.0\nCopyright 2005-2024 The Poppler Developers - http://poppler.freedesktop.org\nCopyright 1996-2011, 2022 Glyph & Cog, LLC\n"

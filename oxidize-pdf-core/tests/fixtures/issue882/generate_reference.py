@@ -281,5 +281,64 @@ for symbol_id in [0, 1]:
                    page + annex_text, 6, 6,
                    f"Annex H segment 9 arithmetic symbol dictionary, template 2 AT=(2,-1); Huffman text renders exported symbol ID {symbol_id}; Poppler pixels")
 
+# A custom Huffman dictionary with one height class: DW=2 twice yields
+# symbols 2x1 and 4x1. The raw collective bitmap 100100 splits as 10|0100.
+raw_pair_globals = bytearray((root / "custom-dictionary-mmr-globals.jb2").read_bytes())
+raw_pair_globals[68] = 0x47
+raw_pair_globals.pop(71)
+raw_pair_globals[77] = 0x3d
+raw_pair_globals[72:76] = (19).to_bytes(4, "big")
+raw_pair_globals[91] = 0x80
+del raw_pair_globals[92:96]
+raw_pair_globals[78:82] = (2).to_bytes(4, "big")
+raw_pair_globals[82:86] = (2).to_bytes(4, "big")
+raw_pair_globals[90] = 0x10
+raw_pair_globals.insert(91, 0)
+raw_pair_globals[92] = 0x90
+raw_pair_globals[94] = 0x80
+for symbol_id in [0, 1]:
+    raw_pair_text = segment(18, 7, 3,
+                            text_header + pair_lengths +
+                            packed("00" + "000000000" + str(symbol_id) + "01"), [4])
+    save_reference(f"huffman-raw-collective-pair-{symbol_id}", raw_pair_globals,
+                   page + raw_pair_text, 6, 6,
+                   f"Independently assembled T.88 custom Huffman tables, BMSIZE=0 raw collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID {symbol_id}; Poppler pixels")
+
+# The same two-symbol collective bitmap encoded as Group 4 by libtiff. The
+# custom BMSIZE table encodes the seven-byte strip length instead of five.
+mmr_pair_globals = bytearray((root / "custom-dictionary-mmr-globals.jb2").read_bytes())
+mmr_pair_globals[36] = 7
+mmr_pair_globals[40] = 8
+mmr_pair_globals[73:77] = (24).to_bytes(4, "big")
+mmr_pair_globals[79:83] = (2).to_bytes(4, "big")
+mmr_pair_globals[83:87] = (2).to_bytes(4, "big")
+mmr_payload = (root / "huffman-collective-pair.mmr").read_bytes()
+assert len(mmr_payload) == 7
+mmr_pair_globals[87:] = bytes.fromhex("8000000010") + mmr_payload + bytes.fromhex("0080")
+assert len(mmr_pair_globals) == 101
+for symbol_id in [0, 1]:
+    mmr_pair_text = segment(18, 7, 3,
+                            text_header + pair_lengths +
+                            packed("00" + "000000000" + str(symbol_id) + "01"), [4])
+    save_reference(f"huffman-mmr-collective-pair-{symbol_id}", mmr_pair_globals,
+                   page + mmr_pair_text, 6, 6,
+                   f"Independently assembled T.88 custom Huffman dictionary with libtiff Group 4 6x1 collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID {symbol_id}; Poppler pixels")
+
+# Two height classes in one raw Huffman dictionary: DH=1 each time, DW=2,
+# one symbol per class, giving 2x1 (10) and 2x2 (10/01) bitmaps.
+height_pair_globals = bytearray(raw_pair_globals)
+height_pair_globals[72:76] = (25).to_bytes(4, "big")
+height_pair_globals[86:] = bytes.fromhex(
+    "800000002080" + "80000000208040" + "0080"
+)
+assert len(height_pair_globals) == 101
+for symbol_id in [0, 1]:
+    height_pair_text = segment(18, 7, 3,
+                               text_header + pair_lengths +
+                               packed("00" + "000000000" + str(symbol_id) + "01"), [4])
+    save_reference(f"huffman-raw-height-classes-{symbol_id}", height_pair_globals,
+                   page + height_pair_text, 6, 6,
+                   f"Independently assembled T.88 custom Huffman dictionary, two height classes 1 and 2, raw 2x1 and 2x2 bitmaps; text renders exported symbol ID {symbol_id}; Poppler pixels")
+
 manifest["poppler"] = subprocess.run(["pdfimages", "-v"], capture_output=True, text=True).stderr
 (root / "provenance.json").write_text(json.dumps(manifest, indent=2) + "\n")

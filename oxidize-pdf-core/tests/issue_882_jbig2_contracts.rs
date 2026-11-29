@@ -4023,6 +4023,93 @@ fn custom_dictionary_tables_decode_independent_collective_bitmap() {
 }
 
 #[test]
+fn huffman_raw_collective_bitmap_splits_two_distinct_symbols() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-raw-collective-pair-0-globals.jb2");
+    let cases: [(&[u8], &[u8]); 2] = [
+        (
+            include_bytes!("fixtures/issue882/huffman-raw-collective-pair-0-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-raw-collective-pair-0-samples.bin"),
+        ),
+        (
+            include_bytes!("fixtures/issue882/huffman-raw-collective-pair-1-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-raw-collective-pair-1-samples.bin"),
+        ),
+    ];
+    assert_ne!(cases[0].1, cases[1].1);
+    for (page, poppler_samples) in cases {
+        let decoded = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (6, 6));
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: poppler_samples.iter().map(|sample| !sample).collect(),
+            }
+        );
+    }
+}
+
+#[test]
+fn huffman_mmr_collective_bitmap_splits_two_distinct_symbols() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-mmr-collective-pair-0-globals.jb2");
+    let cases: [(&[u8], &[u8], &[u8]); 2] = [
+        (
+            include_bytes!("fixtures/issue882/huffman-mmr-collective-pair-0-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-mmr-collective-pair-0-samples.bin"),
+            include_bytes!("fixtures/issue882/huffman-raw-collective-pair-0-samples.bin"),
+        ),
+        (
+            include_bytes!("fixtures/issue882/huffman-mmr-collective-pair-1-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-mmr-collective-pair-1-samples.bin"),
+            include_bytes!("fixtures/issue882/huffman-raw-collective-pair-1-samples.bin"),
+        ),
+    ];
+    assert_ne!(cases[0].1, cases[1].1);
+    for (page, poppler_samples, raw_samples) in cases {
+        assert_eq!(poppler_samples, raw_samples);
+        let decoded = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (6, 6));
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: poppler_samples.iter().map(|sample| !sample).collect(),
+            }
+        );
+    }
+}
+
+#[test]
+fn huffman_raw_dictionary_advances_height_classes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-raw-height-classes-0-globals.jb2");
+    let cases: [(&[u8], &[u8]); 2] = [
+        (
+            include_bytes!("fixtures/issue882/huffman-raw-height-classes-0-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-raw-height-classes-0-samples.bin"),
+        ),
+        (
+            include_bytes!("fixtures/issue882/huffman-raw-height-classes-1-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-raw-height-classes-1-samples.bin"),
+        ),
+    ];
+    assert_ne!(cases[0].1, cases[1].1);
+    for (page, poppler_samples) in cases {
+        let decoded = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (6, 6));
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: poppler_samples.iter().map(|sample| !sample).collect(),
+            }
+        );
+    }
+}
+
+#[test]
 fn custom_aggregation_count_combines_two_independent_symbol_instances() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     let globals = include_bytes!("fixtures/issue882/custom-aggregation-globals.jb2");
