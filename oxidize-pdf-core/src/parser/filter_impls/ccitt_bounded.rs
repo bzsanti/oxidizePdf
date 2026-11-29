@@ -703,7 +703,15 @@ fn decode_with_consumed_mode(
                 .map_err(ParseError::from)?;
         }
         let row_result = (|| {
-            let had_eol = if eol {
+            let had_eol = if k < 0 && uncompressed.active {
+                // A T.6 uncompressed word may straddle scanlines. Its next
+                // bits are still part of that word, even when they look like
+                // the first 12 bits of EOFB (one optional EOL).
+                if eol {
+                    return Err(error("EOL cannot split T.6 uncompressed mode"));
+                }
+                false
+            } else if eol {
                 reader.eol()?;
                 search_start = reader.pos;
                 true

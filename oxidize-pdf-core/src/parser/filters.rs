@@ -1864,6 +1864,56 @@ mod tests {
     }
 
     #[test]
+    fn bounded_ccitt_group4_cross_rows_match_separate_t6_table_decoder() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/issue882/ccitt-t6-uncompressed-oracle.json"
+        ))
+        .unwrap();
+        let hex_bytes = |hex: &str| -> Vec<u8> {
+            hex.as_bytes()
+                .chunks_exact(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect()
+        };
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        for vector in manifest["vectors"].as_array().unwrap() {
+            let name = vector["name"].as_str().unwrap();
+            let encoded = hex_bytes(vector["encoded_hex"].as_str().unwrap());
+            let expected = hex_bytes(vector["raster_hex"].as_str().unwrap());
+            let mut params = PdfDictionary::new();
+            params.insert("K".into(), PdfObject::Integer(-1));
+            params.insert(
+                "Columns".into(),
+                PdfObject::Integer(vector["width"].as_i64().unwrap()),
+            );
+            params.insert("Rows".into(), PdfObject::Integer(0));
+            params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
+            params.insert("BlackIs1".into(), PdfObject::Boolean(true));
+            dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+            assert_eq!(
+                decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), expected.len())
+                    .unwrap_or_else(|error| panic!("{name}: {error}")),
+                expected,
+                "{name}"
+            );
+            assert!(
+                decode_stream_with_limit(
+                    &encoded,
+                    &dict,
+                    &ParseOptions::default(),
+                    expected.len() - 1,
+                )
+                .is_err(),
+                "{name}: undersized output"
+            );
+        }
+    }
+
+    #[test]
     fn bounded_ccitt_group4_row_termination_does_not_copy_or_pad_input() {
         let mut dict = PdfDictionary::new();
         dict.insert(
