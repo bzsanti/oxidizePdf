@@ -5385,21 +5385,54 @@ fn generic_refinement_segments_decode_against_the_page_buffer() {
             .contains("REPLACE operator")
     );
 
-    let mut mismatched_reference = segment(0, 48, 1, &auxiliary_page_info);
-    let mut generic = segment(1, 36, 1, &generic_region);
-    generic[5] = 1;
-    mismatched_reference.extend(generic);
-    mismatched_reference.extend(referenced_segment(2, 40, 1, 1, &supported_refinement));
-    let mut moved = supported_refinement;
-    moved[11] = 1; // Different X position from the referenced region.
-    mismatched_reference.extend(referenced_segment(3, 42, 1, 2, &moved));
-    mismatched_reference.extend(segment(4, 49, 1, &[]));
-    assert!(
-        decode_embedded(&mismatched_reference, &[], DecodeLimits::default())
-            .unwrap_err()
-            .to_string()
-            .contains("differs from its reference")
-    );
+    // T.88 §7.4.7.5 requires an intermediate reference to have the same
+    // dimensions, location and external combination operator. The internal
+    // GRREFERENCEDX/Y values are zero for these segment types (Table 35).
+    for (field, byte) in [
+        ("width", 3usize),
+        ("height", 7),
+        ("x", 11),
+        ("y", 15),
+        ("operator", 16),
+    ] {
+        let mut mismatched_reference = segment(0, 48, 1, &auxiliary_page_info);
+        let mut generic = segment(1, 36, 1, &generic_region);
+        generic[5] = 1;
+        mismatched_reference.extend(generic);
+        mismatched_reference.extend(referenced_segment(2, 40, 1, 1, &supported_refinement));
+        let mut moved = supported_refinement.clone();
+        moved[byte] = if field == "operator" { 0 } else { 2 };
+        mismatched_reference.extend(referenced_segment(3, 42, 1, 2, &moved));
+        mismatched_reference.extend(segment(4, 49, 1, &[]));
+        let error =
+            decode_embedded(&mismatched_reference, &[], DecodeLimits::default()).expect_err(field);
+        assert!(
+            error.to_string().contains("differs from its reference"),
+            "{field}: {error}"
+        );
+    }
+
+    for (label, reference, expected) in [
+        ("missing", 9, "missing or forward segment reference"),
+        ("wrong type", 1, "invalid segment reference type or count"),
+    ] {
+        let mut stream = segment(0, 48, 1, &auxiliary_page_info);
+        if label == "wrong type" {
+            let mut extension = segment(1, 62, 1, &[0x40, 0, 0, 9]);
+            extension[5] = 1;
+            stream.extend(extension);
+        }
+        stream.extend(referenced_segment(
+            2,
+            42,
+            1,
+            reference,
+            &supported_refinement,
+        ));
+        stream.extend(segment(3, 49, 1, &[]));
+        let error = decode_embedded(&stream, &[], DecodeLimits::default()).expect_err(label);
+        assert!(error.to_string().contains(expected), "{label}: {error}");
+    }
 }
 
 #[test]
