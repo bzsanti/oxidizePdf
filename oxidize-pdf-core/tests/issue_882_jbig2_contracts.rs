@@ -4441,7 +4441,7 @@ fn symbol_dictionary_accepts_redundant_zero_length_export_runs() {
 fn huffman_symbol_dictionary_exports_the_selected_referred_bitmap() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
-    let cases: [(&[u8], &[u8], &[u8]); 2] = [
+    let cases: [(&[u8], &[u8], &[u8]); 3] = [
         (
             include_bytes!("fixtures/issue882/huffman-export-first-page.jb2"),
             include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2"),
@@ -4452,8 +4452,14 @@ fn huffman_symbol_dictionary_exports_the_selected_referred_bitmap() {
             include_bytes!("fixtures/issue882/huffman-export-second-globals.jb2"),
             include_bytes!("fixtures/issue882/huffman-export-second-samples.bin"),
         ),
+        (
+            include_bytes!("fixtures/issue882/huffman-export-third-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-export-third-globals.jb2"),
+            include_bytes!("fixtures/issue882/huffman-export-third-samples.bin"),
+        ),
     ];
     assert_ne!(cases[0].2, cases[1].2, "selected symbols must differ");
+    assert_ne!(cases[1].2, cases[2].2, "selected symbols must differ");
     for (page, globals, poppler_samples) in cases {
         let document = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
         assert_eq!((document.pages[0].width, document.pages[0].height), (6, 6));

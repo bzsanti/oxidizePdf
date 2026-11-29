@@ -202,6 +202,10 @@
       "origin": "Annex H segments 0/2 import three symbols into a Huffman dictionary with zero new symbols; B.1 export runs select symbol 1; rendered pixels from Poppler",
       "samples_sha256": "cf046457c676f4b34466b6d23637b35c82cfbbafc2bf0ee633ed80fab5ffd2d1"
     },
+    "huffman-export-third": {
+      "origin": "Annex H segments 0/2 import three symbols into a Huffman dictionary with zero new symbols; B.1 export runs select symbol 2; rendered pixels from Poppler",
+      "samples_sha256": "18bb90d423a01813285e7d771dea21be2d30bcdfcb88281774c672e8ec7a7b9f"
+    },
     "huffman-export-pair-0": {
       "origin": "Annex H symbols 0/1 exported in order via B.1 runs 0,2,1; two-symbol Huffman text renders exported ID 0; Poppler pixels",
       "samples_sha256": "d6667bf690a6cc5c50fde67f6a9190b3e154c08a4c3cd494dc92c0daddbe3b0b"

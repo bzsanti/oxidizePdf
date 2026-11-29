@@ -183,6 +183,7 @@ for number in [0, 2]:
 for name, selected, runs in [
     ("huffman-export-first", 0, "00000" + "00001" + "00010"),
     ("huffman-export-second", 1, "00001" + "00001" + "00001"),
+    ("huffman-export-third", 2, "00010" + "00001"),
 ]:
     header = (1).to_bytes(2, "big") + (1).to_bytes(4, "big") + (0).to_bytes(4, "big")
     dictionary = segment(17, 0, 3, header + packed(runs), [0, 2], retain_current=True)

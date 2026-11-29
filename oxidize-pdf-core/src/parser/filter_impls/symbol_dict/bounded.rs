@@ -498,6 +498,88 @@ mod export_tests {
     }
 
     #[test]
+    fn annex_h_huffman_symbols_keep_each_bitmap_and_import_order() {
+        let globals = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-export-pair-0-globals.jb2"
+        ));
+        let page = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-export-pair-0-page.jb2"
+        ));
+        let poppler_samples: [&[u8]; 3] = [
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/huffman-export-first-samples.bin"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/huffman-export-second-samples.bin"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/huffman-export-third-samples.bin"
+            )),
+        ];
+        let mut sources = Vec::new();
+        for body in [&globals[11..35], &globals[46..74]] {
+            assert_eq!(&body[..2], &[0, 1]);
+            let count = u32::from_be_bytes(body[6..10].try_into().unwrap());
+            let params = SymbolDictParams {
+                flags: SymbolDictFlags::from_u16(1),
+                num_exported: count,
+                num_new_symbols: count,
+                ..Default::default()
+            };
+            let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+            let (dictionary, aggregated) =
+                decode(&body[10..], &params, &[], None, false, &mut budget).unwrap();
+            assert!(!aggregated);
+            sources.extend(dictionary.exported_symbols().iter().cloned());
+        }
+        assert_eq!(sources.len(), 3);
+        let expected: [&[u8]; 3] = [
+            &[0xf0, 0x88, 0x88, 0x88, 0xf0, 0x80, 0x80, 0x80],
+            &[0x78, 0x84, 0x80, 0x80, 0x84, 0x78],
+            &[0x78, 0x04, 0x7c, 0x84, 0x84, 0x7c],
+        ];
+        for (index, bitmap) in sources.iter().enumerate() {
+            assert_eq!(bitmap.width(), if index == 0 { 5 } else { 6 });
+            assert_eq!(bitmap.height(), if index == 0 { 8 } else { 6 });
+            assert_eq!(bitmap.data(), expected[index]);
+            assert_eq!(
+                &bitmap.data()[..6],
+                poppler_samples[index]
+                    .iter()
+                    .map(|sample| !sample)
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(&page[30..43], &[0, 0, 0, 17, 0, 0x41, 0, 2, 3, 0, 0, 0, 12]);
+        let body = &page[43..55];
+        assert_eq!(&body[..10], &[0, 1, 0, 0, 0, 2, 0, 0, 0, 0]);
+        let params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(1),
+            num_exported: 2,
+            num_new_symbols: 0,
+            referred_symbols: sources.clone(),
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+        let (dictionary, aggregated) =
+            decode(&body[10..], &params, &[], None, false, &mut budget).unwrap();
+        assert!(!aggregated);
+        assert_eq!(dictionary.all_symbols().len(), 3);
+        assert_eq!(dictionary.exported_symbols().len(), 2);
+        for index in 0..2 {
+            assert!(Arc::ptr_eq(
+                &dictionary.exported_symbols()[index],
+                &sources[index]
+            ));
+        }
+    }
+
+    #[test]
     fn zero_runs_are_stopped_by_the_work_budget() {
         let mut budget = DecodeBudget::configured(
             DecodeLimits {
