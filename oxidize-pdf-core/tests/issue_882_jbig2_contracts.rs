@@ -4385,6 +4385,132 @@ fn custom_dictionary_single_refinement_matches_independent_pixels() {
 }
 
 #[test]
+fn huffman_refined_dictionary_rejects_zero_instances_and_forward_symbol_id() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-refined-symbol-globals.jb2");
+    let original = include_bytes!("fixtures/issue882/huffman-refined-symbol-page.jb2");
+    // The dictionary starts at byte 30. Its 12-byte segment header and
+    // 10-byte dictionary header put the Huffman entropy at byte 52.
+    assert_eq!(&original[52..55], &[0xe5, 0xcc, 0x21]);
+    for (name, third_byte, expected_error) in [
+        (
+            "zero aggregation instances",
+            0x01,
+            "invalid aggregation count",
+        ),
+        (
+            "reference to a symbol not yet decoded",
+            0x31,
+            "refinement refers to an unavailable symbol",
+        ),
+    ] {
+        let mut page = original.to_vec();
+        page[54] = third_byte;
+        let error = decode_embedded(&page, globals, DecodeLimits::default()).unwrap_err();
+        assert!(
+            matches!(error, DecodeError::InvalidData(_)),
+            "{name}: {error}"
+        );
+        assert!(
+            error.to_string().contains(expected_error),
+            "{name}: {error}"
+        );
+    }
+}
+
+#[test]
+fn huffman_dictionary_refinement_offsets_match_poppler() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-refined-symbol-globals.jb2");
+    let cases: [(&[u8], &[u8]); 2] = [
+        (
+            include_bytes!("fixtures/issue882/huffman-refined-symbol-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-refined-symbol-samples.bin"),
+        ),
+        (
+            include_bytes!("fixtures/issue882/huffman-refined-symbol-offset-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-refined-symbol-offset-samples.bin"),
+        ),
+    ];
+    assert_ne!(cases[0].1, cases[1].1);
+    for (page, poppler_samples) in cases {
+        let decoded = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (6, 6));
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: poppler_samples.iter().map(|sample| !sample).collect(),
+            }
+        );
+    }
+}
+
+#[test]
+fn huffman_refinement_can_use_second_referred_dictionary() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let page = include_bytes!("fixtures/issue882/huffman-refined-second-dictionary-page.jb2");
+    let globals = include_bytes!("fixtures/issue882/huffman-refined-second-dictionary-globals.jb2");
+    let samples = include_bytes!("fixtures/issue882/huffman-refined-second-dictionary-samples.bin");
+    assert_eq!(
+        samples,
+        include_bytes!("fixtures/issue882/huffman-refined-symbol-samples.bin")
+    );
+    let decoded = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (6, 6));
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: samples.iter().map(|sample| !sample).collect(),
+        }
+    );
+}
+
+#[test]
+fn huffman_mixed_referred_and_new_exports_match_poppler() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-mixed-export-pair-0-globals.jb2");
+    let cases: [(&[u8], &[u8]); 2] = [
+        (
+            include_bytes!("fixtures/issue882/huffman-mixed-export-pair-0-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-mixed-export-pair-0-samples.bin"),
+        ),
+        (
+            include_bytes!("fixtures/issue882/huffman-mixed-export-pair-1-page.jb2"),
+            include_bytes!("fixtures/issue882/huffman-mixed-export-pair-1-samples.bin"),
+        ),
+    ];
+    assert_ne!(cases[0].1, cases[1].1);
+    for (page, poppler_samples) in cases {
+        let decoded = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (6, 6));
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: poppler_samples.iter().map(|sample| !sample).collect(),
+            }
+        );
+    }
+}
+
+#[test]
+fn huffman_export_run_cannot_skip_past_available_symbols() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-mixed-export-pair-0-globals.jb2");
+    let mut page =
+        include_bytes!("fixtures/issue882/huffman-mixed-export-pair-0-page.jb2").to_vec();
+    assert_eq!(&page[65..67], &[0xfc, 0x42]); // B.1 export runs 2,2.
+    page[66] = 0xa2; // First run becomes 5, but only four symbols exist.
+    let error = decode_embedded(&page, globals, DecodeLimits::default()).unwrap_err();
+    assert!(matches!(error, DecodeError::InvalidData(_)), "{error}");
+    assert!(error.to_string().contains("invalid export run"), "{error}");
+}
+
+#[test]
 fn indeterminate_generic_regions_decode_actual_rows_and_preserve_next_segment() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     let cases: &[(&[u8], &[u8], &[u8])] = &[

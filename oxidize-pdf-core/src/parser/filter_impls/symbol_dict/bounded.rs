@@ -421,6 +421,53 @@ mod export_tests {
     }
 
     #[test]
+    fn negative_and_overlong_export_runs_are_rejected() {
+        for run in [-1, 4] {
+            let mut budget = DecodeBudget::configured(DecodeLimits::default(), 0).unwrap();
+            let error = export_symbols(symbols(3), 1, &mut budget, |_| Ok(run)).unwrap_err();
+            assert!(
+                matches!(error, DecodeError::InvalidData(_)),
+                "{run}: {error}"
+            );
+            assert!(
+                error.to_string().contains("invalid export run"),
+                "{run}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn export_run_work_budget_has_an_exact_boundary() {
+        for (limit, succeeds) in [(1, false), (2, true)] {
+            let mut runs = VecDeque::from([0, 3]);
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: limit,
+                    ..DecodeLimits::default()
+                },
+                0,
+            )
+            .unwrap();
+            let result = export_symbols(symbols(3), 3, &mut budget, |_| {
+                Ok(runs.pop_front().unwrap())
+            });
+            if succeeds {
+                assert_eq!(result.unwrap().exported_symbols().len(), 3);
+                assert!(runs.is_empty());
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+                assert_eq!(runs.len(), 1);
+            }
+        }
+    }
+
+    #[test]
     fn export_runs_preserve_selected_symbol_bitmaps_and_order() {
         let symbols: Vec<_> = (0..4)
             .map(|index| {
@@ -997,7 +1044,7 @@ mod export_tests {
         );
         let source_symbols = source_dict.exported_symbols().to_vec();
 
-        let cases: [(&[u8], &[u8], u32, u32, bool); 2] = [
+        let cases: [(&[u8], &[u8], u32, u32, bool); 3] = [
             (
                 include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
@@ -1024,7 +1071,21 @@ mod export_tests {
                 6,
                 true,
             ),
+            (
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/issue882/huffman-refined-symbol-offset-page.jb2"
+                )),
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/issue882/huffman-refined-symbol-offset-samples.bin"
+                )),
+                6,
+                6,
+                false,
+            ),
         ];
+        assert_eq!(&cases[2].0[52..56], &[0xe5, 0xcc, 0x29, 0x50]);
         for (page, poppler, width, height, expected_aggregation) in cases {
             assert_eq!(&page[30..41], &[0, 0, 0, 17, 0, 0x21, 16, 3, 0, 0, 0]);
             let body = &page[42..42 + page[41] as usize];
@@ -1060,6 +1121,123 @@ mod export_tests {
             assert_eq!(
                 dictionary.get_symbol(0).unwrap().data(),
                 poppler.iter().map(|x| !x).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn huffman_refinement_uses_symbol_from_second_referred_dictionary() {
+        let globals = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-refined-second-dictionary-globals.jb2"
+        ));
+        let page = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-refined-second-dictionary-page.jb2"
+        ));
+        let poppler = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-refined-second-dictionary-samples.bin"
+        ));
+        let mut referred = Vec::new();
+        for body in [&globals[11..35], &globals[46..74]] {
+            let count = u32::from_be_bytes(body[6..10].try_into().unwrap());
+            let params = SymbolDictParams {
+                flags: SymbolDictFlags::from_u16(1),
+                num_exported: count,
+                num_new_symbols: count,
+                ..Default::default()
+            };
+            let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+            let (dictionary, aggregated) =
+                decode(&body[10..], &params, &[], None, false, &mut budget).unwrap();
+            assert!(!aggregated);
+            referred.extend(dictionary.exported_symbols().iter().cloned());
+        }
+        assert_eq!(referred.len(), 3);
+        assert_eq!(referred[2].data(), &[0x78, 0x04, 0x7c, 0x84, 0x84, 0x7c]);
+        assert_eq!(&page[30..43], &[0, 0, 0, 17, 0, 0x41, 0, 2, 3, 0, 0, 0, 24]);
+        let body = &page[43..67];
+        assert_eq!(&body[..10], &[0x10, 3, 0, 0, 0, 1, 0, 0, 0, 1]);
+        let params = SymbolDictParams {
+            flags: SymbolDictFlags::from_u16(0x1003),
+            num_exported: 1,
+            num_new_symbols: 1,
+            referred_symbols: referred.clone(),
+            ..Default::default()
+        };
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), body.len()).unwrap();
+        let (dictionary, aggregated) =
+            decode(&body[10..], &params, &[], None, false, &mut budget).unwrap();
+        assert!(!aggregated);
+        assert_eq!(dictionary.all_symbols().len(), 4);
+        assert_eq!(dictionary.exported_symbols().len(), 1);
+        for (index, source) in referred.iter().enumerate() {
+            assert!(Arc::ptr_eq(&dictionary.all_symbols()[index], source));
+        }
+        assert!(Arc::ptr_eq(
+            &dictionary.all_symbols()[3],
+            &dictionary.exported_symbols()[0]
+        ));
+        let symbol = dictionary.get_symbol(0).unwrap();
+        assert_eq!((symbol.width(), symbol.height()), (6, 6));
+        assert_eq!(
+            symbol.data(),
+            poppler.iter().map(|sample| !sample).collect::<Vec<_>>()
+        );
+        let mixed_page = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/issue882/huffman-mixed-export-pair-0-page.jb2"
+        ));
+        assert_eq!(
+            &mixed_page[30..43],
+            &[0, 0, 0, 17, 0, 0x41, 0, 2, 3, 0, 0, 0, 24]
+        );
+        let mixed_body = &mixed_page[43..67];
+        assert_eq!(&mixed_body[..10], &[0x10, 3, 0, 0, 0, 2, 0, 0, 0, 1]);
+        assert_eq!(&mixed_body[22..24], &[0xfc, 0x42]); // B.1 runs 2,2.
+        let mixed_params = SymbolDictParams {
+            num_exported: 2,
+            ..params
+        };
+        let mut budget =
+            DecodeBudget::configured(DecodeLimits::default(), mixed_body.len()).unwrap();
+        let (mixed, aggregated) = decode(
+            &mixed_body[10..],
+            &mixed_params,
+            &[],
+            None,
+            false,
+            &mut budget,
+        )
+        .unwrap();
+        assert!(!aggregated);
+        assert_eq!(mixed.all_symbols().len(), 4);
+        assert_eq!(mixed.exported_symbols().len(), 2);
+        assert!(Arc::ptr_eq(
+            &mixed.exported_symbols()[0],
+            &mixed.all_symbols()[2]
+        ));
+        assert!(Arc::ptr_eq(
+            &mixed.exported_symbols()[1],
+            &mixed.all_symbols()[3]
+        ));
+        let samples: [&[u8]; 2] = [
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/huffman-mixed-export-pair-0-samples.bin"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/issue882/huffman-mixed-export-pair-1-samples.bin"
+            )),
+        ];
+        for (index, sample) in samples.into_iter().enumerate() {
+            let bitmap = mixed.get_symbol(index).unwrap();
+            assert_eq!((bitmap.width(), bitmap.height()), (6, 6));
+            assert_eq!(
+                bitmap.data(),
+                sample.iter().map(|byte| !byte).collect::<Vec<_>>()
             );
         }
     }

@@ -134,6 +134,16 @@ text = segment(18, 7, 3, text_header + code_lengths + packed(text_start + "01"),
 save_reference("huffman-refined-symbol", globals_data, page + dictionary + text, 6, 6,
                "Hand-assembled T.88 Huffman refinement dictionary and text; reference symbol from Annex H segment 16")
 
+# The same refined symbol with nonzero reference displacement: B.15 codes
+# RDX=-1 as 100 and RDY=1 as 101. The arithmetic refinement bytes are fixed
+# length and remain in place; Poppler supplies the resulting bitmap oracle.
+offset_data = packed("1110010" + "1110011" + "00001" + "0" + "100" + "101" + "01000")
+offset_data += arithmetic + packed("111111" + "00001" + "00001")
+offset_dictionary = segment(17, 0, 3, dictionary_header + offset_data, [16], retain_current=True)
+save_reference("huffman-refined-symbol-offset", globals_data,
+               page + offset_dictionary + text, 6, 6,
+               "Hand-assembled T.88 Huffman refinement dictionary, RDX=-1 and RDY=1 via B.15, fixed-length arithmetic bitmap and Annex H segment 16 reference; Poppler pixels")
+
 # Two instances aggregated into an 11x6 new symbol. Fixed-width symbol IDs;
 # RI=0 for both instances, DS=0 between them and OOB at the strip end.
 aggregate_bits = "1110010" + "11110000000" + "00010"
@@ -180,6 +190,17 @@ for number in [0, 2]:
     global_segment = bytearray(global_segment)
     global_segment[page_offset] = 0
     export_globals.extend(global_segment)
+
+# Segment 16's 6x6 reference bitmap equals the third symbol exported by
+# Annex H segments 0/2. Import both dictionaries and refine symbol ID 2,
+# which requires a two-bit Huffman ID and export runs 3,1.
+ref2_data = packed("1110010" + "1110011" + "00001" + "10" + "00" + "01000")
+ref2_data += arithmetic + packed("111111" + "00011" + "00001")
+ref2_dictionary = segment(17, 0, 3,
+                          dictionary_header + ref2_data, [0, 2], retain_current=True)
+save_reference("huffman-refined-second-dictionary", export_globals,
+               page + ref2_dictionary + text, 6, 6,
+               "Annex H segments 0 and 2 supply three referred symbols; a Huffman refinement dictionary selects symbol ID 2 from the second dictionary, then exports its new 6x6 bitmap via B.1 runs 3,1; Poppler pixels")
 for name, selected, runs in [
     ("huffman-export-first", 0, "00000" + "00001" + "00010"),
     ("huffman-export-second", 1, "00001" + "00001" + "00001"),
@@ -198,6 +219,20 @@ pair_dictionary = segment(17, 0, 3,
                           pair_header + packed("00000" + "00010" + "00001"),
                           [0, 2], retain_current=True)
 pair_lengths = packed("0000" + "0001" + "0000" * 33 + "00")
+# Export both the referred ID 2 and its new refined derivative ID 3 from
+# one dictionary. B.1 runs 2,2 select the two consecutive symbols.
+mixed_header = (0x1003).to_bytes(2, "big") + (2).to_bytes(4, "big") + (1).to_bytes(4, "big")
+mixed_data = packed("1110010" + "1110011" + "00001" + "10" + "00" + "01000")
+mixed_data += arithmetic + packed("111111" + "00010" + "00010")
+mixed_dictionary = segment(17, 0, 3,
+                           mixed_header + mixed_data, [0, 2], retain_current=True)
+for symbol_id in [0, 1]:
+    mixed_text = segment(18, 7, 3,
+                         text_header + pair_lengths +
+                         packed("00" + "000000000" + str(symbol_id) + "01"), [17])
+    save_reference(f"huffman-mixed-export-pair-{symbol_id}", export_globals,
+                   page + mixed_dictionary + mixed_text, 6, 6,
+                   f"Annex H segments 0/2 provide three symbols; a Huffman refinement dictionary adds one and B.1 runs 2,2 export referred ID 2 then new ID 3; text renders exported ID {symbol_id}; Poppler pixels")
 for symbol_id in [0, 1]:
     pair_text = segment(18, 7, 3,
                         text_header + pair_lengths +
