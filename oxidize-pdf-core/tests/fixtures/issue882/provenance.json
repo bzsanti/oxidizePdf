@@ -2,6 +2,20 @@
   "source": "https://raw.githubusercontent.com/ArtifexSoftware/jbig2dec/master/annex-h.jbig2",
   "source_sha256": "72f995d9ca340913d0558ce49ea61226c6c6e423b28a63111d537455e944fdcb",
   "fixtures": {
+    "itu-generic-extended-at": {
+      "origin": "ITU-T T.88 (08/2018) Annex K sample software, source/jbig2 built from JBIG2_SampleSoftware-A20180829; generic-only parameters are the -Gen lines of test/jbig2_Param7.ini with segment number changed from 3 to 1; input test/codeStreamTest1.bmp",
+      "source": "https://www.itu.int/ITU-T/recommendations/rec.aspx?id=13688",
+      "generator_command": "jbig2 -i codeStreamTest1 -f bmp -o generic-extended -F jb2 -ini generic-only.ini",
+      "reference_decoder_command": "jbig2 -i generic-extended -f jb2 -o generic-decoded -F bmp",
+      "source_bmp_sha256": "5c5b7942f62f400ec7a87632ceed2cb40da1e8b909fb4cd175f8f7470fbd575e",
+      "parameter_file_sha256": "e99b3c1d7bebdcdec5deda69ab2a1303da52072495b81cf81e38f900a7e5ec5a",
+      "mq_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0",
+      "generic_source_sha256": "353a5735fba638a1216f090448c52529b8ab4bc75da544ef91ee541e40553a9f",
+      "encoded_sha256": "57658e6aaabbd3f7db82a89af5bc7fbcae6b6f8766542edefc6adeddf34e0ecd",
+      "dimensions": [64, 56],
+      "source_native_raster_sha256": "975e63be32f6dd9c4367dd25ae268cd5701b888717656236c98c31ee8bb35db4",
+      "oracle_scope": "The ITU encoder emits one EXTTEMPLATE generic region with 12 configured AT pairs and no text/symbol segments; the ITU decoder reproduces the input BMP exactly. The public Rust test compares its native 448-byte raster with the source BMP hash. The sample encoder omits the file EXTTEMPLATE capability and EOF segment and does not permit its region operator override; the test repairs these three header/framing fields in memory, without touching the compressed generic payload."
+    },
     "power-jbig2-generic-templates": {
       "origin": "Power JBIG-2 Encoder test bitstreams, 21 March 1999, https://nico.github.io/power-jbig2-tests/; 042_1, 042_3, 042_4, 042_5, 042_6, 042_7 and 042_8 encode the same 042.bmp source raster",
       "use_notice": "The source page offers these bitstreams for decoder testing and says they were independently verified; it does not state a separate license. The seven original streams are retained as test fixtures with attribution.",

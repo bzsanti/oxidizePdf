@@ -4293,6 +4293,31 @@ fn extended_template_indeterminate_region_uses_all_twelve_at_pixels() {
 }
 
 #[test]
+fn itu_extended_generic_with_twelve_adaptive_pixels_matches_source_bmp() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    // ITU T.88 2018 sample encoder, generic-only configuration derived from
+    // jbig2_Param7.ini; the 64x56 codeStreamTest1.bmp source is lossless.
+    let mut stream = include_bytes!("fixtures/issue882/itu-generic-extended-at.jb2").to_vec();
+    stream[8] |= 4; // Declare Amendment 2's EXTTEMPLATE capability.
+    stream[40] |= 0x40; // Permit the region's combination operator override.
+    stream.extend_from_slice(&[0, 0, 0, 3, 0x33, 0, 0, 0, 0, 0, 0]); // EOF.
+    let decoded = decode_file(&stream, DecodeLimits::default()).unwrap();
+    assert_eq!(decoded.pages.len(), 1);
+    let page = &decoded.pages[0];
+    assert_eq!((page.width, page.height), (64, 56));
+    let PagePixels::Bilevel { data } = &page.pixels else {
+        panic!("extended generic region must remain bilevel");
+    };
+    assert_eq!(data.len(), 448);
+    assert_eq!(
+        format!("{:x}", Sha256::digest(data)),
+        "975e63be32f6dd9c4367dd25ae268cd5701b888717656236c98c31ee8bb35db4"
+    );
+}
+
+#[test]
 fn power_jbig2_generic_modes_match_source_bitmap() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
     use sha2::{Digest, Sha256};
