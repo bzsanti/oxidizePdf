@@ -2709,7 +2709,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 7 | CCF-03 | CCF-02 | Demostrado el 2026-11-29; ver las cuatro filas de evidencia siguientes. | Pass/H/V, EOFB exacto, filas y cruce T.6 frente a decodificador separado de tabla 4. |
 | 8 | CCF-04 | CCF-01/02/03 | Demostrado el 2026-11-29; ver las cuatro filas de evidencia siguientes. | Ocho defaults/tipos/rangos, recuperación, referencia 2D, RTC/alineación y EOD; 59 pruebas internas y 18 públicas focales verdes. |
 | 9 | CCF-05 | CCF-01/02/03/04 | Demostrado el 2026-11-29; ver las cuatro filas de evidencia siguientes. | Fronteras exactas de entrada, scratch, output, trabajo y recuperación; dimensiones máximas y EOD. |
-| 10 | CCF-06 | CCF-01/02/03/04/05 | Pendiente: órdenes y parámetros de cadenas PDF. | DecodeParms por índice/referencia, polaridad, presupuesto común y raster externo. |
+| 10 | CCF-06 | CCF-01/02/03/04/05 | Demostrado el 2026-11-29; ver las tres filas de evidencia siguientes. | Filtro único, cadenas y órdenes, parámetros por índice/referencia, polaridad, límites y raster Poppler. |
 | 11 | JBG-03 | JBG-01/02/10, CCF-03 | Pendiente: dimensiones, AT, TP y terminación genérica. | Plantillas 0–3/extendida, MMR/MQ, límites y raster por variante. |
 | 12 | JBG-08 | JBG-03 | Pendiente: geometrías, conteos y límites de patrones. | MMR/MQ 0–3, collective split, GRAYMAX y overflow; cada patrón exacto. |
 | 13 | JBG-07 | JBG-03/08 | Pendiente: grids/HSKIP y operadores; Poppler discrepa en ciertos HSKIP. | MMR/MQ y geometrías con raster normativo; resolver discrepancias externas. |
@@ -2902,3 +2902,14 @@ CCF-05 queda cerrado con estas cuatro filas. Regresión final: 61/61 pruebas
 `ccitt_bounded::tests` y 18/18 pruebas públicas `bounded_ccitt_`; formato y
 `git diff --check`. El siguiente criterio activo es CCF-06; la suite completa
 permanece reservada para la puerta final.
+
+### CCF-06: verificaciones necesarias para cerrar el criterio activo
+
+| Caso del contrato | Estado actual | Evidencia pendiente |
+|---|---|---|
+| Filtro único, cadena y orden PDF | Demostrado: las pruebas públicas de Group 3/4 ejercen CCITT único; `bounded_ccitt_run_length_chain_uses_third_filter_parameters`, `bounded_ccitt_flate_and_asciihex_chains_keep_filter_order_and_parameters`, `bounded_ccitt_ascii85_and_lzw_chains_keep_filter_order_and_output_limit` y `bounded_lzw_predictor_before_ccitt_uses_its_own_decode_parameters` cubren los pares ASCIIHex/RunLength, Flate/ASCIIHex, ASCII85/LZW y LZW/predictor. Ambos órdenes de cada pareja usan bytes intermedios distintos y producen el mismo raster esperado. | Ninguno. |
+| `DecodeParms` por índice y referencia | Demostrado: `validate_bounded_decode_params` rechaza arrays con longitud/tipo erróneos y un diccionario único para varios filtros; las cadenas prueban CCITT en índice 1/2 y fallan al mover sus parámetros. `ccitt_decode_parms_resolve_indirect_scalar_values` pasa por `PdfDocument` con `Columns` y `EndOfBlock` indirectos, límite exacto/uno menos, y rechaza ciclo/tipo erróneo. La ruta de bytes directa exige parámetros resueltos. | Ninguno. |
+| Polaridad, packing, presupuesto y raster externo | Demostrado: `bounded_ccitt_filter_chain_preserves_non_aligned_pixels_and_polarity` compara cinco píxeles de fuente `fax` en ambas polaridades (`a8`/`50`); los contratos de cadenas comprueban el límite de salida de cada etapa intermedia y presupuesto compartido. `provenance.json` conserva el PDF LZW/predictor (SHA-256 `3973a1d727beb2282c7d63ffcdf151127d10131fa220b44c39ea8f51ac3a036c`) y el PNG Poppler (SHA-256 `9d7322715dd87d32f164fafb546f534621774d1b07b559723b975289b004c27f`): raster PDF `ff`, LZW `00 98`, predictor `98`; `qpdf --check` acepta el PDF. Las dos cadenas ASCII85/LZW también coinciden con el raster Poppler. Regresión focal: 120/120 tests `ccitt`, formato y `git diff --check`. | Ninguno. |
+
+CCF-06 queda cerrado con estas tres filas. El siguiente criterio activo es
+JBG-03; la suite completa permanece reservada para la puerta final.
