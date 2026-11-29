@@ -2980,3 +2980,21 @@ figuran con procedencia y hashes en `provenance.json`. El corpus TT3 no se usa
 como positivo de IAEX por la divergencia ya acotada. JBG-04 pasa a ser el
 único criterio activo; la suite completa permanece reservada para la puerta
 final.
+
+### JBG-04: verificaciones necesarias para cerrar el criterio activo
+
+Se mantiene JBG-04 como único criterio activo. Las filas siguientes son casos
+del mismo criterio y se cierran con bitmap exacto y prueba pública; ninguna
+habilita por sí sola el paso a JBG-05.
+
+| Caso y dependencia | Estado y evidencia actual | Pendiente para el cierre |
+| --- | --- | --- |
+| Aritmética §6.3: templates 0/1, AT y TPGRON; requiere MQ y regiones genéricas de JBG-03/10 | Parcial: `refinement_template_zero_uses_two_adaptive_pixels_and_respects_profiles` cubre template 0 y perfiles; `generic_refinement_segments_decode_against_the_page_buffer` cubre template 1 y TPGRON en una fila y segunda stripe. | Vectores multibit con ambos templates, AT no predeterminados y predicción activada/desactivada, contrastados píxel a píxel con oráculo independiente. |
+| Referencia y geometría: página, región intermedia, ausente, offsets y dimensiones diferentes; requiere el caso aritmético anterior | Parcial: `generic_refinement_segments_decode_against_the_page_buffer` cubre referencia de página/intermedia, metadatos incompatibles, referencia inválida y posición en segunda stripe. `process_refinement_region` aún exige igual anchura, altura y posición al referir una región intermedia. | Probar desplazamientos positivos/negativos, regiones de distinto tamaño y recorte fuera de la referencia con oráculo de raster; distinguir referencias ausentes y de tipo erróneo, y fijar los errores exigidos por §7.4.7. La restricción de igualdad se revisará contra T.88 antes de cambiarla. |
+| Tipos 40/42/43, composición, stripes y lossless; requiere referencia y geometría | Parcial: el test público anterior cubre los tres tipos, usuario único de intermedia, reordenación, REPLACE y TPGRON en segunda stripe; `auxiliary_refinement_pdf_filter_matches_poppler_oracle` comprueba un bitmap de 1×1 en dos PDF. | Regiones no triviales para cada tipo con raster externo; comprobar composición, recorte, múltiples stripes y semántica de lossless con píxeles exactos. |
+| Entradas inválidas y límites; requiere los tres casos anteriores | Parcial: `refinement_dimensions_are_checked_before_allocating_pixels` prueba límites directos; las pruebas públicas rechazan referencias y operadores inválidos. | Matriz de flags/AT/dimensiones inválidas, truncamiento aritmético, fin de flujo y frontera de presupuesto por la ruta pública. |
+
+Bloqueo acotado: obtener o generar vectores independientes para geometrías
+desiguales y TPGRON no trivial antes de tratar sus resultados como positivos.
+Esto no bloquea el trabajo de templates, referencias o errores dentro de
+JBG-04. El criterio no se marca cerrado mientras alguna fila siga parcial.
