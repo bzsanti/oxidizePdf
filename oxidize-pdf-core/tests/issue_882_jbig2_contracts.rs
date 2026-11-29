@@ -4613,6 +4613,61 @@ fn huffman_multi_export_keeps_referred_symbol_order() {
 }
 
 #[test]
+fn huffman_import_dictionary_rejects_inconsistent_export_counts() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-pair-0-globals.jb2");
+    let original = include_bytes!("fixtures/issue882/huffman-export-pair-0-page.jb2");
+    // Segment 17 imports three symbols, exports two via B.1 runs 0,2,1,
+    // and defines no new symbols. Only the declared count changes here.
+    assert_eq!(&original[43..53], &[0, 1, 0, 0, 0, 2, 0, 0, 0, 0]);
+    for (declared, expected_error) in [
+        (1u32, "excess exported symbols"),
+        (3, "export count mismatch"),
+        (4, "invalid symbol counts"),
+    ] {
+        let mut page = original.to_vec();
+        page[45..49].copy_from_slice(&declared.to_be_bytes());
+        let error = decode_embedded(&page, globals, DecodeLimits::default()).unwrap_err();
+        assert!(
+            matches!(error, DecodeError::InvalidData(_)),
+            "declared={declared}: {error}"
+        );
+        assert!(
+            error.to_string().contains(expected_error),
+            "declared={declared}: {error}"
+        );
+    }
+}
+
+#[test]
+fn arithmetic_import_dictionary_rejects_inconsistent_export_counts() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/arithmetic-export-pair-0-globals.jb2");
+    let original = include_bytes!("fixtures/issue882/arithmetic-export-pair-0-page.jb2");
+    // Segment 17 imports three symbols; the ITU MQ stream encodes IAEX 0,2,1.
+    assert_eq!(&original[53..61], &[0, 0, 0, 2, 0, 0, 0, 0]);
+    for (declared, expected_error) in [
+        (1u32, "excess exported symbols"),
+        (3, "export count mismatch"),
+        (4, "invalid symbol count"),
+    ] {
+        let mut page = original.to_vec();
+        page[53..57].copy_from_slice(&declared.to_be_bytes());
+        let error = decode_embedded(&page, globals, DecodeLimits::default()).unwrap_err();
+        assert!(
+            matches!(error, DecodeError::InvalidData(_)),
+            "declared={declared}: {error}"
+        );
+        assert!(
+            error.to_string().contains(expected_error),
+            "declared={declared}: {error}"
+        );
+    }
+}
+
+#[test]
 fn arithmetic_generic_typical_prediction_matches_independent_encoder_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits, PagePixels};
 
