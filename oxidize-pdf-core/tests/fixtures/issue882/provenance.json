@@ -2,6 +2,26 @@
   "source": "https://raw.githubusercontent.com/ArtifexSoftware/jbig2dec/master/annex-h.jbig2",
   "source_sha256": "72f995d9ca340913d0558ce49ea61226c6c6e423b28a63111d537455e944fdcb",
   "fixtures": {
+    "power-jbig2-generic-templates": {
+      "origin": "Power JBIG-2 Encoder test bitstreams, 21 March 1999, https://nico.github.io/power-jbig2-tests/; 042_1, 042_3, 042_4, 042_5, 042_6, 042_7 and 042_8 encode the same 042.bmp source raster",
+      "use_notice": "The source page offers these bitstreams for decoder testing and says they were independently verified; it does not state a separate license. The seven original streams are retained as test fixtures with attribution.",
+      "archive_url": "https://nico.github.io/power-jbig2-tests/jb2streams.zip",
+      "verification_script": "verify_power_jbig2_oracle.py",
+      "archive_sha256": "3d1e5c79054b59d061cabdb1d7ba2d1b3f84700f5c517ba4306f7047660016f7",
+      "source_bmp_sha256": "a7738b571acc32e1bb2e888fde90a7d78c469df1d9b2bb39335996a4895fee5b",
+      "source_dimensions": [1728, 2339],
+      "source_top_down_native_raster_sha256": "8a84537ddb942c80525f17222b91a64810e61285fab298979284ba283979edd6",
+      "stream_sha256": {
+        "042_1.jb2": "3c81ab34a5e2b80c5b1ff974273550f45c9b397cafbfc125add14b122b30d1cb",
+        "042_3.jb2": "ee5c388bf0f4d10321b75db58707608727d12e4bb3d5cd86209dbe1cb81b4c72",
+        "042_4.jb2": "250a2e104fa92b8d7717c29d7cb6e0e8f310b4ac692e52b0f2f9bf67246df151",
+        "042_5.jb2": "9c948ce2dd1fb2b9fa8bc99ca8585db7d81339139436e9fcb9ca47d255e3ca55",
+        "042_6.jb2": "6772cdb4750a13b2cf80e11240342e32df0e2e9a0b9e9e31781f195b3c0e148c",
+        "042_7.jb2": "dcc93cdec0a1299b6456edd364f9c2252ac1403efa2a93eb606ae52eec7ec21e",
+        "042_8.jb2": "d4741d058ca4d351dcc46cb5f6f04ad6ff80c2617e36c3be73b7f77eecd03023"
+      },
+      "oracle_scope": "One public decode_file test compares exact dimensions, byte length and SHA-256 of all seven decoded native rasters against the BMP source. Cases cover MMR, arithmetic template 0-3, nonstandard adaptive pixels and typical prediction. Only two legacy header page-association bytes are normalized in memory: leading comment segment page 1 to 0 and EOF segment page 1 to 0. Compressed region data is untouched."
+    },
     "ccitt-group3-libtiff": {
       "origin": "Project-written generate_ccitt_group3_libtiff.c encodes deterministic 12-row bitmaps with libtiff 4.5.1, TIFF MINISWHITE and MSB-first fill order",
       "license": "MIT (original project generator and bitmap)",

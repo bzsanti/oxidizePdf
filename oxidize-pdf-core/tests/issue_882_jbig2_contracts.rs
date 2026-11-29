@@ -4293,6 +4293,67 @@ fn extended_template_indeterminate_region_uses_all_twelve_at_pixels() {
 }
 
 #[test]
+fn power_jbig2_generic_modes_match_source_bitmap() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    // Power JBIG-2 encoder's 1999 conformance set: all seven streams encode
+    // the same 042.bmp. SHA-256 is over its bottom-up BMP rows reordered to
+    // top-down, without the BMP header or four-byte row padding.
+    const SOURCE_SHA256: &str = "8a84537ddb942c80525f17222b91a64810e61285fab298979284ba283979edd6";
+    for (name, stream) in [
+        (
+            "template-0",
+            include_bytes!("fixtures/issue882/042_1.jb2").as_slice(),
+        ),
+        (
+            "mmr",
+            include_bytes!("fixtures/issue882/042_3.jb2").as_slice(),
+        ),
+        (
+            "template-1",
+            include_bytes!("fixtures/issue882/042_4.jb2").as_slice(),
+        ),
+        (
+            "template-2",
+            include_bytes!("fixtures/issue882/042_5.jb2").as_slice(),
+        ),
+        (
+            "template-3",
+            include_bytes!("fixtures/issue882/042_6.jb2").as_slice(),
+        ),
+        (
+            "nonstandard-at",
+            include_bytes!("fixtures/issue882/042_7.jb2").as_slice(),
+        ),
+        (
+            "typical-prediction",
+            include_bytes!("fixtures/issue882/042_8.jb2").as_slice(),
+        ),
+    ] {
+        // This 1999 encoder associates its leading comment extension with
+        // page 1 before page information and EOF segment 4 with page 1.
+        let mut normalized = stream.to_vec();
+        normalized[19] = 0;
+        normalized[63] = 0;
+        let decoded = decode_file(&normalized, DecodeLimits::default())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(decoded.pages.len(), 1, "{name}");
+        let page = &decoded.pages[0];
+        assert_eq!((page.width, page.height), (1728, 2339), "{name}");
+        let PagePixels::Bilevel { data } = &page.pixels else {
+            panic!("{name}: expected bilevel output");
+        };
+        assert_eq!(data.len(), 505_224, "{name}");
+        assert_eq!(
+            format!("{:x}", Sha256::digest(data)),
+            SOURCE_SHA256,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn symbol_dictionary_reuses_only_retained_bitmap_contexts() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
     let page = include_bytes!("fixtures/issue882/context-reuse-page.jb2");
