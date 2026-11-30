@@ -733,6 +733,32 @@ fn huffman_text_refinement_delta_selectors_match_poppler_pixels() {
 }
 
 #[test]
+fn huffman_refined_text_rejects_reserved_delta_and_missing_size_tables() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/refinement-negative-delta-0-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/refinement-negative-delta-0-page.jb2");
+    assert_eq!(&source[61..63], &[0, 0]);
+    for (role, shift) in [("RDW", 6), ("RDH", 8), ("RDX", 10), ("RDY", 12)] {
+        let mut invalid = source.to_vec();
+        invalid[61..63].copy_from_slice(&(2u16 << shift).to_be_bytes());
+        assert!(
+            matches!(
+                decode_embedded(&invalid, globals, DecodeLimits::default()),
+                Err(DecodeError::InvalidData(message)) if message.contains("reserved Huffman selector")
+            ),
+            "{role}"
+        );
+    }
+    let mut missing_rsize = source.to_vec();
+    missing_rsize[61..63].copy_from_slice(&0x4000u16.to_be_bytes());
+    assert!(matches!(
+        decode_embedded(&missing_rsize, globals, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("missing custom Huffman table reference")
+    ));
+}
+
+#[test]
 fn arithmetic_refined_text_operators_and_default_match_two_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     use sha2::{Digest, Sha256};
@@ -812,6 +838,66 @@ fn arithmetic_refined_text_corners_and_transposition_match_jbig2dec() {
                 "transposed={transposed}, corner={corner}"
             );
         }
+    }
+}
+
+#[test]
+fn arithmetic_text_public_header_rejects_wrong_reference_count_and_truncation() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/annex-h-refinement-page.jb2");
+    assert!(decode_embedded(source, globals, DecodeLimits::default()).is_ok());
+
+    let mut wrong_reference_type = source.to_vec();
+    wrong_reference_type[80] = 15; // PageInfo cannot supply text symbols.
+    assert!(matches!(
+        decode_embedded(&wrong_reference_type, globals, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
+    let mut no_symbols = source.to_vec();
+    no_symbols[79] = 0;
+    no_symbols.remove(80);
+    assert!(matches!(
+        decode_embedded(&no_symbols, globals, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("text instances require available symbols")
+    ));
+
+    let mut huge_count = source.to_vec();
+    huge_count[105..109].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert!(matches!(
+        decode_embedded(&huge_count, globals, DecodeLimits::default()),
+        Err(DecodeError::ResourceLimit {
+            resource: LimitKind::Work,
+            ..
+        })
+    ));
+
+    for count in [0u32, 5] {
+        let mut wrong_count = source.to_vec();
+        wrong_count[105..109].copy_from_slice(&count.to_be_bytes());
+        assert!(
+            matches!(
+                decode_embedded(&wrong_count, globals, DecodeLimits::default()),
+                Err(DecodeError::InvalidData(_))
+            ),
+            "declared instance count {count}"
+        );
+    }
+
+    for prefix in 0..4 {
+        let mut truncated = source.to_vec();
+        truncated[82..86].copy_from_slice(&(19u32 + prefix).to_be_bytes());
+        truncated.drain(105 + prefix as usize..123);
+        assert!(
+            matches!(
+                decode_embedded(&truncated, globals, DecodeLimits::default()),
+                Err(DecodeError::InvalidData(_))
+            ),
+            "arithmetic instance count prefix {prefix}"
+        );
     }
 }
 
@@ -4845,11 +4931,72 @@ fn huffman_text_public_header_rejects_invalid_selector_reference_and_count() {
         Err(DecodeError::InvalidData(message)) if message.contains("reserved text Huffman selector bit")
     ));
 
+    for (label, selectors, message) in [
+        ("FS reserved", 0x0002u16, "reserved Huffman selector"),
+        (
+            "FS custom without table",
+            0x0003,
+            "missing custom Huffman table reference",
+        ),
+        (
+            "DS custom without table",
+            0x000c,
+            "missing custom Huffman table reference",
+        ),
+        (
+            "DT custom without table",
+            0x0030,
+            "missing custom Huffman table reference",
+        ),
+        (
+            "RDW without refinement",
+            0x0040,
+            "refinement selectors require refinement coding",
+        ),
+        (
+            "RDH without refinement",
+            0x0100,
+            "refinement selectors require refinement coding",
+        ),
+        (
+            "RDX without refinement",
+            0x0400,
+            "refinement selectors require refinement coding",
+        ),
+        (
+            "RDY without refinement",
+            0x1000,
+            "refinement selectors require refinement coding",
+        ),
+        (
+            "RSIZE without refinement",
+            0x4000,
+            "refinement selectors require refinement coding",
+        ),
+    ] {
+        let mut invalid = source.to_vec();
+        invalid[86..88].copy_from_slice(&selectors.to_be_bytes());
+        assert!(
+            matches!(
+                decode_embedded(&invalid, globals, DecodeLimits::default()),
+                Err(DecodeError::InvalidData(error)) if error.contains(message)
+            ),
+            "{label}"
+        );
+    }
+
     let mut wrong_reference_type = source.to_vec();
     wrong_reference_type[61] = 15; // The page-information segment is not a symbol dictionary.
     assert!(matches!(
         decode_embedded(&wrong_reference_type, globals, DecodeLimits::default()),
         Err(DecodeError::InvalidData(_))
+    ));
+    let mut no_symbols = source.to_vec();
+    no_symbols[60] = 0;
+    no_symbols.remove(61);
+    assert!(matches!(
+        decode_embedded(&no_symbols, globals, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("text instances require available symbols")
     ));
 
     let mut too_many_instances = source.to_vec();
@@ -4886,6 +5033,49 @@ fn huffman_text_public_header_rejects_invalid_selector_reference_and_count() {
             "instance count prefix {len}"
         );
     }
+}
+
+#[test]
+fn huffman_text_region_types_parse_the_same_entropy_payload() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    let expected = decode_embedded(source, globals, DecodeLimits::default())
+        .unwrap()
+        .pages[0]
+        .pixels
+        .clone();
+    for kind in [6u8, 7] {
+        let mut stream = source.to_vec();
+        stream[59] = kind;
+        let decoded = decode_embedded(&stream, globals, DecodeLimits::default()).unwrap();
+        assert_eq!(decoded.pages[0].pixels, expected, "text region type {kind}");
+    }
+
+    let mut intermediate = source[..112].to_vec();
+    intermediate[27] |= 0x22; // Page permits refinements and auxiliary buffers.
+    intermediate[59] = 4;
+    intermediate[60] = 0x23; // Retain the intermediate bitmap until segment 19.
+    let mut refinement_body = source[67..84].to_vec(); // Match width/height/position/operator.
+    refinement_body.push(1); // Template 1, no AT bytes.
+    refinement_body.extend_from_slice(&[1, 2, 3, 4, 5, 6, 0xff, 0xac]);
+    intermediate.extend_from_slice(&19u32.to_be_bytes());
+    intermediate.extend_from_slice(&[42, 0x23, 18, 3]);
+    intermediate.extend_from_slice(&(refinement_body.len() as u32).to_be_bytes());
+    intermediate.extend_from_slice(&refinement_body);
+    intermediate.extend_from_slice(&source[112..]);
+    let decoded = decode_embedded(&intermediate, globals, DecodeLimits::default()).unwrap();
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (6, 6));
+    assert_ne!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel { data: vec![0; 6] }
+    );
+    intermediate[88..92].copy_from_slice(&2u32.to_be_bytes());
+    assert!(
+        decode_embedded(&intermediate, globals, DecodeLimits::default()).is_err(),
+        "intermediate text entropy must still be decoded"
+    );
 }
 
 #[test]
