@@ -2728,8 +2728,8 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 26 | API-05 | API-04 | Cerrado: Filter nombre/array, DecodeParms directos/indirectos, errores tipados de formas inválidas y ciclos; 204 contratos públicos JBIG2 verdes. | DecodeParms nombre/array/indirectos, ciclos y tipos inválidos. |
 | 27 | API-06 | JBG-13, API-05 | Cerrado: dos imágenes comparten globals indirectos, filtros indirectos resueltos, y Input combinado exacto/uno menos sin doble cargo en ambas páginas. | Globals indirectos válidos, compartidos y limitados una sola vez. |
 | 28 | API-07 | API-06 | Cerrado: globals ausentes, corruptos, mal tipados, cíclicos y sobre límite dan error tipado; después del fallo, la imagen válida se decodifica sin contaminación. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
-| 29 | API-08 | CCF-05, JBG-14 | Activo: recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. | Recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. |
-| 30 | API-09 | JBG-15, API-08 | Pendiente de cierre integrado. | Entrada truncada/malformada/reservada y recuperación autorizada registrada. |
+| 29 | API-08 | CCF-05, JBG-14 | Cerrado: dimensiones extremas, segmentos/referencias y scratch A/W/O fallan por recurso correcto antes de reservar memoria; 120 pruebas CCITT y 204 contratos JBIG2 verdes. | Recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. |
+| 30 | API-09 | JBG-15, API-08 | Activo: entrada truncada/malformada/reservada y recuperación autorizada registrada. | Entrada truncada/malformada/reservada y recuperación autorizada registrada. |
 | 31 | API-10 | API-09 | Pendiente de cierre integrado. | Sin página completa se devuelve error, nunca `[0]` sintético. |
 
 **Puerta final:** tras API-10, conciliar los 31 cierres con la matriz y
@@ -3227,3 +3227,18 @@ Flate/predictor falla con `StreamDecodeError` por límite 22 y la misma imagen
 produce los bytes esperados con 23, en ambas páginas. Ningún fallo devuelve
 un `Vec` de salida. Pasan 204/204 contratos públicos JBIG2 y 149/149 pruebas
 internas JBIG2; formato, Clippy `-D warnings` y diff están limpios.
+
+### API-08: exceso de recursos antes de reservar memoria (cerrado)
+
+`maximum_dimensions_reject_before_geometric_allocation` usa
+`Columns=Rows=u32::MAX` en CCITT y comprueba `Allocation limit` antes del
+bitmap. `budgeted_group4_allows_wide_row_when_caller_limits_permit` prueba
+una fila de 500 000 píxeles: A/W/O exactos pasan y uno menos devuelve el error
+tipado correspondiente, incluido el límite de salida del adaptador. En JBIG2,
+`page_output_budget_counts_row_padding_and_checked_colour_dimensions` rechaza
+el producto de dimensiones extremo; `long_form_seven_references_matches_jbig2dec_page`
+prueba S=11/10 y R=7/6; `embedded_segment_families_enforce_resource_and_error_contracts`
+prueba A/W exacto y uno menos en once rutas. Page Information reserva Output
+antes de construir el bitmap; `DecodeBudget` reserva asignaciones antes de
+`try_reserve`. Sobre el estado final pasan 120/120 pruebas CCITT y 204/204
+contratos JBIG2; formato, Clippy `-D warnings` y diff.

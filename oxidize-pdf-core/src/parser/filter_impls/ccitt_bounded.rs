@@ -1040,7 +1040,10 @@ mod tests {
         )
         .unwrap();
         let error = decode_with_budget(&[0x80], Some(&params), 1, &mut budget).unwrap_err();
-        assert!(error.to_string().contains("Allocation limit"), "{error}");
+        assert!(
+            matches!(&error, ParseError::StreamDecodeError(message) if message.contains("Allocation limit")),
+            "{error}"
+        );
         let error = decode(&[0x80], Some(&params), 1).unwrap_err();
         assert!(error.to_string().contains("byte limit"), "{error}");
     }
@@ -1083,9 +1086,16 @@ mod tests {
                 _ => unreachable!(),
             }
             let mut budget = DecodeBudget::configured(short, 1).unwrap();
+            let error =
+                decode_with_budget(&[0x80], Some(&params), output_len, &mut budget).unwrap_err();
             assert!(
-                decode_with_budget(&[0x80], Some(&params), output_len, &mut budget).is_err(),
-                "{resource:?} one below the exact bound"
+                matches!(&error, ParseError::StreamDecodeError(message)
+                if if resource == LimitKind::Output {
+                    message.contains("decoded output exceeds byte limit")
+                } else {
+                    message.contains(&format!("{resource:?} limit"))
+                }),
+                "{resource:?} one below the exact bound: {error}"
             );
         }
     }
