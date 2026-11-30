@@ -2723,6 +2723,71 @@ fn shared_globals_decode_two_distinct_image_filter_chains() {
 }
 
 #[test]
+fn pdf_globals_failures_are_typed_and_do_not_poison_later_images() {
+    use oxidize_pdf::parser::{
+        objects::{PdfDictionary, PdfName, PdfObject, PdfStream},
+        PdfDocument, PdfReader,
+    };
+    use std::io::Cursor;
+
+    let pdf = include_bytes!("fixtures/issue882/two-page-shared-pdf.pdf");
+    let document = PdfDocument::new(PdfReader::new(Cursor::new(pdf)).unwrap());
+    let PdfObject::Stream(image) = document.resolve(&PdfObject::Reference(4, 0)).unwrap() else {
+        panic!("image 4 must be a stream");
+    };
+    let Some(PdfObject::Dictionary(params)) = image.dict.get("DecodeParms") else {
+        panic!("image 4 must have JBIG2 parameters");
+    };
+    for (label, value, expected_error) in [
+        ("missing", None, "missing or forward segment reference"),
+        (
+            "wrong type",
+            Some(PdfObject::Integer(9)),
+            "JBIG2Globals must resolve to a stream",
+        ),
+        (
+            "corrupt stream",
+            Some(PdfObject::Stream(PdfStream {
+                dict: PdfDictionary::new(),
+                data: vec![0xff],
+            })),
+            "truncated header",
+        ),
+    ] {
+        let mut invalid = image.clone();
+        let mut params = params.clone();
+        if let Some(value) = value {
+            params.insert("JBIG2Globals".into(), value);
+        } else {
+            params.0.remove(&PdfName("JBIG2Globals".into()));
+        }
+        invalid
+            .dict
+            .insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        let error = document.decode_stream_with_limit(&invalid, 1).unwrap_err();
+        assert!(
+            error.to_string().contains(expected_error),
+            "{label}: {error}"
+        );
+        assert_eq!(
+            document.decode_stream_with_limit(&image, 1).unwrap(),
+            [0xbf]
+        );
+    }
+
+    let cyclic = include_bytes!("fixtures/issue882/two-page-shared-pdf-cyclic-globals.pdf");
+    let document = PdfDocument::new(PdfReader::new(Cursor::new(cyclic)).unwrap());
+    let PdfObject::Stream(image) = document.resolve(&PdfObject::Reference(4, 0)).unwrap() else {
+        panic!("cyclic fixture image 4 must be a stream");
+    };
+    assert!(document
+        .decode_stream_with_limit(&image, 1)
+        .unwrap_err()
+        .to_string()
+        .contains("Circular reference"));
+}
+
+#[test]
 fn shared_jbig2_globals_resolve_indirect_filter_name() {
     use oxidize_pdf::parser::{objects::PdfObject, PdfDocument, PdfReader};
     use std::io::Cursor;

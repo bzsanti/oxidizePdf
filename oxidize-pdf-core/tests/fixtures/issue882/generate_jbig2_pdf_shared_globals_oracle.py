@@ -1,6 +1,6 @@
 """Create a two-page PDF whose JBIG2 images share one globals stream.
 
-Usage: python3 generate_jbig2_pdf_shared_globals_oracle.py OUTPUT.pdf [--predictor-globals] [--indirect-global-filter] [--mixed-image-filters]
+Usage: python3 generate_jbig2_pdf_shared_globals_oracle.py OUTPUT.pdf [--predictor-globals] [--indirect-global-filter] [--mixed-image-filters] [--cyclic-globals]
 Writes adjacent -globals.jb2, -page1.jb2 and -page2.jb2 streams.
 The expected PDF samples are page 1: bf, page 2: 5f bf.
 """
@@ -34,6 +34,7 @@ def make_pdf(
     predictor_globals: bool = False,
     indirect_global_filter: bool = False,
     mixed_image_filters: bool = False,
+    cyclic_globals: bool = False,
 ) -> bytes:
     images = [(2, 1, first), (3, 2, second)]
     objects = [
@@ -76,7 +77,9 @@ def make_pdf(
         objects.append(stream_object(data, image_dict))
         content = f"q {width} 0 0 {height} 0 0 cm /Im Do Q\n".encode()
         objects.append(stream_object(content))
-    if predictor_globals:
+    if cyclic_globals:
+        objects.extend([b"10 0 R", b"9 0 R"])
+    elif predictor_globals:
         encoded = zlib.compress(b"\x00" + globals_data)
         filter_value = b"11 0 R" if indirect_global_filter else b"/FlateDecode"
         objects.append(
@@ -116,14 +119,15 @@ def make_pdf(
 def main() -> None:
     flags = sys.argv[2:]
     if (
-        len(sys.argv) not in (2, 3, 4, 5)
+        len(sys.argv) not in (2, 3, 4, 5, 6)
         or not sys.argv[1].endswith(".pdf")
         or len(flags) != len(set(flags))
-        or set(flags) - {"--predictor-globals", "--indirect-global-filter", "--mixed-image-filters"}
+        or set(flags) - {"--predictor-globals", "--indirect-global-filter", "--mixed-image-filters", "--cyclic-globals"}
         or ("--indirect-global-filter" in flags and "--predictor-globals" not in flags)
+        or ("--cyclic-globals" in flags and set(flags) != {"--cyclic-globals"})
     ):
         raise SystemExit(
-            "usage: generate_jbig2_pdf_shared_globals_oracle.py OUTPUT.pdf [--predictor-globals] [--indirect-global-filter] [--mixed-image-filters]"
+            "usage: generate_jbig2_pdf_shared_globals_oracle.py OUTPUT.pdf [--predictor-globals] [--indirect-global-filter] [--mixed-image-filters] [--cyclic-globals]"
         )
     source = Path(__file__).parent
     mmr_first = (source / "mmr-halftone-plane-2x1.mmr").read_bytes()
@@ -145,6 +149,7 @@ def main() -> None:
             "--predictor-globals" in flags,
             "--indirect-global-filter" in flags,
             "--mixed-image-filters" in flags,
+            "--cyclic-globals" in flags,
         )
     )
     for label, data in [("globals", globals_data), ("page1", first), ("page2", second)]:

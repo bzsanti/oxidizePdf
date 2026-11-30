@@ -705,6 +705,13 @@
       "pdf_samples_hex": "ff",
       "oracles": "qpdf --check accepts both PDFs; Poppler 24.02.0 pdfimages -png extracts one white 8x1 row (PNG scanline 00ff) in both filter orders. The public Rust filter test checks the same output and the exact four-byte intermediate limit."
     },
+    "two-page-shared-pdf-cyclic-globals": {
+      "origin": "Project-generated invalid two-page PDF with JBIG2Globals object 9 referring to object 10 and object 10 referring back to 9; generate_jbig2_pdf_shared_globals_oracle.py --cyclic-globals",
+      "license": "MIT (original project generator and bitmaps)",
+      "pdf_sha256": "d2993f49d4c26e7e235767c0dd34afd17ec5da48f6fbf598b736cad375eea4e3",
+      "page_count": 2,
+      "oracles": "Intentional malformed reference cycle. qpdf --check reports expected-endobj warnings for the two indirect reference object bodies; the public Rust document test requires a CircularReference error when resolving JBIG2Globals."
+    },
     "two-page-shared-pdf-mixed-filters": {
       "origin": "Project-generated two-page PDF with JBIG2 image XObjects sharing object 9; page 1 uses ASCIIHexDecode/JBIG2Decode and page 2 uses FlateDecode/JBIG2Decode, each with indexed DecodeParms. Globals use an indirect FlateDecode Filter and indirect PNG predictor DecodeParms; generate_jbig2_pdf_shared_globals_oracle.py --predictor-globals --indirect-global-filter --mixed-image-filters",
       "license": "MIT (original project generator and bitmaps)",
