@@ -5919,6 +5919,68 @@ fn t45_colours_each_annex_h_text_instance_including_refinement() {
 }
 
 #[test]
+fn t45_coloured_text_clips_at_page_right_and_bottom() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let mut page = include_bytes!("fixtures/issue882/annex-h-refinement-page.jb2").to_vec();
+    page[27] |= 0xc0;
+    page[82..86].copy_from_slice(&55u32.to_be_bytes());
+    page[94..98].copy_from_slice(&3u32.to_be_bytes());
+    page[98..102].copy_from_slice(&2u32.to_be_bytes());
+    page[102] = 0x0c;
+    page.splice(
+        123..123,
+        [1, 1, 0, 0, 0, 4, 1, 4, 1, 6, 1, 5, 1, 9, 0, 0, 0, 18],
+    );
+    let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+    let PagePixels::Color {
+        palette,
+        indices,
+        coverage,
+    } = &decoded.pages[0].pixels
+    else {
+        panic!("expected colour output");
+    };
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 8));
+    assert_eq!(
+        palette
+            .iter()
+            .map(|colour| &colour.samples)
+            .collect::<Vec<_>>(),
+        [
+            &ComponentSamples::U8([255, 0, 0]),
+            &ComponentSamples::U8([0, 0, 255]),
+            &ComponentSamples::U8([0, 255, 0]),
+            &ComponentSamples::U8([255, 0, 255]),
+        ]
+    );
+    let source = include_bytes!("fixtures/issue882/annex-h-refinement-samples.bin");
+    for y in 0..8usize {
+        for x in 0..37usize {
+            let expected = if x >= 3 && y >= 2 {
+                let source_x = x - 3;
+                let source_y = y - 2;
+                source[source_y * 5 + source_x / 8] & (0x80 >> (source_x % 8)) == 0
+            } else {
+                false
+            };
+            let offset = y * 37 + x;
+            assert_eq!(coverage[offset], expected, "coverage at ({x},{y})");
+            let source_x = x.saturating_sub(3);
+            let colour = match source_x {
+                0..=5 => 0,
+                8..=13 => 1,
+                16..=20 => 2,
+                23..=36 => 3,
+                _ => 0,
+            };
+            assert_eq!(indices[offset], if expected { colour } else { 0 });
+        }
+    }
+}
+
+#[test]
 fn custom_dictionary_tables_decode_independent_collective_bitmap() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     let globals = include_bytes!("fixtures/issue882/custom-dictionary-globals.jb2");
