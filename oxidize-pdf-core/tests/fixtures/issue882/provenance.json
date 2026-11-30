@@ -705,6 +705,16 @@
       "pdf_samples_hex": "ff",
       "oracles": "qpdf --check accepts both PDFs; Poppler 24.02.0 pdfimages -png extracts one white 8x1 row (PNG scanline 00ff) in both filter orders. The public Rust filter test checks the same output and the exact four-byte intermediate limit."
     },
+    "two-page-shared-pdf-mixed-filters": {
+      "origin": "Project-generated two-page PDF with JBIG2 image XObjects sharing object 9; page 1 uses ASCIIHexDecode/JBIG2Decode and page 2 uses FlateDecode/JBIG2Decode, each with indexed DecodeParms. Globals use an indirect FlateDecode Filter and indirect PNG predictor DecodeParms; generate_jbig2_pdf_shared_globals_oracle.py --predictor-globals --indirect-global-filter --mixed-image-filters",
+      "license": "MIT (original project generator and bitmaps)",
+      "pdf_sha256": "62cb747952175e7b15f842baddbdb3a488748842a05149ae122dc2fd526c9ed8",
+      "poppler_png_sha256": ["f4afe6698b3e2465043ad93e1a44571620f81adb121539fb9a90b7ecfd7b7541", "44f69fc81395ae447ad81693077dd1e019066a61ceb968b33414f4d8c56fc5d0"],
+      "page_count": 2,
+      "page_dimensions": [[2, 1], [3, 2]],
+      "pdf_samples_hex": ["bf", "5fbf"],
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages extracts the same two image rasters as the unwrapped reference. The public Rust document test checks both filter chains, indexed DecodeParms pointing to the same global object 9, and both exact PDF sample arrays."
+    },
     "two-page-shared-pdf-indirect-filter": {
       "origin": "Project-generated two-page PDF with two JBIG2 image XObjects sharing global stream object 9; that stream has /Filter 11 0 R resolving to /FlateDecode and /DecodeParms 10 0 R resolving to PNG predictor parameters; generate_jbig2_pdf_shared_globals_oracle.py --predictor-globals --indirect-global-filter",
       "license": "MIT (original project generator and bitmaps)",

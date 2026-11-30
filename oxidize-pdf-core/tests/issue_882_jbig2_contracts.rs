@@ -2681,6 +2681,48 @@ fn shared_jbig2_globals_resolve_indirect_filter_parameters() {
 }
 
 #[test]
+fn shared_globals_decode_two_distinct_image_filter_chains() {
+    use oxidize_pdf::parser::{objects::PdfObject, PdfDocument, PdfReader};
+    use std::io::Cursor;
+
+    // The two images share object 9: Flate + PNG predictor with an indirect
+    // Filter name and indirect DecodeParms. Their own filters differ:
+    // ASCIIHex -> JBIG2 and Flate -> JBIG2. Poppler 24.02.0 extracts native
+    // PBM bytes 40 and a0 40, respectively (PDF samples bf and 5f bf).
+    let pdf = include_bytes!("fixtures/issue882/two-page-shared-pdf-mixed-filters.pdf");
+    let document = PdfDocument::new(PdfReader::new(Cursor::new(pdf)).unwrap());
+    assert_eq!(document.page_count().unwrap(), 2);
+    for (object_number, expected) in [(4, &[0xbf][..]), (7, &[0x5f, 0xbf][..])] {
+        let PdfObject::Stream(image) = document
+            .resolve(&PdfObject::Reference(object_number, 0))
+            .unwrap()
+        else {
+            panic!("image XObject {object_number} must be a stream");
+        };
+        let Some(PdfObject::Array(filters)) = image.dict.get("Filter") else {
+            panic!("image {object_number} must have two filters");
+        };
+        assert_eq!(filters.len(), 2);
+        let Some(PdfObject::Array(params)) = image.dict.get("DecodeParms") else {
+            panic!("image {object_number} must have indexed DecodeParms");
+        };
+        assert!(matches!(params.0.first(), Some(PdfObject::Null)));
+        let Some(PdfObject::Dictionary(jbig2_params)) = params.get(1) else {
+            panic!("image {object_number} must select JBIG2 DecodeParms at index 1");
+        };
+        assert!(matches!(
+            jbig2_params.get("JBIG2Globals"),
+            Some(PdfObject::Reference(9, 0))
+        ));
+        assert_eq!(
+            document.decode_stream_with_limit(&image, 200).unwrap(),
+            expected,
+            "image {object_number}"
+        );
+    }
+}
+
+#[test]
 fn shared_jbig2_globals_resolve_indirect_filter_name() {
     use oxidize_pdf::parser::{objects::PdfObject, PdfDocument, PdfReader};
     use std::io::Cursor;
