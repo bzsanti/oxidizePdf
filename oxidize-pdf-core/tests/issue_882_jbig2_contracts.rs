@@ -4852,6 +4852,58 @@ fn arithmetic_multiple_aggregation_with_ten_pixel_template_reaches_profile_six_i
 }
 
 #[test]
+fn profile_six_accepts_arithmetic_template_one_text_in_two_stripes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn segment(number: u32, kind: u8, page: u8, body: &[u8]) -> Vec<u8> {
+        let mut bytes = number.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&[kind, 0, page]);
+        bytes.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(body);
+        bytes
+    }
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let original = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
+    let original_pixels = decode_embedded(original, globals, DecodeLimits::default())
+        .unwrap()
+        .pages[0]
+        .pixels
+        .clone();
+    let PagePixels::Bilevel {
+        data: original_pixels,
+    } = original_pixels
+    else {
+        panic!("expected bilevel text raster");
+    };
+    assert_eq!(original_pixels.len(), 40);
+
+    let mut page_info = original[..30].to_vec();
+    page_info[15..19].copy_from_slice(&9u32.to_be_bytes());
+    page_info[28..30].copy_from_slice(&0x8008u16.to_be_bytes());
+    let mut text = original[75..124].to_vec();
+    text[..4].copy_from_slice(&19u32.to_be_bytes());
+    text[24..28].copy_from_slice(&1u32.to_be_bytes()); // Region Y in the second stripe.
+    let mut page = page_info;
+    page.extend_from_slice(&original[30..75]);
+    page.extend(segment(18, 50, 3, &0u32.to_be_bytes()));
+    page.extend(text);
+    page.extend(segment(20, 50, 3, &8u32.to_be_bytes()));
+    page.extend_from_slice(&original[124..]);
+
+    let mut expected = vec![0; 5];
+    expected.extend(original_pixels);
+    let mut profiles = segment(1, 52, 0, &[0, 0, 0, 1, 0, 0, 0, 6]);
+    profiles.extend_from_slice(globals);
+    let result = decode_embedded(&page, &profiles, DecodeLimits::default()).unwrap();
+    assert_eq!((result.pages[0].width, result.pages[0].height), (37, 9));
+    assert_eq!(
+        result.pages[0].pixels,
+        PagePixels::Bilevel { data: expected }
+    );
+}
+
+#[test]
 fn profile_eight_restricts_extended_generic_at_to_preceding_32_lines() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
