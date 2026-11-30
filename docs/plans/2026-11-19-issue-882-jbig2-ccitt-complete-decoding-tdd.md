@@ -3054,6 +3054,24 @@ declarar completo JBG-12.
 | Composición de color: texto, regiones binarias, intermedias y recorte; requiere las tres filas anteriores | Activo: hay tests de color RGB por instancia y REPLACE binario, pero falta un oráculo cromático externo confirmado. El software de muestra ITU T.88 (2018) genera y decodifica un stream de 38×8 con cinco colores. Su codificador escribe dos runs IAEX de cero aunque declara dos símbolos exportados (`Jbig2ENC.cpp`, rama aritmética sin refinamiento); tras corregir solo el segundo run a `SdNumExSyms` en una copia temporal del codificador, nuestra ruta supera el diccionario. El stream original usa T.45 con NCOMP=3 en texto, incompatible con [T.88 Amd. 3 §6.4.12.2](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-201105-S%21Amd3%21PDF-E&lang=e&type=items), que exige NCOMP=1 y COMPLEN=1; además omite referencia al diccionario, retención y capacidades/operadores de color. Por tanto su BMP no valida directamente un stream conforme. `jbig2dec` 0.20 rechaza color como no implementado; el decodificador de muestra ITU aborta al leer nuestro fixture local. Los vectores exploratorios quedaron fuera del repositorio. `t45_coloured_text_clips_at_page_right_and_bottom` contrasta el raster público desplazado 3×2 y recortado contra el bitmap Annex H verificado con Poppler, conservando los cuatro IDs T.45. Se corrigió la expectativa anterior del test de región genérica intermedia: [T.88 §6.3 y §8.2](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-200002-S%21%21PDF-E&lang=e&type=items) definen el refinamiento como bitmap binario que reemplaza el buffer auxiliar; `coloured_intermediate_generic_refines_to_black_at_region_position` exige negro solo en x=1, no propagación del rojo. `coloured_intermediate_text_feeds_bilevel_refinement` comprueba la misma frontera con texto intermedio T.45. Una exploración adicional confirmó que el codificador de texto usado por el software ITU sí escribe ID antes de RI; el error de entropía de texto persiste y no se atribuye a ese orden. | Conseguir un stream T.45 conforme que un segundo decodificador cromático acepte y cotejar todo el raster; resolver la discrepancia de entropía sin relajar la validación normativa. |
 | Regresión y evidencia integrada de JBG-12; requiere las cuatro filas anteriores | Pendiente. | Suite aplicable, formato, Clippy, diff, oráculo de color y trazabilidad sobre el estado final. |
 
+Investigación del oráculo cromático (2026-11-30): el stream exploratorio
+`/tmp/issue882-itu-color-default-conform.jb2` (SHA-256
+`8a3d5c3d2bb8ba5eb39a5a9e392d04a3381a9f7653ca4bb6e2cc33e3a7a38aef`)
+declara cinco IDs T.45 con `NCOMP=1` y `COMPLEN=1`. El decodificador de muestra
+ITU termina sin error, pero dos ejecuciones con la misma entrada producen BMP
+distintos (SHA-256 `696a88f75a3f65dd696cdb55f394c815716e142219c294b530d89347b07c668b`
+y `876e32adbeb5994585d90481c41953f27ec420140b3a806262d64199d5b2499d`).
+La causa visible en `T45_codec.cpp::T45_Dec` y
+`Jbig2DEC.cpp::SymbolAggregate_MQDec/Jbig2_ImageMarg` es que el primero reserva
+cinco escalares y los segundos indexan `Col[textCount*3]` y leen tres componentes
+por instancia: el último acceso desborda el arreglo. Ese BMP no es un oráculo
+reproducible ni valida los IDs de paleta. El stream TT8 conserva además la
+discrepancia de entropía documentada arriba; reparar solo el acceso fuera de
+límite no bastaría para declararlo conforme. Siguiente investigación: obtener
+geometría de un decodificador independiente y componer los IDs T.45 con un
+intérprete independiente, o adaptar el software de muestra y demostrar primero
+que el flujo binario base lo aceptan dos decodificadores.
+
 Conciliación de perfiles contra [T.88 Anexo F](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-200002-S%21%21PDF-E&lang=e&type=items) y [Enmienda 2, tabla F.8](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-T.88-200306-S%21Amd2%21PDF-E&lang=e&type=items):
 
 | Perfil | Reglas comprobadas en la API pública | Contratos discriminantes |
