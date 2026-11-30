@@ -2142,7 +2142,9 @@ fn random_access_payload_boundaries_and_all_prefixes_are_exact() {
 
 #[test]
 fn long_form_seven_references_matches_jbig2dec_page() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits, PagePixels};
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_file, DecodeError, DecodeLimits, LimitKind, PagePixels,
+    };
 
     let fixture = include_bytes!("fixtures/issue882/long-header-seven-references.jb2");
     let document = decode_file(fixture, DecodeLimits::default()).unwrap();
@@ -2155,6 +2157,7 @@ fn long_form_seven_references_matches_jbig2dec_page() {
     // all seven with long-form retention, and page/EOP/EOF segments.
     let limits = DecodeLimits {
         max_segments: 11,
+        max_references: 7,
         max_pages: 1,
         max_output_bytes: 1,
         ..DecodeLimits::default()
@@ -2163,14 +2166,27 @@ fn long_form_seven_references_matches_jbig2dec_page() {
         decode_file(fixture, limits).unwrap().pages[0].pixels,
         page.pixels
     );
-    assert!(decode_file(
-        fixture,
-        DecodeLimits {
-            max_segments: 10,
-            ..limits
-        }
-    )
-    .is_err());
+    for (lowered, kind) in [
+        (
+            DecodeLimits {
+                max_segments: 10,
+                ..limits
+            },
+            LimitKind::Segments,
+        ),
+        (
+            DecodeLimits {
+                max_references: 6,
+                ..limits
+            },
+            LimitKind::References,
+        ),
+    ] {
+        assert!(matches!(
+            decode_file(fixture, lowered),
+            Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind
+        ));
+    }
 }
 
 #[test]
@@ -2273,6 +2289,7 @@ fn two_page_files_match_independent_decoder_in_both_organizations() {
     ] {
         assert_eq!(format!("{:x}", Sha256::digest(file)), digest, "{label}");
         let exact = DecodeLimits {
+            max_input_bytes: file.len() as u64,
             max_output_bytes: 3,
             max_pages: 2,
             max_segments: 7,
@@ -2308,6 +2325,13 @@ fn two_page_files_match_independent_decoder_in_both_organizations() {
         );
 
         for (limits, resource) in [
+            (
+                DecodeLimits {
+                    max_input_bytes: file.len() as u64 - 1,
+                    ..exact
+                },
+                LimitKind::Input,
+            ),
             (
                 DecodeLimits {
                     max_output_bytes: 2,
@@ -2508,6 +2532,150 @@ fn two_pages_reuse_a_retained_global_pattern_in_both_organizations() {
                 "{label}: reference={reference}"
             );
         }
+    }
+}
+
+#[test]
+fn embedded_globals_have_exact_combined_input_boundary() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind, PagePixels,
+    };
+
+    let globals = include_bytes!("fixtures/issue882/two-page-shared-pdf-globals.jb2");
+    for (page, end_number, expected) in [
+        (
+            include_bytes!("fixtures/issue882/two-page-shared-pdf-page1.jb2").as_slice(),
+            3u32,
+            [0x40].as_slice(),
+        ),
+        (
+            include_bytes!("fixtures/issue882/two-page-shared-pdf-page2.jb2").as_slice(),
+            6u32,
+            [0xa0, 0x40].as_slice(),
+        ),
+    ] {
+        // The PDF adapter supplies page closeout; the strict native API
+        // requires its explicit End of Page segment.
+        let mut closed_page = page.to_vec();
+        closed_page.extend_from_slice(&end_number.to_be_bytes());
+        closed_page.extend_from_slice(&[49, 0, 1, 0, 0, 0, 0]);
+        let exact_input = (closed_page.len() + globals.len()) as u64;
+        let limits = DecodeLimits {
+            max_input_bytes: exact_input,
+            ..DecodeLimits::default()
+        };
+        assert_eq!(
+            decode_embedded(&closed_page, globals, limits)
+                .unwrap()
+                .pages[0]
+                .pixels,
+            PagePixels::Bilevel {
+                data: expected.to_vec(),
+            }
+        );
+        assert!(matches!(
+            decode_embedded(
+                &closed_page,
+                globals,
+                DecodeLimits {
+                    max_input_bytes: exact_input - 1,
+                    ..limits
+                }
+            ),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Input,
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn embedded_segment_families_share_exact_input_boundary() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    fn with_page_end(source: &[u8], number: u32) -> Vec<u8> {
+        let mut page = source.to_vec();
+        page.extend_from_slice(&number.to_be_bytes());
+        page.extend_from_slice(&[49, 0, 1, 0, 0, 0, 0]);
+        page
+    }
+
+    let cases: Vec<(&str, Vec<u8>, &[u8])> = vec![
+        (
+            "Huffman symbols and text",
+            include_bytes!("fixtures/issue882/huffman-export-first-page.jb2").to_vec(),
+            include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2"),
+        ),
+        (
+            "arithmetic symbols and refined text",
+            include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2").to_vec(),
+            include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2"),
+        ),
+        (
+            "arithmetic patterns and halftone",
+            include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2").to_vec(),
+            include_bytes!("fixtures/issue882/annex-h-halftone-globals.jb2"),
+        ),
+        (
+            "MMR patterns and halftone",
+            include_bytes!("fixtures/issue882/mmr-halftone-two-planes-page.jb2").to_vec(),
+            &[],
+        ),
+        (
+            "MMR generic",
+            with_page_end(
+                include_bytes!("fixtures/issue882/jbig2-auxiliary-generic-page.jb2"),
+                3,
+            ),
+            &[],
+        ),
+        (
+            "arithmetic generic refinement",
+            with_page_end(
+                include_bytes!("fixtures/issue882/generic-refinement-page-template-1-page.jb2"),
+                2,
+            ),
+            &[],
+        ),
+        (
+            "T.45 colour composition",
+            include_bytes!("fixtures/issue882/colour-composite-page.jb2").to_vec(),
+            include_bytes!("fixtures/issue882/custom-text-globals.jb2"),
+        ),
+        (
+            "profile metadata and symbol aggregation",
+            include_bytes!("fixtures/issue882/arithmetic-profile6-multiple-aggregation-page.jb2")
+                .to_vec(),
+            include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2"),
+        ),
+    ];
+    for (label, page, globals) in cases {
+        let input = (page.len() + globals.len()) as u64;
+        let exact = DecodeLimits {
+            max_input_bytes: input,
+            ..DecodeLimits::default()
+        };
+        assert!(decode_embedded(&page, globals, exact).is_ok(), "{label}");
+        assert!(
+            matches!(
+                decode_embedded(
+                    &page,
+                    globals,
+                    DecodeLimits {
+                        max_input_bytes: input - 1,
+                        ..exact
+                    }
+                ),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Input,
+                    ..
+                })
+            ),
+            "{label}"
+        );
     }
 }
 

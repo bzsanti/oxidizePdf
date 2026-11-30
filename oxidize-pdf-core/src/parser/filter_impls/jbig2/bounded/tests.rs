@@ -2274,21 +2274,47 @@ mod globals_storage_tests {
 
     #[test]
     fn encoded_globals_count_toward_combined_input_budget() {
-        let params = params(vec![1, 2, 3], false);
-        let mut budget = DecodeBudget::configured(
-            DecodeLimits {
-                max_input_bytes: 4,
-                ..DecodeLimits::default()
-            },
-            2,
-        )
-        .unwrap();
-        assert!(matches!(
-            crate::parser::filters::decode_jbig2_globals(Some(&params), 3, &mut budget),
-            Err(DecodeError::ResourceLimit {
-                resource: LimitKind::Input,
-                limit: 4
-            })
-        ));
+        for (encoded, filtered) in [(vec![1, 2, 3], false), (b"010203>".to_vec(), true)] {
+            let params = params(encoded.clone(), filtered);
+            let exact = 2 + encoded.len() as u64;
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_input_bytes: exact,
+                    ..DecodeLimits::default()
+                },
+                2,
+            )
+            .unwrap();
+            assert_eq!(
+                crate::parser::filters::decode_jbig2_globals(
+                    Some(&params),
+                    encoded.len(),
+                    &mut budget
+                )
+                .unwrap()
+                .as_ref(),
+                &[1, 2, 3]
+            );
+
+            let mut below = DecodeBudget::configured(
+                DecodeLimits {
+                    max_input_bytes: exact - 1,
+                    ..DecodeLimits::default()
+                },
+                2,
+            )
+            .unwrap();
+            assert!(matches!(
+                crate::parser::filters::decode_jbig2_globals(
+                    Some(&params),
+                    encoded.len(),
+                    &mut below
+                ),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Input,
+                    limit
+                }) if limit == exact - 1
+            ));
+        }
     }
 }
