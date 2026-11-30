@@ -1053,10 +1053,7 @@ impl BoundedDecoder {
                 let stripe_field = u16::from_be_bytes([data[17], data[18]]);
                 let is_striped = height == u32::MAX || stripe_field & 0x8000 != 0;
                 let max_stripe_size = u32::from(stripe_field & 0x7fff);
-                if width == 0
-                    || (height == u32::MAX && stripe_field & 0x8000 == 0)
-                    || (height == 0 && !is_striped)
-                {
+                if width == 0 || (height == u32::MAX && stripe_field & 0x8000 == 0) || height == 0 {
                     return Err(invalid("invalid page dimensions, flags, or stripe size"));
                 }
                 let initial_height = if height == u32::MAX {

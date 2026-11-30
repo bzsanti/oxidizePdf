@@ -90,6 +90,122 @@ fn page_information_all_flags_preserve_resolution_and_background() {
 }
 
 #[test]
+fn page_information_rejects_zero_dimensions_even_when_striped() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let base = blank_page(8, 1);
+    for (label, offset) in [("width", 11), ("height", 15)] {
+        let mut page = base.clone();
+        page[offset..offset + 4].fill(0);
+        page[28..30].copy_from_slice(&0x8000u16.to_be_bytes());
+        assert!(
+            matches!(
+                decode_embedded(&page, &[], DecodeLimits::default()),
+                Err(DecodeError::InvalidData(message)) if message.contains("invalid page dimensions")
+            ),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn page_information_unknown_height_requires_striping_and_final_end_row() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let mut page = blank_page(8, u32::MAX);
+    assert!(matches!(
+        decode_embedded(&page, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("invalid page dimensions")
+    ));
+    page[28..30].copy_from_slice(&0x8003u16.to_be_bytes());
+    assert!(matches!(
+        decode_embedded(&page, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("no end-of-stripe")
+    ));
+    // T.88 7.4.9 requires at least one EOS when PageInfo height is unknown.
+    // Its final end row determines the resulting page height.
+    let eos = [0, 0, 0, 2, 50, 0, 1, 0, 0, 0, 4, 0, 0, 0, 2];
+    let eop = page.split_off(page.len() - 11);
+    page.extend_from_slice(&eos);
+    page.extend_from_slice(&eop);
+    let decoded = decode_embedded(&page, &[], DecodeLimits::default()).unwrap();
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (8, 3));
+    assert_eq!(
+        (decoded.pages[0].x_resolution, decoded.pages[0].y_resolution),
+        (300, 600)
+    );
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel { data: vec![0; 3] }
+    );
+}
+
+#[test]
+fn page_information_order_length_and_packed_dimension_boundaries() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    let mut page = blank_page(9, 2);
+    page[19..23].fill(0); // Unknown X resolution.
+    page[23..27].copy_from_slice(&u32::MAX.to_be_bytes());
+    page[27] = 4; // Black initial pixel with non-byte-aligned rows.
+    let decoded = decode_embedded(&page, &[], DecodeLimits::default()).unwrap();
+    assert_eq!(
+        (decoded.pages[0].x_resolution, decoded.pages[0].y_resolution),
+        (0, u32::MAX)
+    );
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: vec![0xff, 0x80, 0xff, 0x80]
+        }
+    );
+
+    let mut global_info = page.clone();
+    global_info[6] = 0;
+    assert!(matches!(
+        decode_embedded(&global_info, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
+    let mut duplicate = page[..30].to_vec();
+    let mut second = page[..30].to_vec();
+    second[..4].copy_from_slice(&2u32.to_be_bytes());
+    duplicate.extend_from_slice(&second);
+    duplicate.extend_from_slice(&page[30..]);
+    assert!(matches!(
+        decode_embedded(&duplicate, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("duplicate page information")
+    ));
+    for length in [18u32, 20] {
+        let mut malformed = page.clone();
+        malformed[7..11].copy_from_slice(&length.to_be_bytes());
+        if length == 18 {
+            malformed.remove(29);
+        } else {
+            malformed.insert(30, 0);
+        }
+        assert!(matches!(
+            decode_embedded(&malformed, &[], DecodeLimits::default()),
+            Err(DecodeError::InvalidData(_))
+        ));
+    }
+    let mut huge = blank_page(u32::MAX, 1);
+    huge[27] = 0;
+    let limits = DecodeLimits {
+        max_output_bytes: 1,
+        ..DecodeLimits::default()
+    };
+    assert!(matches!(
+        decode_embedded(&huge, &[], limits),
+        Err(DecodeError::ResourceLimit {
+            resource: LimitKind::Output,
+            limit: 1
+        })
+    ));
+}
+
+#[test]
 fn striped_page_without_stripe_markers_allows_zero_maximum_stripe_size() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
