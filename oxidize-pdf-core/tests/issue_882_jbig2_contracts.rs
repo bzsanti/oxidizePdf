@@ -65,6 +65,31 @@ fn blank_page(width: u32, height: u32) -> Vec<u8> {
 }
 
 #[test]
+fn page_information_all_flags_preserve_resolution_and_background() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    // T.88 7.4.8.5 assigns every bit of the PageInfo flags byte. With no
+    // regions, the operator and permission bits do not change the background.
+    let mut page = blank_page(1, 1);
+    for flags in 0u8..=255 {
+        page[27] = flags;
+        let decoded = decode_embedded(&page, &[], DecodeLimits::default()).unwrap();
+        let output = &decoded.pages[0];
+        assert_eq!((output.width, output.height), (1, 1), "flags={flags:#04x}");
+        assert_eq!((output.x_resolution, output.y_resolution), (300, 600));
+        match &output.pixels {
+            PagePixels::Bilevel { data } if flags & 0x80 == 0 => {
+                assert_eq!(data.as_slice(), &[if flags & 4 == 0 { 0 } else { 0x80 }]);
+            }
+            PagePixels::Color { coverage, .. } if flags & 0x80 != 0 => {
+                assert_eq!(coverage.as_slice(), &[false]);
+            }
+            pixels => panic!("flags={flags:#04x}, pixels={pixels:?}"),
+        }
+    }
+}
+
+#[test]
 fn striped_page_without_stripe_markers_allows_zero_maximum_stripe_size() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
