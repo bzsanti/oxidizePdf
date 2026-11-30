@@ -2647,7 +2647,7 @@ fn embedded_globals_have_exact_combined_input_boundary() {
 }
 
 #[test]
-fn embedded_segment_families_share_exact_input_and_output_boundaries() {
+fn embedded_segment_families_share_exact_input_output_and_allocation_boundaries() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_embedded, DecodeError, DecodeLimits, LimitKind, PagePixels,
     };
@@ -2657,6 +2657,30 @@ fn embedded_segment_families_share_exact_input_and_output_boundaries() {
         page.extend_from_slice(&number.to_be_bytes());
         page.extend_from_slice(&[49, 0, 1, 0, 0, 0, 0]);
         page
+    }
+
+    fn minimum_allocation(page: &[u8], globals: &[u8]) -> u64 {
+        let mut low = 0;
+        let mut high = DecodeLimits::default().max_allocation_bytes;
+        while low < high {
+            let middle = low + (high - low) / 2;
+            match decode_embedded(
+                page,
+                globals,
+                DecodeLimits {
+                    max_allocation_bytes: middle,
+                    ..DecodeLimits::default()
+                },
+            ) {
+                Ok(_) => high = middle,
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Allocation,
+                    ..
+                }) => low = middle + 1,
+                Err(error) => panic!("unexpected allocation boundary error: {error}"),
+            }
+        }
+        high
     }
 
     let cases: Vec<(&str, Vec<u8>, &[u8])> = vec![
@@ -2706,6 +2730,24 @@ fn embedded_segment_families_share_exact_input_and_output_boundaries() {
             include_bytes!("fixtures/issue882/arithmetic-profile6-multiple-aggregation-page.jb2")
                 .to_vec(),
             include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2"),
+        ),
+        (
+            "retained MQ contexts",
+            include_bytes!("fixtures/issue882/context-reuse-page.jb2").to_vec(),
+            include_bytes!("fixtures/issue882/context-reuse-globals.jb2"),
+        ),
+        (
+            "halftone skip mask",
+            include_bytes!("fixtures/issue882/arithmetic-halftone-skip-mixed-page.jb2").to_vec(),
+            &[],
+        ),
+        (
+            "auxiliary refinement buffer",
+            with_page_end(
+                include_bytes!("fixtures/issue882/jbig2-auxiliary-refinement-page.jb2"),
+                4,
+            ),
+            &[],
         ),
     ];
     for (label, page, globals) in cases {
@@ -2761,6 +2803,37 @@ fn embedded_segment_families_share_exact_input_and_output_boundaries() {
                 ),
                 Err(DecodeError::ResourceLimit {
                     resource: LimitKind::Output,
+                    ..
+                })
+            ),
+            "{label}"
+        );
+        let allocation = minimum_allocation(&page, globals);
+        assert!(allocation > 0, "{label}");
+        assert!(
+            decode_embedded(
+                &page,
+                globals,
+                DecodeLimits {
+                    max_allocation_bytes: allocation,
+                    ..DecodeLimits::default()
+                }
+            )
+            .is_ok(),
+            "{label}"
+        );
+        assert!(
+            matches!(
+                decode_embedded(
+                    &page,
+                    globals,
+                    DecodeLimits {
+                        max_allocation_bytes: allocation - 1,
+                        ..DecodeLimits::default()
+                    }
+                ),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Allocation,
                     ..
                 })
             ),
