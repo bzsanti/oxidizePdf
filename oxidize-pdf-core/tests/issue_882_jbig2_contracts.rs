@@ -5307,6 +5307,87 @@ fn extension_payloads_and_necessity_follow_sections_7_4_14_and_7_4_15() {
 }
 
 #[test]
+fn optional_extension_payload_has_exact_public_work_boundary() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    fn with_extension(payload: &[u8]) -> Vec<u8> {
+        let mut page = blank_page(1, 1);
+        page[..4].copy_from_slice(&2u32.to_be_bytes());
+        let mut extension = 1u32.to_be_bytes().to_vec();
+        extension.extend_from_slice(&[62, 0, 0]);
+        extension.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        extension.extend_from_slice(payload);
+        extension.extend(page);
+        extension
+    }
+
+    fn minimum_work(stream: &[u8]) -> u64 {
+        let mut low = 0;
+        let mut high = DecodeLimits::default().max_work;
+        while low < high {
+            let middle = low + (high - low) / 2;
+            let limits = DecodeLimits {
+                max_work: middle,
+                ..DecodeLimits::default()
+            };
+            match decode_embedded(stream, &[], limits) {
+                Ok(_) => high = middle,
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Work,
+                    ..
+                }) => low = middle + 1,
+                Err(error) => panic!("unexpected work-boundary error: {error}"),
+            }
+        }
+        high
+    }
+
+    for prefix in 0..4 {
+        let stream = with_extension(&[0, 0, 0, 9][..prefix]);
+        assert!(matches!(
+            decode_embedded(&stream, &[], DecodeLimits::default()),
+            Err(DecodeError::InvalidData(message)) if message.contains("truncated extension header")
+        ));
+    }
+
+    let small = with_extension(&[0x40, 0, 0, 9]);
+    let mut large_payload = vec![0x40, 0, 0, 9];
+    large_payload.extend(vec![0x55; 2_048]);
+    let large = with_extension(&large_payload);
+    let baseline = decode_embedded(&small, &[], DecodeLimits::default()).unwrap();
+    assert_eq!(
+        decode_embedded(&large, &[], DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        baseline.pages[0].pixels
+    );
+    let small_work = minimum_work(&small);
+    let large_work = minimum_work(&large);
+    assert!(large_work >= small_work + 2_048);
+    for (stream, exact) in [(&small, small_work), (&large, large_work)] {
+        let limits = DecodeLimits {
+            max_work: exact - 1,
+            ..DecodeLimits::default()
+        };
+        assert!(matches!(
+            decode_embedded(stream, &[], limits),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Work,
+                ..
+            })
+        ));
+        let limits = DecodeLimits {
+            max_work: exact,
+            ..DecodeLimits::default()
+        };
+        assert!(decode_embedded(stream, &[], limits).is_ok());
+    }
+}
+
+#[test]
 fn multi_byte_comment_uses_ucs2_code_units() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
