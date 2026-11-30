@@ -1381,6 +1381,227 @@ fn arithmetic_text_rejects_out_of_range_symbol_id_and_refinement_flag() {
 }
 
 #[test]
+fn immediate_arithmetic_text_types_and_page_clipping_match_two_oracles() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
+    assert_eq!(source[79], 7);
+    // generate_arithmetic_text_composition.py changes only the text type and
+    // region placement. Poppler 24.02.0 and jbig2dec 0.20 agree on each P4.
+    for kind in [6u8, 7] {
+        for (x, y, expected) in [
+            (
+                0u32,
+                0u32,
+                "b4808b8cad01a10e426a955fd02d4d3da6525fb2951681911a4ed91e37131276",
+            ),
+            (
+                3,
+                2,
+                "12d722000d59829c7e2fe9753cea8466012f2d2ccc266d9c1f2a7586dcfebb49",
+            ),
+        ] {
+            let mut page = source.to_vec();
+            page[79] = kind;
+            page[95..99].copy_from_slice(&x.to_be_bytes());
+            page[99..103].copy_from_slice(&y.to_be_bytes());
+            let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+            let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+                panic!("expected bilevel page")
+            };
+            assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 8));
+            assert_eq!(
+                format!("{:x}", Sha256::digest(data)),
+                expected,
+                "kind={kind}, x={x}, y={y}"
+            );
+        }
+    }
+}
+
+fn arithmetic_text_intermediate_stream(consume: bool) -> Vec<u8> {
+    let source = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
+    let mut intermediate = source.to_vec();
+    intermediate[27] |= 0x22; // Permit auxiliary buffers and refinement.
+    intermediate[79] = 4;
+    intermediate[80] = 0x23; // Retain text segment 18.
+    if !consume {
+        return intermediate;
+    }
+    // encode_text_intermediate_refinement_copy.cpp encodes a 37x8 generic
+    // refinement from the intermediate bitmap to itself. Both jbig2dec 0.20
+    // and Poppler 24.02.0 yield this same native raster without warnings.
+    let entropy = [
+        0x17, 0x92, 0xac, 0x06, 0x09, 0x61, 0x1c, 0x36, 0x28, 0x2e, 0xe7, 0xcc, 0x30, 0x5f, 0xff,
+        0xac,
+    ];
+    let mut body = source[87..104].to_vec();
+    body.push(1); // Refinement template 1.
+    body.extend_from_slice(&entropy);
+    let mut header = 19u32.to_be_bytes().to_vec();
+    header.extend_from_slice(&[42, 0x23, 18, 3]); // Refer to retained text 18.
+    header.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    let mut consumed = intermediate[..124].to_vec();
+    consumed.extend_from_slice(&header);
+    consumed.extend_from_slice(&body);
+    consumed.extend_from_slice(&intermediate[124..]);
+    consumed
+}
+
+#[test]
+fn intermediate_arithmetic_text_is_drawn_only_after_refinement_consumes_it() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let intermediate = arithmetic_text_intermediate_stream(false);
+    assert!(matches!(
+        decode_embedded(&intermediate, globals, DecodeLimits::default()),
+        Err(oxidize_pdf::parser::filter_impls::jbig2::DecodeError::InvalidData(message))
+            if message.contains("unused auxiliary buffer")
+    ));
+    let mut consumed = arithmetic_text_intermediate_stream(true);
+    let decoded = decode_embedded(&consumed, globals, DecodeLimits::default()).unwrap();
+    let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+        panic!("expected bilevel page")
+    };
+    assert_eq!(
+        format!("{:x}", Sha256::digest(data)),
+        "b4808b8cad01a10e426a955fd02d4d3da6525fb2951681911a4ed91e37131276"
+    );
+    consumed[106..110].copy_from_slice(&5u32.to_be_bytes());
+    assert!(decode_embedded(&consumed, globals, DecodeLimits::default()).is_err());
+}
+
+#[test]
+fn arithmetic_text_types_have_exact_public_resource_boundaries() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    fn minimum_limit(data: &[u8], globals: &[u8], kind: LimitKind) -> u64 {
+        let mut low = 0;
+        let mut high = match kind {
+            LimitKind::Allocation => DecodeLimits::default().max_allocation_bytes,
+            LimitKind::Work => DecodeLimits::default().max_work,
+            _ => unreachable!(),
+        };
+        while low < high {
+            let middle = low + (high - low) / 2;
+            let mut limits = DecodeLimits::default();
+            match kind {
+                LimitKind::Allocation => limits.max_allocation_bytes = middle,
+                LimitKind::Work => limits.max_work = middle,
+                _ => unreachable!(),
+            }
+            match decode_embedded(data, globals, limits) {
+                Ok(_) => high = middle,
+                Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind => {
+                    low = middle + 1;
+                }
+                Err(error) => panic!("unexpected error at {kind:?}={middle}: {error}"),
+            }
+        }
+        assert!(high > 0);
+        let mut below = DecodeLimits::default();
+        let mut exact = DecodeLimits::default();
+        match kind {
+            LimitKind::Allocation => {
+                below.max_allocation_bytes = high - 1;
+                exact.max_allocation_bytes = high;
+            }
+            LimitKind::Work => {
+                below.max_work = high - 1;
+                exact.max_work = high;
+            }
+            _ => unreachable!(),
+        }
+        assert!(matches!(
+            decode_embedded(data, globals, below),
+            Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind
+        ));
+        assert!(decode_embedded(data, globals, exact).is_ok());
+        high
+    }
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
+    let mut immediate6 = source.to_vec();
+    immediate6[79] = 6;
+    let cases = [
+        ("type 6", immediate6),
+        ("type 7", source.to_vec()),
+        ("type 4 consumed", arithmetic_text_intermediate_stream(true)),
+    ];
+    for (label, data) in cases {
+        let exact = DecodeLimits {
+            max_input_bytes: (data.len() + globals.len()) as u64,
+            max_output_bytes: 40,
+            ..DecodeLimits::default()
+        };
+        assert!(decode_embedded(&data, globals, exact).is_ok(), "{label}");
+        for kind in [LimitKind::Input, LimitKind::Output] {
+            let mut below = exact;
+            match kind {
+                LimitKind::Input => below.max_input_bytes -= 1,
+                LimitKind::Output => below.max_output_bytes -= 1,
+                _ => unreachable!(),
+            }
+            assert!(
+                matches!(decode_embedded(&data, globals, below), Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind),
+                "{label}: {kind:?}"
+            );
+        }
+        let allocation = minimum_limit(&data, globals, LimitKind::Allocation);
+        let work = minimum_limit(&data, globals, LimitKind::Work);
+        assert!(allocation >= 40 && work >= 4, "{label}");
+    }
+}
+
+#[test]
+fn arithmetic_text_types_reject_instance_mismatch_and_truncation_without_partial_page() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
+    let mut immediate6 = source.to_vec();
+    immediate6[79] = 6;
+    let cases = [
+        ("type 6", immediate6),
+        ("type 7", source.to_vec()),
+        ("type 4 consumed", arithmetic_text_intermediate_stream(true)),
+    ];
+    for (label, stream) in cases {
+        assert!(decode_embedded(&stream, globals, DecodeLimits::default()).is_ok());
+        for count in [0u32, 5] {
+            let mut wrong_count = stream.clone();
+            wrong_count[106..110].copy_from_slice(&count.to_be_bytes());
+            assert!(
+                matches!(
+                    decode_embedded(&wrong_count, globals, DecodeLimits::default()),
+                    Err(DecodeError::InvalidData(_))
+                ),
+                "{label}: declared count={count}"
+            );
+        }
+        for prefix in 0..13u32 {
+            let mut truncated = stream.clone();
+            truncated[82..86].copy_from_slice(&(23 + prefix).to_be_bytes());
+            truncated.drain(110 + prefix as usize..124);
+            assert!(
+                matches!(
+                    decode_embedded(&truncated, globals, DecodeLimits::default()),
+                    Err(DecodeError::InvalidData(_))
+                ),
+                "{label}: MQ prefix={prefix}"
+            );
+        }
+    }
+}
+
+#[test]
 fn arithmetic_text_public_header_rejects_wrong_reference_count_and_truncation() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_embedded, DecodeError, DecodeLimits, LimitKind,
@@ -6756,8 +6977,10 @@ fn generic_refinement_public_budget_boundaries_are_enforced() {
     ] {
         let mut stream = fixture.to_vec();
         stream.extend_from_slice(&[0, 0, 0, 2, 49, 0, 1, 0, 0, 0, 0]);
-        let mut limits = DecodeLimits::default();
-        limits.max_output_bytes = 24;
+        let mut limits = DecodeLimits {
+            max_output_bytes: 24,
+            ..DecodeLimits::default()
+        };
         assert!(
             decode_embedded(&stream, &[], limits).is_ok(),
             "template {template}"
@@ -6778,16 +7001,20 @@ fn generic_refinement_public_budget_boundaries_are_enforced() {
         let mut failing_work = 0;
         while smallest_fitting_work - failing_work > 1 {
             let middle = failing_work + (smallest_fitting_work - failing_work) / 2;
-            let mut policy = DecodeLimits::default();
-            policy.max_work = middle;
+            let policy = DecodeLimits {
+                max_work: middle,
+                ..DecodeLimits::default()
+            };
             if decode_embedded(&stream, &[], policy).is_ok() {
                 smallest_fitting_work = middle;
             } else {
                 failing_work = middle;
             }
         }
-        let mut policy = DecodeLimits::default();
-        policy.max_work = smallest_fitting_work;
+        let mut policy = DecodeLimits {
+            max_work: smallest_fitting_work,
+            ..DecodeLimits::default()
+        };
         assert!(
             decode_embedded(&stream, &[], policy).is_ok(),
             "template {template}"
@@ -6806,8 +7033,10 @@ fn generic_refinement_public_budget_boundaries_are_enforced() {
 
         let mut huge_region = stream.clone();
         huge_region[41..45].copy_from_slice(&65_536u32.to_be_bytes());
-        let mut policy = DecodeLimits::default();
-        policy.max_work = 100;
+        let policy = DecodeLimits {
+            max_work: 100,
+            ..DecodeLimits::default()
+        };
         assert!(
             matches!(
                 decode_embedded(&huge_region, &[], policy),
@@ -6825,7 +7054,8 @@ fn generic_refinement_public_budget_boundaries_are_enforced() {
 fn generic_refinement_clipped_page_reference_matches_jbig2dec_oracle() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
-    let cases: [(&str, &[u8], &[u8], &[u8], &[u8]); 2] = [
+    type ReferenceCase<'a> = (&'a str, &'a [u8], &'a [u8], &'a [u8], &'a [u8]);
+    let cases: [ReferenceCase<'_>; 2] = [
         (
             "template 0",
             include_bytes!(
