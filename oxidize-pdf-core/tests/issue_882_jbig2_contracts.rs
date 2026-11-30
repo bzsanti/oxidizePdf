@@ -791,6 +791,71 @@ fn huffman_text_refinement_delta_selectors_match_poppler_pixels() {
 }
 
 #[test]
+fn huffman_text_refinement_nondefault_deltas_match_poppler_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/refinement-negative-delta-0-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/refinement-negative-delta-0-page.jb2");
+    // Poppler 24.02.0 rendered the source PDF after replacing the unique
+    // four-byte Huffman word with each value below. The P4 raster uses the
+    // same black-is-one convention as decode_embedded.
+    for (role, encoded, expected) in [
+        (
+            "RDW=1",
+            [0x00, 0x0e, 0xd7, 0x20],
+            [
+                0x7c, 0x00, 0x1e, 0x00, 0xfe, 0x00, 0xdc, 0x00, 0x40, 0x00, 0x44, 0x00, 0xf2, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+        ),
+        (
+            "RDH=2",
+            [0x00, 0x0d, 0xf7, 0x20],
+            [
+                0x68, 0x00, 0x98, 0x00, 0xf8, 0x00, 0xf8, 0x00, 0xf8, 0x00, 0xe8, 0x00, 0x00, 0x00,
+                0x28, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+        ),
+        (
+            "RDX=-2",
+            [0x00, 0x0d, 0xd3, 0x20],
+            [
+                0x70, 0x00, 0xc8, 0x00, 0xf8, 0x00, 0xf8, 0x00, 0xe8, 0x00, 0xe8, 0x00, 0xb8, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+        ),
+        (
+            "RDY=2",
+            [0x00, 0x0d, 0xd7, 0xa0],
+            [
+                0x68, 0x00, 0x98, 0x00, 0xf8, 0x00, 0xf8, 0x00, 0xf8, 0x00, 0xe8, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+        ),
+        (
+            "RDX=-2, RDY=2",
+            [0x00, 0x0d, 0xd3, 0xa0],
+            [
+                0x68, 0x00, 0x98, 0x00, 0xf8, 0x00, 0xf0, 0x00, 0xf8, 0x00, 0xd8, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+        ),
+    ] {
+        let mut page = source.to_vec();
+        page[89..93].copy_from_slice(&encoded);
+        let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (10, 10));
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: expected.to_vec()
+            },
+            "{role}"
+        );
+    }
+}
+
+#[test]
 fn huffman_refined_text_rejects_reserved_delta_and_missing_size_tables() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
 
@@ -4380,6 +4445,63 @@ fn custom_refinement_tables_match_independent_pixels_for_both_templates() {
         swapped.swap(refs + 3, refs + 5);
         assert!(decode_embedded(&swapped, globals, DecodeLimits::default()).is_err());
     }
+}
+
+#[test]
+fn custom_text_refinement_tables_affect_each_selected_role() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let page = include_bytes!("fixtures/issue882/custom-refinement-0-page.jb2");
+    let globals = include_bytes!("fixtures/issue882/custom-refinement-0-globals.jb2");
+    assert_eq!(&page[40..46], &[20, 16, 21, 22, 23, 24]);
+    assert_eq!(&page[70..72], &[0x7f, 0xc0]); // RDW/RDH/RDX/RDY/RSIZE custom.
+                                              // Each global table encodes one integer. Poppler 24.02.0 rendered the
+                                              // PDF after changing only that table's low/high bounds to [value,value+1).
+    for (role, offset, value, digest) in [
+        (
+            "RDW",
+            45usize,
+            7i32,
+            "bd879ed646b67f1f2fb6407274273bd5e5ff3b5057ac5b6492b1fc65c07f2f86",
+        ),
+        (
+            "RDH",
+            66,
+            8,
+            "6a7b8101e8ad1bd625046441261035925b9c991cb17bc62f66fdce623bedf7a9",
+        ),
+        (
+            "RDX",
+            87,
+            0,
+            "3565651db8537916d20a759c2451139bb5226223880e5daa899c6ec6c07cedce",
+        ),
+        (
+            "RDY",
+            108,
+            2,
+            "6a7b8101e8ad1bd625046441261035925b9c991cb17bc62f66fdce623bedf7a9",
+        ),
+    ] {
+        let mut changed = globals.to_vec();
+        changed[offset..offset + 4].copy_from_slice(&value.to_be_bytes());
+        changed[offset + 4..offset + 8].copy_from_slice(&(value + 1).to_be_bytes());
+        let decoded = decode_embedded(page, &changed, DecodeLimits::default()).unwrap();
+        let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+            panic!("expected bilevel page")
+        };
+        assert_eq!(data.len(), 24, "{role}");
+        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{role}");
+    }
+
+    let mut zero_size = globals.to_vec();
+    zero_size[129..133].copy_from_slice(&0i32.to_be_bytes());
+    zero_size[133..137].copy_from_slice(&1i32.to_be_bytes());
+    assert!(matches!(
+        decode_embedded(page, &zero_size, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
 }
 
 #[test]
