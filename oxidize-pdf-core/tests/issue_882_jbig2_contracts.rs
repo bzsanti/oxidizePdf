@@ -3873,7 +3873,7 @@ fn deferred_non_retain_lives_only_through_attached_extensions() {
 
 #[test]
 fn custom_text_tables_follow_reference_order_and_render_independent_pixel() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
     let globals = include_bytes!("fixtures/issue882/custom-text-globals.jb2");
     let page = include_bytes!("fixtures/issue882/custom-text-page.jb2");
     let decoded = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
@@ -3889,10 +3889,24 @@ fn custom_text_tables_follow_reference_order_and_render_independent_pixel() {
         panic!("expected bilevel");
     };
     assert_eq!(data, &[0]);
-    // Putting the OOB-only table in the FS role must be rejected.
-    let mut wrong_oob = page.to_vec();
-    wrong_oob.swap(36, 38);
-    assert!(decode_embedded(&wrong_oob, globals, DecodeLimits::default()).is_err());
+    // DS needs OOB; FS and DT forbid it. Each mismatch must fail through the
+    // public segment decoder before any table bits are interpreted.
+    for (role, reference, replacement) in [
+        ("FS", 36, page[38]),
+        ("DS", 38, page[36]),
+        ("DT", 39, page[38]),
+    ] {
+        let mut wrong_oob = page.to_vec();
+        wrong_oob[reference] = replacement;
+        assert!(
+            matches!(
+                decode_embedded(&wrong_oob, globals, DecodeLimits::default()),
+                Err(DecodeError::InvalidData(message))
+                    if message.contains("incompatible OOB capability")
+            ),
+            "{role}"
+        );
+    }
 }
 
 #[test]
@@ -4900,7 +4914,7 @@ fn huffman_symbol_dictionary_rejects_trailing_segment_bytes() {
 
 #[test]
 fn huffman_text_region_rejects_trailing_segment_bytes() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
 
     let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
     let mut page = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2").to_vec();
@@ -4908,10 +4922,26 @@ fn huffman_text_region_rejects_trailing_segment_bytes() {
     assert_eq!(&page[63..67], &45u32.to_be_bytes());
     page[63..67].copy_from_slice(&46u32.to_be_bytes());
     page.insert(112, 0x5a);
-    assert!(
-        decode_embedded(&page, globals, DecodeLimits::default()).is_err(),
-        "trailing text byte must not be silently ignored"
-    );
+    assert!(matches!(
+        decode_embedded(&page, globals, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("trailing Huffman region data")
+    ));
+
+    // The 20-byte entropy payload starts after the 25-byte text header. Every
+    // shorter prefix loses data needed to finish the declared single instance.
+    let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    for keep in 0..20 {
+        let mut truncated = source.to_vec();
+        truncated[63..67].copy_from_slice(&(25u32 + keep).to_be_bytes());
+        truncated.drain(92 + keep as usize..112);
+        assert!(
+            matches!(
+                decode_embedded(&truncated, globals, DecodeLimits::default()),
+                Err(DecodeError::InvalidData(_))
+            ),
+            "entropy prefix of {keep} bytes"
+        );
+    }
 }
 
 #[test]
