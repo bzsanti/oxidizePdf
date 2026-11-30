@@ -3090,7 +3090,7 @@ fn pdf_globals_cross_stream_order_retention_and_associations_are_checked() {
 
 #[test]
 fn shared_jbig2_globals_resolve_indirect_filter_parameters() {
-    use oxidize_pdf::parser::{objects::PdfObject, PdfDocument, PdfReader};
+    use oxidize_pdf::parser::{objects::PdfObject, ParseError, PdfDocument, PdfReader};
     use std::io::Cursor;
 
     let pdf = include_bytes!("fixtures/issue882/two-page-shared-pdf-predictor.pdf");
@@ -3105,12 +3105,14 @@ fn shared_jbig2_globals_resolve_indirect_filter_parameters() {
         else {
             panic!("image XObject {object_number} must be a stream");
         };
+        assert!(matches!(
+            document.decode_stream_with_limit(&image, 22),
+            Err(ParseError::StreamDecodeError(message)) if message.contains("Output limit")
+        ));
         assert_eq!(
             document.decode_stream_with_limit(&image, 23).unwrap(),
             expected
         );
-        let error = document.decode_stream_with_limit(&image, 22).unwrap_err();
-        assert!(error.to_string().contains("Output limit"), "{error}");
     }
 }
 

@@ -2727,8 +2727,8 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 25 | API-04 | CCF-06, JBG-13 | Cerrado: cadenas ASCIIHex→JBIG2 y Flate→JBIG2 con globals compartidos, raster Poppler y límites exactos 84/83 y 86/85; presupuesto único verificado en despacho. | Cadena de filtros en orden PDF con presupuesto único. |
 | 26 | API-05 | API-04 | Cerrado: Filter nombre/array, DecodeParms directos/indirectos, errores tipados de formas inválidas y ciclos; 204 contratos públicos JBIG2 verdes. | DecodeParms nombre/array/indirectos, ciclos y tipos inválidos. |
 | 27 | API-06 | JBG-13, API-05 | Cerrado: dos imágenes comparten globals indirectos, filtros indirectos resueltos, y Input combinado exacto/uno menos sin doble cargo en ambas páginas. | Globals indirectos válidos, compartidos y limitados una sola vez. |
-| 28 | API-07 | API-06 | Activo: globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
-| 29 | API-08 | CCF-05, JBG-14 | Pendiente de cierre integrado. | Recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. |
+| 28 | API-07 | API-06 | Cerrado: globals ausentes, corruptos, mal tipados, cíclicos y sobre límite dan error tipado; después del fallo, la imagen válida se decodifica sin contaminación. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
+| 29 | API-08 | CCF-05, JBG-14 | Activo: recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. | Recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. |
 | 30 | API-09 | JBG-15, API-08 | Pendiente de cierre integrado. | Entrada truncada/malformada/reservada y recuperación autorizada registrada. |
 | 31 | API-10 | API-09 | Pendiente de cierre integrado. | Sin página completa se devuelve error, nunca `[0]` sintético. |
 
@@ -3215,3 +3215,15 @@ versionados y llama al codec con el mismo `DecodeBudget`, de modo que detecta
 un doble cargo al pasar los globals ya decodificados. Regresión final:
 204/204 contratos públicos JBIG2, prueba interna focal, formato, Clippy
 `-D warnings` y diff.
+
+### API-07: errores de globals sin salida parcial (cerrado)
+
+`pdf_globals_failures_are_typed_and_do_not_poison_later_images` prueba
+ausencia y stream corrupto con `StreamDecodeError`, tipo incorrecto con
+`SyntaxError`, y ciclo de referencias con `CircularReference`; tras cada
+fallo, la imagen original vuelve a producir `bf`. En
+`shared_jbig2_globals_resolve_indirect_filter_parameters`, el global
+Flate/predictor falla con `StreamDecodeError` por límite 22 y la misma imagen
+produce los bytes esperados con 23, en ambas páginas. Ningún fallo devuelve
+un `Vec` de salida. Pasan 204/204 contratos públicos JBIG2 y 149/149 pruebas
+internas JBIG2; formato, Clippy `-D warnings` y diff están limpios.
