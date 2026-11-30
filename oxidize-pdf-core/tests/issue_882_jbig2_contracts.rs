@@ -1129,6 +1129,52 @@ fn arithmetic_text_public_header_rejects_wrong_reference_count_and_truncation() 
 }
 
 #[test]
+fn arithmetic_text_entropy_requires_complete_mq_and_no_trailing_data() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/annex-h-refinement-page.jb2");
+    assert_eq!(&source[82..86], &37u32.to_be_bytes());
+    let expected = decode_embedded(source, globals, DecodeLimits::default())
+        .unwrap()
+        .pages[0]
+        .pixels
+        .clone();
+    for keep in 0..13u32 {
+        let mut truncated = source.to_vec();
+        truncated[82..86].copy_from_slice(&(23 + keep).to_be_bytes());
+        truncated.drain(109 + keep as usize..123);
+        let error = match decode_embedded(&truncated, globals, DecodeLimits::default()) {
+            Ok(_) => panic!("arithmetic entropy prefix {keep} accepted"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, DecodeError::InvalidData(_)),
+            "prefix {keep}: {error}"
+        );
+    }
+
+    // Annex G FLUSH can finish at FF. The final AC in this fixture is an
+    // explicit marker; omitting only AC retains the exact decoded raster.
+    let mut flush_only = source.to_vec();
+    flush_only[82..86].copy_from_slice(&36u32.to_be_bytes());
+    flush_only.remove(122);
+    assert_eq!(
+        decode_embedded(&flush_only, globals, DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        expected
+    );
+
+    let mut trailing = source.to_vec();
+    trailing[82..86].copy_from_slice(&38u32.to_be_bytes());
+    trailing.insert(123, 0x5a);
+    let error = decode_embedded(&trailing, globals, DecodeLimits::default()).unwrap_err();
+    assert!(matches!(&error, DecodeError::InvalidData(_)), "{error}");
+}
+
+#[test]
 fn transposed_huffman_text_reference_corners_match_jbig2dec() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     use sha2::{Digest, Sha256};
