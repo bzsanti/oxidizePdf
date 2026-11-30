@@ -41,19 +41,36 @@ def main() -> None:
     target = Path(sys.argv[2])
     target.mkdir(parents=True, exist_ok=True)
     globals_data = GLOBALS.read_bytes()
-    for name, template, at in [
-        ("template1", 1, (-1, -1, -1, -1)),
-        ("template0-default-at", 0, (-1, -1, -1, -1)),
-        ("template0-nondefault-at", 0, (-2, -1, 0, 0)),
+    for name, template, at, delta in [
+        ("template1", 1, (-1, -1, -1, -1), (-1, 2, 1, -2)),
+        ("template0-default-at", 0, (-1, -1, -1, -1), (-1, 2, 1, -2)),
+        ("template0-nondefault-at", 0, (-2, -1, 0, 0), (-1, 2, 1, -2)),
+        ("template1-offset", 1, (-1, -1, -1, -1), (-1, 2, 2, -1)),
+        ("template0-offset", 0, (-2, -1, 0, 0), (-1, 2, 2, -1)),
+        ("template1-geometry", 1, (-1, -1, -1, -1), (1, 0, 0, 0)),
+        ("template0-geometry", 0, (-2, -1, 0, 0), (1, 0, 0, 0)),
+        ("template1-zero-width", 1, (-1, -1, -1, -1), (-6, 2, 1, -2)),
+        ("template0-zero-width", 0, (-2, -1, 0, 0), (-6, 2, 1, -2)),
+        ("template1-zero-height", 1, (-1, -1, -1, -1), (-1, -6, 1, -2)),
+        ("template0-zero-height", 0, (-2, -1, 0, 0), (-1, -6, 1, -2)),
     ]:
         encoded = subprocess.run(
-            [str(encoder), str(template), *(str(value) for value in at)],
+            [str(encoder), str(template), *(str(value) for value in at + delta)],
             check=True,
             capture_output=True,
         ).stdout
         stream = page(encoded, template, at)
         (target / f"{name}.jb2").write_bytes(stream)
         (target / f"{name}.pdf").write_bytes(pdf(stream[:-11], globals_data))
+    for template in (0, 1):
+        for defect in ("invalid-id", "invalid-ri"):
+            encoded = subprocess.run(
+                [str(encoder), str(template), defect], check=True, capture_output=True
+            ).stdout
+            name = f"template{template}-{defect}"
+            stream = page(encoded, template, (-1, -1, -1, -1))
+            (target / f"{name}.jb2").write_bytes(stream)
+            (target / f"{name}.pdf").write_bytes(pdf(stream[:-11], globals_data))
 
 
 if __name__ == "__main__":
