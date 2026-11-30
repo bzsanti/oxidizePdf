@@ -2589,6 +2589,72 @@ fn two_pdf_images_reuse_one_jbig2_globals_stream() {
 }
 
 #[test]
+fn pdf_globals_cross_stream_order_retention_and_associations_are_checked() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{Jbig2DecodeParams, Jbig2Decoder};
+
+    let globals = include_bytes!("fixtures/issue882/two-page-shared-pdf-globals.jb2");
+    let page = include_bytes!("fixtures/issue882/two-page-shared-pdf-page1.jb2");
+    assert_eq!((globals.len(), page.len()), (22, 84));
+    let mut decoder = Jbig2Decoder::new(Jbig2DecodeParams::with_globals(globals.to_vec()));
+    assert_eq!(decoder.decode(page).unwrap(), [0x40]);
+
+    // PDF streams may store segments in physical order different from their
+    // segment numbers; the page's reference to global segment 0 still resolves.
+    let mut reordered = page[30..].to_vec();
+    reordered.extend_from_slice(&page[..30]);
+    assert_eq!(decoder.decode(&reordered).unwrap(), [0x40]);
+
+    let mut unretained = globals.to_vec();
+    unretained[5] = 0;
+    let mut decoder = Jbig2Decoder::new(Jbig2DecodeParams::with_globals(unretained));
+    assert!(decoder
+        .decode(page)
+        .unwrap_err()
+        .to_string()
+        .contains("missing or forward segment reference"));
+
+    let mut duplicate = globals.to_vec();
+    duplicate[..4].copy_from_slice(&1u32.to_be_bytes());
+    let mut decoder = Jbig2Decoder::new(Jbig2DecodeParams::with_globals(duplicate));
+    assert!(decoder
+        .decode(page)
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate segment number"));
+
+    let mut associated_global = globals.to_vec();
+    associated_global[6] = 1;
+    let mut decoder = Jbig2Decoder::new(Jbig2DecodeParams::with_globals(associated_global));
+    let error = decoder.decode(page).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("global segment has nonzero page association"),
+        "{error}"
+    );
+
+    let mut wrong_page = page.to_vec();
+    wrong_page[37] = 2; // Region refers to a page without PageInfo.
+    let mut decoder = Jbig2Decoder::new(Jbig2DecodeParams::with_globals(globals.to_vec()));
+    assert!(decoder
+        .decode(&wrong_page)
+        .unwrap_err()
+        .to_string()
+        .contains("page-associated segment precedes page information"));
+
+    let mut misplaced_global = globals.to_vec();
+    misplaced_global[..4].copy_from_slice(&3u32.to_be_bytes());
+    let mut wrong_stream = page.to_vec();
+    wrong_stream.extend(misplaced_global);
+    let mut decoder = Jbig2Decoder::new(Jbig2DecodeParams::with_globals(globals.to_vec()));
+    assert!(decoder
+        .decode(&wrong_stream)
+        .unwrap_err()
+        .to_string()
+        .contains("global segment is outside JBIG2Globals"));
+}
+
+#[test]
 fn shared_jbig2_globals_resolve_indirect_filter_parameters() {
     use oxidize_pdf::parser::{objects::PdfObject, PdfDocument, PdfReader};
     use std::io::Cursor;
