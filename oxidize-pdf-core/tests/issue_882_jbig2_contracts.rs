@@ -9462,7 +9462,7 @@ fn colour_capable_page_accepts_binary_replace_refinement() {
 }
 
 #[test]
-fn coloured_intermediate_generic_refinement_uses_region_position() {
+fn coloured_intermediate_generic_refines_to_black_at_region_position() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
     let mut page = include_bytes!("fixtures/issue882/jbig2-auxiliary-generic-page.jb2").to_vec();
@@ -9482,10 +9482,45 @@ fn coloured_intermediate_generic_refinement_uses_region_position() {
         PagePixels::Color {
             palette: vec![PaletteColor {
                 color_space: ColorSpace::Rgb,
-                samples: ComponentSamples::U8([255, 0, 0]),
+                samples: ComponentSamples::U8([0, 0, 0]),
             }],
             indices: vec![0, 0],
             coverage: vec![false, true],
+        }
+    );
+}
+
+#[test]
+fn coloured_intermediate_text_feeds_bilevel_refinement() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/custom-text-globals.jb2");
+    let mut page = include_bytes!("fixtures/issue882/custom-text-page.jb2").to_vec();
+    page[27] |= 0xe2; // Colour, override, auxiliary buffers and refinements.
+    page[34] = 4; // Intermediate text.
+    page[41..45].copy_from_slice(&56u32.to_be_bytes());
+    page[61] = 0x0c; // Colour and external REPLACE.
+    page.splice(89..89, [1, 1, 0, 0, 0, 1, 1, 4, 0, 0, 0, 12]);
+    let refinement = [
+        0, 0, 0, 1, 0, 0, 0, 1, // Region dimensions.
+        0, 0, 0, 0, 0, 0, 0, 0, // Origin.
+        4, 1, 0xff, 0xac, // REPLACE, template 1 and arithmetic bitmap.
+    ];
+    let mut segment = vec![0, 0, 0, 7, 42, 0x23, 6, 1];
+    segment.extend_from_slice(&(refinement.len() as u32).to_be_bytes());
+    segment.extend_from_slice(&refinement);
+    page.splice(101..101, segment);
+
+    let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Color {
+            palette: vec![PaletteColor {
+                color_space: ColorSpace::Rgb,
+                samples: ComponentSamples::U8([0, 0, 0]),
+            }],
+            indices: vec![0],
+            coverage: vec![true],
         }
     );
 }

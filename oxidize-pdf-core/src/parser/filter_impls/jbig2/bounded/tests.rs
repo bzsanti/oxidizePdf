@@ -1037,7 +1037,7 @@ fn colour_capable_page_renders_bilevel_replace_region_as_black() {
 }
 
 #[test]
-fn coloured_intermediate_generic_keeps_foreground_through_refinement() {
+fn coloured_intermediate_generic_refines_to_bilevel_black() {
     let mut stream =
         include_bytes!("../../../../../tests/fixtures/issue882/jbig2-auxiliary-generic-page.jb2")
             .to_vec();
@@ -1052,7 +1052,7 @@ fn coloured_intermediate_generic_keeps_foreground_through_refinement() {
         PagePixels::Color {
             palette: vec![PaletteColor {
                 color_space: ColorSpace::Rgb,
-                samples: ComponentSamples::U8([255, 0, 0]),
+                samples: ComponentSamples::U8([0, 0, 0]),
             }],
             indices: vec![0],
             coverage: vec![true],

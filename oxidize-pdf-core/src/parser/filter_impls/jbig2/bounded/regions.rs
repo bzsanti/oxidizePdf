@@ -104,27 +104,12 @@ impl BoundedDecoder {
     ) -> DecodeResult<()> {
         match header.segment_type {
             4 | 20 | 36 | 40 => {
-                // All intermediate regions share the same bitmap representation.
-                let colour = match colour {
-                    Some(colour::ColourLayerPixels::Uniform(colour))
-                        if matches!(header.segment_type, 36 | 40) =>
-                    {
-                        Some(colour)
-                    }
-                    Some(_) => {
-                        return Err(invalid(
-                            "intermediate colour region composition is not implemented",
-                        ));
-                    }
-                    None => None,
-                };
+                // Refinement consumes only the intermediate region's bilevel
+                // bitmap; its decoded bitmap replaces the auxiliary buffer.
+                let _ = colour;
                 self.segments.insert(
                     header.segment_number,
-                    DecodedSegment::RegionBitmap {
-                        info,
-                        bitmap,
-                        colour,
-                    },
+                    DecodedSegment::RegionBitmap { info, bitmap },
                 );
             }
             _ => {
@@ -638,13 +623,10 @@ impl BoundedDecoder {
             Vec::new()
         };
 
-        let (reference, reference_colour) = if let Some(&reference_number) =
-            header.referred_to_segments.first()
-        {
+        let reference = if let Some(&reference_number) = header.referred_to_segments.first() {
             let Some(DecodedSegment::RegionBitmap {
                 info: reference_info,
                 bitmap,
-                colour,
             }) = self.segments.get(&reference_number)
             else {
                 return Err(invalid(
@@ -675,7 +657,7 @@ impl BoundedDecoder {
                     reference_copy.set_pixel(x, y, bitmap.get_pixel(x, y));
                 }
             }
-            (reference_copy, colour.clone())
+            reference_copy
         } else {
             if info.combination_operator != CombinationOperator::Replace {
                 return Err(invalid(
@@ -705,7 +687,7 @@ impl BoundedDecoder {
                     }
                 }
             }
-            (reference, None)
+            reference
         };
 
         let mut decoder = MQDecoder::new_strict(fields.0)?;
@@ -723,12 +705,7 @@ impl BoundedDecoder {
             &mut self.budget,
         )?;
         decoder.ensure_terminated()?;
-        self.store_region(
-            header,
-            info,
-            bitmap,
-            reference_colour.map(colour::ColourLayerPixels::Uniform),
-        )
+        self.store_region(header, info, bitmap, None)
     }
 }
 
