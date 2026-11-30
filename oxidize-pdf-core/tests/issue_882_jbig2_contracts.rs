@@ -5764,6 +5764,104 @@ fn t45_text_palette_ids_follow_referred_palette_order_and_boundaries() {
 }
 
 #[test]
+fn t45_wide_palette_and_text_section_have_exact_public_resource_limits() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    fn limits(kind: LimitKind, value: u64) -> DecodeLimits {
+        let mut limits = DecodeLimits::default();
+        match kind {
+            LimitKind::Input => limits.max_input_bytes = value,
+            LimitKind::Allocation => limits.max_allocation_bytes = value,
+            LimitKind::Output => limits.max_output_bytes = value,
+            LimitKind::Work => limits.max_work = value,
+            _ => unreachable!(),
+        }
+        limits
+    }
+
+    fn minimum_limit(page: &[u8], globals: &[u8], kind: LimitKind) -> u64 {
+        let defaults = DecodeLimits::default();
+        let mut low = 0;
+        let mut high = match kind {
+            LimitKind::Input => defaults.max_input_bytes,
+            LimitKind::Allocation => defaults.max_allocation_bytes,
+            LimitKind::Output => defaults.max_output_bytes,
+            LimitKind::Work => defaults.max_work,
+            _ => unreachable!(),
+        };
+        while low < high {
+            let middle = low + (high - low) / 2;
+            match decode_embedded(page, globals, limits(kind, middle)) {
+                Ok(_) => high = middle,
+                Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind => {
+                    low = middle + 1;
+                }
+                Err(error) => panic!("unexpected {kind:?} boundary error: {error}"),
+            }
+        }
+        high
+    }
+
+    let mut globals = include_bytes!("fixtures/issue882/custom-text-globals.jb2").to_vec();
+    let mut palette = 7u32.to_be_bytes().to_vec();
+    palette.extend_from_slice(&[54, 1, 0]);
+    palette.extend_from_slice(&19u32.to_be_bytes());
+    palette.extend_from_slice(&[0, 3, 4, 0, 0, 0, 1]);
+    palette.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3]);
+    globals.extend_from_slice(&palette);
+
+    let mut page = include_bytes!("fixtures/issue882/custom-text-page.jb2").to_vec();
+    page[27] = 0xc0;
+    page[61] = 0x0c;
+    page.splice(89..89, [1, 1, 0, 0, 0, 1, 1, 32, 0, 0, 0, 12]);
+    let mut header = 8u32.to_be_bytes().to_vec();
+    header.push(7);
+    header.extend_from_slice(&0xe000_0005u32.to_be_bytes());
+    header.extend_from_slice(&[0x3f, 2, 1, 4, 3, 7, 1]);
+    header.extend_from_slice(&56u32.to_be_bytes());
+    page.splice(30..45, header);
+
+    let decoded = decode_embedded(&page, &globals, DecodeLimits::default()).unwrap();
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Color {
+            palette: vec![PaletteColor {
+                color_space: ColorSpace::Rgb,
+                samples: ComponentSamples::U32([1, 2, 3]),
+            }],
+            indices: vec![0],
+            coverage: vec![true],
+        }
+    );
+    for kind in [
+        LimitKind::Input,
+        LimitKind::Allocation,
+        LimitKind::Output,
+        LimitKind::Work,
+    ] {
+        let exact = minimum_limit(&page, &globals, kind);
+        assert!(exact > 0, "{kind:?}");
+        assert!(matches!(
+            decode_embedded(&page, &globals, limits(kind, exact - 1)),
+            Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind
+        ));
+        assert!(decode_embedded(&page, &globals, limits(kind, exact)).is_ok());
+    }
+
+    let mut empty_globals = include_bytes!("fixtures/issue882/custom-text-globals.jb2").to_vec();
+    palette.truncate(11);
+    palette[7..11].copy_from_slice(&7u32.to_be_bytes());
+    palette.extend_from_slice(&[0, 3, 4, 0, 0, 0, 0]);
+    empty_globals.extend_from_slice(&palette);
+    let error = decode_embedded(&page, &empty_globals, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("exceeds referred palettes"), "{error}");
+}
+
+#[test]
 fn t45_colours_each_annex_h_text_instance_including_refinement() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");

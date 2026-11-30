@@ -119,6 +119,47 @@ mod tests {
     }
 
     #[test]
+    fn zero_values_is_a_valid_empty_palette_at_all_precisions() {
+        for component_bytes in [1, 2, 4] {
+            let data = [0, 3, component_bytes, 0, 0, 0, 0];
+            assert!(decode_with_limits(&data, DecodeLimits::default())
+                .unwrap()
+                .is_empty());
+            let mut trailing = data.to_vec();
+            trailing.push(0);
+            assert!(decode_with_limits(&trailing, DecodeLimits::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn colour_space_codes_and_component_dimensions_follow_amendment_three() {
+        for (flags, expected_space) in [
+            (0, ColorSpace::Rgb),
+            (2, ColorSpace::Srgb),
+            (4, ColorSpace::AdobeRgb),
+        ] {
+            let data = [flags, 3, 2, 0, 0, 0, 1, 0, 1, 0, 2, 0, 3];
+            let palette = decode_with_limits(&data, DecodeLimits::default()).unwrap();
+            assert_eq!(palette[0].color_space, expected_space);
+            assert_eq!(palette[0].samples, ComponentSamples::U16([1, 2, 3]));
+        }
+        let valid = [0, 3, 1, 0, 0, 0, 1, 1, 2, 3];
+        for (offset, value) in [
+            (0, 6),    // Reserved colour space code 3.
+            (0, 0x20), // Reserved flag bit.
+            (1, 0),    // CPNCOMP minimum is 1.
+            (1, 2),    // RGB colour spaces have three components.
+            (1, 4),
+            (2, 0),
+            (2, 3),
+        ] {
+            let mut invalid = valid;
+            invalid[offset] = value;
+            assert!(decode_with_limits(&invalid, DecodeLimits::default()).is_err());
+        }
+    }
+
+    #[test]
     fn wide_palette_components_charge_every_payload_byte() {
         let cases: &[(&[u8], u64)] = &[
             (

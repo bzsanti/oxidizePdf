@@ -320,6 +320,44 @@ mod tests {
     }
 
     #[test]
+    fn text_colour_section_accepts_maximum_t45_run_and_rejects_excess() {
+        let max_run = [1, 1, 0, 0, 0xff, 0xff, 0, 0xff, 0xff, 31, 0, 0, 0, 14];
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), max_run.len()).unwrap();
+        let (_, ids) = text_colour_ids(&max_run, 65_535, &mut budget).unwrap();
+        assert_eq!(ids.len(), 65_535);
+        assert!(ids.iter().all(|id| *id == 31));
+
+        let mut excess = max_run;
+        excess[2..6].copy_from_slice(&1u32.to_be_bytes());
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), excess.len()).unwrap();
+        assert!(text_colour_ids(&excess, 1, &mut budget)
+            .unwrap_err()
+            .to_string()
+            .contains("runs exceed symbol instances"));
+
+        // A second one-instance run reaches 65_536 exactly, without wrapping.
+        let mut two_runs = max_run[..10].to_vec();
+        two_runs[2..6].copy_from_slice(&65_536u32.to_be_bytes());
+        two_runs.extend_from_slice(&[1, 32]);
+        two_runs.extend_from_slice(&16u32.to_be_bytes());
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), two_runs.len()).unwrap();
+        let (_, ids) = text_colour_ids(&two_runs, 65_536, &mut budget).unwrap();
+        assert_eq!(ids.len(), 65_536);
+        assert_eq!((ids[65_534], ids[65_535]), (31, 32));
+
+        let mut enormous = max_run;
+        enormous[2..6].copy_from_slice(&u32::MAX.to_be_bytes());
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), enormous.len()).unwrap();
+        assert!(matches!(
+            text_colour_ids(&enormous, u32::MAX, &mut budget),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Work,
+                ..
+            })
+        ));
+    }
+
+    #[test]
     fn text_colour_section_rejects_invalid_counts_and_honours_budgets() {
         let data = [1, 1, 0, 0, 0, 3, 2, 4, 1, 5, 0, 0, 0, 14];
         for (offset, replacement) in [(0, 2), (1, 2), (5, 4), (6, 4), (13, 15)] {
