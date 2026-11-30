@@ -5428,7 +5428,7 @@ fn multi_byte_comment_uses_ucs2_code_units() {
 
 #[test]
 fn deferred_non_retain_lives_only_through_attached_extensions() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, decode_file, DecodeLimits};
 
     fn segment(
         id: u32,
@@ -5456,6 +5456,20 @@ fn deferred_non_retain_lives_only_through_attached_extensions() {
         bytes
     }
 
+    fn random_file(segments: &[Vec<u8>]) -> Vec<u8> {
+        let mut file = b"\x97JB2\r\n\x1a\n\x00\x00\x00\x00\x01".to_vec();
+        let mut bodies = Vec::new();
+        for segment in segments {
+            let references = (segment[5] >> 5) as usize;
+            assert!(references <= 1);
+            let header_len = 11 + references;
+            file.extend_from_slice(&segment[..header_len]);
+            bodies.extend_from_slice(&segment[header_len..]);
+        }
+        file.extend_from_slice(&bodies);
+        file
+    }
+
     let table = [0x42, 0, 0, 0, 0, 0, 1, 1, 0x10, 0x49, 0x23, 0x81, 0x80];
     let mut globals = segment(1, 0x80 | 53, 0, None, false, &table);
     globals.extend_from_slice(&segment(2, 62, 0, Some((1, true)), false, &[0x40, 0, 0, 9]));
@@ -5472,7 +5486,7 @@ fn deferred_non_retain_lives_only_through_attached_extensions() {
     let decoded = decode_embedded(&page, &globals, DecodeLimits::default());
     assert!(decoded.is_ok(), "{decoded:?}");
 
-    let mut stale = globals;
+    let mut stale = globals.clone();
     stale.extend_from_slice(&segment(
         4,
         62,
@@ -5503,6 +5517,53 @@ fn deferred_non_retain_lives_only_through_attached_extensions() {
             .to_string()
             .contains("missing or forward segment reference")
     );
+
+    let mut page = blank_page(1, 1);
+    page[..4].copy_from_slice(&10u32.to_be_bytes());
+    page[30..34].copy_from_slice(&11u32.to_be_bytes());
+    let page_info = page[..30].to_vec();
+    let end_page = page[30..].to_vec();
+    let end_file = segment(12, 51, 0, None, false, &[]);
+    let deferred = segment(1, 0x80 | 53, 0, None, false, &table);
+    let attached = segment(2, 62, 0, Some((1, true)), false, &[0x40, 0, 0, 9]);
+    let last_attached = segment(3, 62, 0, Some((1, false)), false, &[0x40, 0, 0, 10]);
+    let valid = random_file(&[
+        deferred.clone(),
+        attached.clone(),
+        last_attached.clone(),
+        page_info.clone(),
+        end_page.clone(),
+        end_file.clone(),
+    ]);
+    assert!(decode_file(&valid, DecodeLimits::default()).is_ok());
+
+    let late_reference = segment(4, 62, 0, Some((1, false)), false, &[0x40, 0, 0, 11]);
+    let stale = random_file(&[
+        deferred.clone(),
+        attached.clone(),
+        last_attached,
+        late_reference.clone(),
+        page_info.clone(),
+        end_page.clone(),
+        end_file.clone(),
+    ]);
+    assert!(decode_file(&stale, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("missing or forward segment reference"));
+    let interrupted = random_file(&[
+        deferred,
+        attached,
+        segment(3, 62, 0, None, false, &[0x40, 0, 0, 10]),
+        late_reference,
+        page_info,
+        end_page,
+        end_file,
+    ]);
+    assert!(decode_file(&interrupted, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("missing or forward segment reference"));
 }
 
 #[test]
