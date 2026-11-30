@@ -251,6 +251,62 @@ fn striped_page_without_stripe_markers_allows_zero_maximum_stripe_size() {
 }
 
 #[test]
+fn striped_page_maximum_and_end_row_boundaries_follow_t88() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let stream = |height: u32, max: u16, rows: &[u32]| {
+        let mut page = blank_page(8, height);
+        page[28..30].copy_from_slice(&(0x8000 | max).to_be_bytes());
+        let eop = page.split_off(page.len() - 11);
+        for (index, row) in rows.iter().enumerate() {
+            page.extend_from_slice(&((index + 2) as u32).to_be_bytes());
+            page.extend_from_slice(&[50, 0, 1]);
+            page.extend_from_slice(&4u32.to_be_bytes());
+            page.extend_from_slice(&row.to_be_bytes());
+        }
+        page.extend_from_slice(&eop);
+        page
+    };
+    for (height, max, rows, output_height) in [
+        (3, 2, vec![2], 3),
+        (u32::MAX, 2, vec![0, 2], 3),
+        (u32::MAX, 0, vec![0], 1),
+    ] {
+        let decoded =
+            decode_embedded(&stream(height, max, &rows), &[], DecodeLimits::default()).unwrap();
+        assert_eq!(decoded.pages[0].height, output_height);
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: vec![0; output_height as usize]
+            }
+        );
+    }
+    for (height, max, rows) in [
+        (3, 1, vec![2]),                           // Stripe wider than declared maximum.
+        (3, 3, vec![3]),                           // End row beyond known page height.
+        (u32::MAX, 2, vec![0, 0]),                 // Repeated EOS row.
+        (u32::MAX, 2, vec![2, 1]),                 // Decreasing EOS row.
+        (u32::MAX, 2, vec![0, 3]),                 // Second stripe too tall.
+        (u32::MAX, u16::MAX >> 1, vec![u32::MAX]), // End height overflows.
+    ] {
+        assert!(
+            matches!(
+                decode_embedded(&stream(height, max, &rows), &[], DecodeLimits::default()),
+                Err(DecodeError::InvalidData(_))
+            ),
+            "height={height}, max={max}, rows={rows:?}"
+        );
+    }
+    let mut non_striped = stream(3, 2, &[0]);
+    non_striped[28..30].fill(0);
+    assert!(matches!(
+        decode_embedded(&non_striped, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("non-striped page")
+    ));
+}
+
+#[test]
 fn budgeted_jbig2_mmr_region_allows_wide_row() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
@@ -7029,6 +7085,202 @@ fn generic_refinement_two_stripes_match_poppler_pixels() {
         );
         assert_eq!(&expected[..24], &expected[24..], "{label}");
     }
+}
+
+#[test]
+fn striped_refinement_rejects_region_crossing_or_revisiting_closed_stripes() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let source = include_bytes!("fixtures/issue882/generic-refinement-stripes-template-0-page.jb2");
+    assert_eq!(&source[82..86], &11u32.to_be_bytes());
+    assert_eq!(&source[109..113], &12u32.to_be_bytes());
+    assert_eq!(&source[138..142], &23u32.to_be_bytes());
+    let end = [0, 0, 0, 5, 49, 0, 1, 0, 0, 0, 0];
+    let complete = |stream: &[u8]| {
+        let mut page = stream.to_vec();
+        page.extend_from_slice(&end);
+        page
+    };
+    assert!(decode_embedded(&complete(source), &[], DecodeLimits::default()).is_ok());
+    let mut early_first_end = source.to_vec();
+    early_first_end[82..86].copy_from_slice(&10u32.to_be_bytes());
+    let mut revisited_row = source.to_vec();
+    revisited_row[109..113].copy_from_slice(&11u32.to_be_bytes());
+    let mut early_last_end = source.to_vec();
+    early_last_end[138..142].copy_from_slice(&22u32.to_be_bytes());
+    for (label, stream, message) in [
+        (
+            "first EOS before region bottom",
+            early_first_end,
+            "closes before region bottom",
+        ),
+        (
+            "region revisits closed stripe",
+            revisited_row,
+            "modifies a closed stripe",
+        ),
+        (
+            "last EOS before region bottom",
+            early_last_end,
+            "closes before region bottom",
+        ),
+    ] {
+        assert!(
+            matches!(
+                decode_embedded(&complete(&stream), &[], DecodeLimits::default()),
+                Err(DecodeError::InvalidData(actual)) if actual.contains(message)
+            ),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn striped_unknown_height_charges_exact_public_resource_limits() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    let source = include_bytes!("fixtures/issue882/generic-refinement-stripes-template-0-page.jb2");
+    let mut page = source.to_vec();
+    page.extend_from_slice(&[0, 0, 0, 5, 49, 0, 1, 0, 0, 0, 0]);
+    let exact = DecodeLimits {
+        max_input_bytes: page.len() as u64,
+        max_output_bytes: 48, // 12x24 native bilevel rows.
+        max_segments: 6,
+        max_pages: 1,
+        ..DecodeLimits::default()
+    };
+    assert!(decode_embedded(&page, &[], exact).is_ok());
+    for (kind, limits) in [
+        (
+            LimitKind::Input,
+            DecodeLimits {
+                max_input_bytes: exact.max_input_bytes - 1,
+                ..exact
+            },
+        ),
+        (
+            LimitKind::Output,
+            DecodeLimits {
+                max_output_bytes: 47,
+                ..exact
+            },
+        ),
+        (
+            LimitKind::Segments,
+            DecodeLimits {
+                max_segments: 5,
+                ..exact
+            },
+        ),
+        (
+            LimitKind::Pages,
+            DecodeLimits {
+                max_pages: 0,
+                ..exact
+            },
+        ),
+    ] {
+        assert!(
+            matches!(
+                decode_embedded(&page, &[], limits),
+                Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind
+            ),
+            "{kind:?}"
+        );
+    }
+    for kind in [LimitKind::Allocation, LimitKind::Work] {
+        let mut low = 0;
+        let mut high = match kind {
+            LimitKind::Allocation => exact.max_allocation_bytes,
+            LimitKind::Work => exact.max_work,
+            _ => unreachable!(),
+        };
+        while low < high {
+            let middle = low + (high - low) / 2;
+            let limits = match kind {
+                LimitKind::Allocation => DecodeLimits {
+                    max_allocation_bytes: middle,
+                    ..exact
+                },
+                LimitKind::Work => DecodeLimits {
+                    max_work: middle,
+                    ..exact
+                },
+                _ => unreachable!(),
+            };
+            match decode_embedded(&page, &[], limits) {
+                Ok(_) => high = middle,
+                Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind => {
+                    low = middle + 1
+                }
+                Err(error) => panic!("{kind:?}={middle}: {error}"),
+            }
+        }
+        assert!(high > 0);
+        let below = match kind {
+            LimitKind::Allocation => DecodeLimits {
+                max_allocation_bytes: high - 1,
+                ..exact
+            },
+            LimitKind::Work => DecodeLimits {
+                max_work: high - 1,
+                ..exact
+            },
+            _ => unreachable!(),
+        };
+        assert!(matches!(
+            decode_embedded(&page, &[], below),
+            Err(DecodeError::ResourceLimit { resource, .. }) if resource == kind
+        ));
+        let passing = match kind {
+            LimitKind::Allocation => DecodeLimits {
+                max_allocation_bytes: high,
+                ..exact
+            },
+            LimitKind::Work => DecodeLimits {
+                max_work: high,
+                ..exact
+            },
+            _ => unreachable!(),
+        };
+        assert!(decode_embedded(&page, &[], passing).is_ok());
+    }
+}
+
+#[test]
+fn end_of_stripe_body_and_final_region_order_are_enforced() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let source = include_bytes!("fixtures/issue882/generic-refinement-stripes-template-0-page.jb2");
+    let eop = [0, 0, 0, 5, 49, 0, 1, 0, 0, 0, 0];
+    for (length, edit) in [(3u32, false), (5, true)] {
+        let mut page = source.to_vec();
+        page[78..82].copy_from_slice(&length.to_be_bytes());
+        if edit {
+            page.insert(86, 0);
+        } else {
+            page.remove(85);
+        }
+        page.extend_from_slice(&eop);
+        assert!(matches!(
+            decode_embedded(&page, &[], DecodeLimits::default()),
+            Err(DecodeError::InvalidData(message)) if message.contains("end-of-stripe segment must contain one row number")
+        ));
+    }
+    let mut after_final = source[..86].to_vec();
+    let mut final_eos = source[127..142].to_vec();
+    final_eos[..4].copy_from_slice(&3u32.to_be_bytes());
+    after_final.extend_from_slice(&final_eos);
+    let mut late_region = source[86..127].to_vec();
+    late_region[..4].copy_from_slice(&4u32.to_be_bytes());
+    after_final.extend_from_slice(&late_region);
+    after_final.extend_from_slice(&eop);
+    assert!(matches!(
+        decode_embedded(&after_final, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(message)) if message.contains("region modifies a closed stripe")
+    ));
 }
 
 #[test]
