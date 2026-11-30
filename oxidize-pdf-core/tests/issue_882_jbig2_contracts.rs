@@ -442,6 +442,62 @@ fn colour_page_output_limit_covers_indices_and_coverage() {
 }
 
 #[test]
+fn page_output_budget_counts_row_padding_and_checked_colour_dimensions() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
+
+    for (colour, exact_bytes) in [(false, 4), (true, 90)] {
+        let mut page = blank_page(9, 2);
+        if colour {
+            page[27] |= 0x80;
+        }
+        let exact = DecodeLimits {
+            max_output_bytes: exact_bytes,
+            ..DecodeLimits::default()
+        };
+        let decoded = decode_embedded(&page, &[], exact).unwrap();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (9, 2));
+        assert!(matches!(
+            decode_embedded(
+                &page,
+                &[],
+                DecodeLimits {
+                    max_output_bytes: exact_bytes - 1,
+                    ..exact
+                }
+            ),
+            Err(DecodeError::ResourceLimit {
+                resource: LimitKind::Output,
+                ..
+            })
+        ));
+
+        // u32::MAX is the sentinel for an unknown height, so use the
+        // largest explicitly known height for this product check.
+        let mut huge = blank_page(u32::MAX, u32::MAX - 1);
+        if colour {
+            huge[27] |= 0x80;
+        }
+        let result = decode_embedded(&huge, &[], DecodeLimits::default());
+        if colour {
+            assert!(matches!(
+                result,
+                Err(DecodeError::InvalidData(message)) if message.contains("output size overflows")
+            ));
+        } else {
+            assert!(matches!(
+                result,
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Output,
+                    ..
+                })
+            ));
+        }
+    }
+}
+
+#[test]
 fn public_decode_applies_each_resource_limit_and_returns_owned_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_embedded, DecodeError, DecodeLimits, LimitKind,
@@ -2591,9 +2647,9 @@ fn embedded_globals_have_exact_combined_input_boundary() {
 }
 
 #[test]
-fn embedded_segment_families_share_exact_input_boundary() {
+fn embedded_segment_families_share_exact_input_and_output_boundaries() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
-        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+        decode_embedded, DecodeError, DecodeLimits, LimitKind, PagePixels,
     };
 
     fn with_page_end(source: &[u8], number: u32) -> Vec<u8> {
@@ -2658,7 +2714,7 @@ fn embedded_segment_families_share_exact_input_boundary() {
             max_input_bytes: input,
             ..DecodeLimits::default()
         };
-        assert!(decode_embedded(&page, globals, exact).is_ok(), "{label}");
+        let decoded = decode_embedded(&page, globals, exact).unwrap();
         assert!(
             matches!(
                 decode_embedded(
@@ -2671,6 +2727,40 @@ fn embedded_segment_families_share_exact_input_boundary() {
                 ),
                 Err(DecodeError::ResourceLimit {
                     resource: LimitKind::Input,
+                    ..
+                })
+            ),
+            "{label}"
+        );
+        let output = decoded.pages.iter().fold(0u64, |total, page| {
+            total
+                + match &page.pixels {
+                    PagePixels::Bilevel { data } => data.len() as u64,
+                    PagePixels::Color {
+                        indices, coverage, ..
+                    } => (indices.len() * 4 + coverage.len()) as u64,
+                }
+        });
+        let exact_output = DecodeLimits {
+            max_output_bytes: output,
+            ..DecodeLimits::default()
+        };
+        assert!(
+            decode_embedded(&page, globals, exact_output).is_ok(),
+            "{label}"
+        );
+        assert!(
+            matches!(
+                decode_embedded(
+                    &page,
+                    globals,
+                    DecodeLimits {
+                        max_output_bytes: output - 1,
+                        ..exact_output
+                    }
+                ),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Output,
                     ..
                 })
             ),
@@ -8077,7 +8167,9 @@ fn generic_refinement_shifted_and_clipped_regions_match_oracles() {
 
 #[test]
 fn generic_refinement_two_stripes_match_poppler_pixels() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, LimitKind,
+    };
 
     let cases: [(&str, &[u8], &[u8]); 2] = [
         (
@@ -8106,6 +8198,35 @@ fn generic_refinement_two_stripes_match_poppler_pixels() {
             "{label}"
         );
         assert_eq!(&expected[..24], &expected[24..], "{label}");
+        let exact = DecodeLimits {
+            max_output_bytes: 48,
+            ..DecodeLimits::default()
+        };
+        for known_height in [false, true] {
+            let mut page = complete.clone();
+            if known_height {
+                page[15..19].copy_from_slice(&24u32.to_be_bytes());
+            }
+            assert_eq!(
+                decode_embedded(&page, &[], exact).unwrap().pages[0].pixels,
+                decoded.pages[0].pixels,
+                "{label}, known_height={known_height}"
+            );
+            assert!(matches!(
+                decode_embedded(
+                    &page,
+                    &[],
+                    DecodeLimits {
+                        max_output_bytes: 47,
+                        ..exact
+                    }
+                ),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Output,
+                    ..
+                })
+            ));
+        }
     }
 }
 
