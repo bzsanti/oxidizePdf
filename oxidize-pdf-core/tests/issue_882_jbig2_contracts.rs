@@ -691,6 +691,64 @@ fn huffman_text_all_standard_fs_ds_dt_selectors_match_two_oracles() {
 }
 
 #[test]
+fn huffman_text_signed_and_nonzero_standard_values_match_jbig2dec_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    // Annex B codes for FS=3 (B.6/B.7), DS=-2 (B.8/B.9/B.10), DT=2
+    // (B.11/B.12/B.13), and the mandatory DS OOB after each strip.
+    let fs_codes = ["000000011", "101100011"];
+    let ds_codes = ["1111100", "10101", "0000"];
+    let dt_codes = ["100", "10", "100"];
+    let ds_oob = ["01", "00", "10"];
+    let expected = vec![
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1e, 0x00, 0x17, 0x80, 0x15, 0x40, 0x15,
+        0x40, 0x1f, 0xc0, 0x17, 0xa0, 0x16, 0x20, 0x16, 0x20,
+    ];
+    for (fs, fs_code) in fs_codes.into_iter().enumerate() {
+        for (ds, (&ds_code, &oob)) in ds_codes.iter().zip(&ds_oob).enumerate() {
+            for (dt, dt_code) in dt_codes.into_iter().enumerate() {
+                // Initial DT=1; then two strips with FS=3. The first has
+                // two instances separated by DS=-2, the second has one.
+                let bits = format!("0{dt_code}{fs_code}000{ds_code}010{oob}0{fs_code}000{oob}");
+                let mut entropy = vec![0u8; bits.len().div_ceil(8)];
+                for (index, bit) in bits.bytes().enumerate() {
+                    if bit == b'1' {
+                        entropy[index / 8] |= 0x80 >> (index % 8);
+                    }
+                }
+                let mut body = source[67..110].to_vec();
+                body[0..8].copy_from_slice(&[0, 0, 0, 12, 0, 0, 0, 12]);
+                body[18] = 0x19;
+                body[19..21].copy_from_slice(
+                    &((fs as u16) | ((ds as u16) << 2) | ((dt as u16) << 4)).to_be_bytes(),
+                );
+                body[21..25].copy_from_slice(&3u32.to_be_bytes());
+                body.extend_from_slice(&entropy);
+                let mut text_header = source[55..67].to_vec();
+                text_header[8..12].copy_from_slice(&(body.len() as u32).to_be_bytes());
+                let mut page = source[..55].to_vec();
+                page[11..19].copy_from_slice(&[0, 0, 0, 12, 0, 0, 0, 12]);
+                page.extend_from_slice(&text_header);
+                page.extend_from_slice(&body);
+                page.extend_from_slice(&source[112..]);
+
+                let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+                assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (12, 12));
+                assert_eq!(
+                    decoded.pages[0].pixels,
+                    PagePixels::Bilevel {
+                        data: expected.clone()
+                    },
+                    "FS={fs}, DS={ds}, DT={dt}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn huffman_text_refinement_delta_selectors_match_poppler_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
