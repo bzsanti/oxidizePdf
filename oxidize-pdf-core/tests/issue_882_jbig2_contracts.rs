@@ -2286,6 +2286,90 @@ fn two_page_files_match_independent_decoder_in_both_organizations() {
 }
 
 #[test]
+fn two_page_output_follows_page_associations_in_both_organizations() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
+
+    for (label, source, headers) in [
+        (
+            "sequential",
+            include_bytes!("fixtures/issue882/two-page-sequential.jb2").as_slice(),
+            [13usize, 43, 76, 87, 117, 152],
+        ),
+        (
+            "random-access",
+            include_bytes!("fixtures/issue882/two-page-random.jb2").as_slice(),
+            [13, 24, 35, 46, 57, 68],
+        ),
+    ] {
+        let mut swapped = source.to_vec();
+        for (index, header) in headers.into_iter().enumerate() {
+            assert_eq!(swapped[header + 6], if index < 3 { 1 } else { 2 });
+            swapped[header + 6] = if index < 3 { 2 } else { 1 };
+        }
+        // jbig2dec 0.20 yields the two native PBMs in physical segment order:
+        // 2x1 0x40, then 3x2 0xa0/0x40. T.88 7.2.6 defines the page
+        // association as its number, so the owned result uses numeric order.
+        let decoded = decode_file(&swapped, DecodeLimits::default()).unwrap();
+        assert_eq!(decoded.pages.len(), 2, "{label}");
+        assert_eq!(decoded.pages[0].number, 1, "{label}");
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (3, 2));
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: vec![0xa0, 0x40]
+            }
+        );
+        assert_eq!(decoded.pages[1].number, 2, "{label}");
+        assert_eq!((decoded.pages[1].width, decoded.pages[1].height), (2, 1));
+        assert_eq!(
+            decoded.pages[1].pixels,
+            PagePixels::Bilevel { data: vec![0x40] }
+        );
+    }
+}
+
+#[test]
+fn two_page_declared_count_matches_both_file_organizations() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeError, DecodeLimits};
+
+    for (label, source) in [
+        (
+            "sequential",
+            include_bytes!("fixtures/issue882/two-page-sequential.jb2").as_slice(),
+        ),
+        (
+            "random-access",
+            include_bytes!("fixtures/issue882/two-page-random.jb2").as_slice(),
+        ),
+    ] {
+        assert_eq!(&source[9..13], &2u32.to_be_bytes());
+        for count in [0u32, 1, 3, u32::MAX] {
+            let mut wrong = source.to_vec();
+            wrong[9..13].copy_from_slice(&count.to_be_bytes());
+            assert!(
+                matches!(
+                    decode_file(&wrong, DecodeLimits::default()),
+                    Err(DecodeError::InvalidData(_))
+                ),
+                "{label}: declared count={count}"
+            );
+        }
+        let mut unknown = source.to_vec();
+        unknown[8] |= 2; // Header omits the count when it is unknown.
+        unknown.drain(9..13);
+        let decoded = decode_file(&unknown, DecodeLimits::default()).unwrap();
+        assert_eq!(
+            decoded
+                .pages
+                .iter()
+                .map(|page| page.number)
+                .collect::<Vec<_>>(),
+            [1, 2]
+        );
+    }
+}
+
+#[test]
 fn two_pages_reuse_a_retained_global_pattern_in_both_organizations() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_file, DecodeError, DecodeLimits, LimitKind,
