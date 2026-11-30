@@ -7784,6 +7784,169 @@ fn annex_h_halftone_composition_variants_match_poppler_pixels() {
     assert_eq!(from_one.pages[0].pixels, from_zero.pages[0].pixels);
 }
 
+fn mixed_composition_variant(
+    before_halftone: bool,
+    operator: u8,
+    initial: u8,
+    x: u32,
+    y: u32,
+) -> Vec<u8> {
+    let source = include_bytes!("fixtures/issue882/mixed-composition-page.jb2");
+    assert_eq!(source.len(), 281);
+    let mut page = source[..163].to_vec();
+    page[27] |= 0x40 | (initial << 2); // Permit the region's operator override.
+    let mut halftone = source[163..237].to_vec();
+    let mut generic = source[237..270].to_vec();
+    generic[19..23].copy_from_slice(&x.to_be_bytes());
+    generic[23..27].copy_from_slice(&y.to_be_bytes());
+    generic[27] = operator;
+    if before_halftone {
+        generic[..4].copy_from_slice(&20u32.to_be_bytes());
+        halftone[..4].copy_from_slice(&21u32.to_be_bytes());
+        page.extend(generic);
+        page.extend(halftone);
+    } else {
+        page.extend(halftone);
+        page.extend(generic);
+    }
+    page.extend_from_slice(&source[270..]);
+    page
+}
+
+#[test]
+fn mixed_text_halftone_generic_operators_order_and_clipping_match_external_pixels() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    // The generator combines the arithmetic text, Annex H halftone and MMR
+    // generic regions on one page. Poppler 24.02.0 `pdfimages` and jbig2dec
+    // 0.20 agree on the initial-zero rasters except AND-after at x=22: Poppler
+    // retains a black bit where T.88's AND truth table requires white. With
+    // initial one, both external decoders ignore the required OR background;
+    // the two initial-one cases below follow T.88's operator truth table.
+    for (label, before, operator, initial, x, y, digest) in [
+        (
+            "OR",
+            false,
+            0,
+            0,
+            22,
+            0,
+            "8bbe36602ccaccb27a2f7575facca1ca6bd26b9a6009ee79c16133a4f46e72cf",
+        ),
+        (
+            "initial black",
+            false,
+            0,
+            1,
+            22,
+            0,
+            "cc4e43973c2a13b358753abb94c290d9ad958db9fd28d34b77abd0c04c5a1919",
+        ),
+        (
+            "AND",
+            false,
+            1,
+            0,
+            22,
+            0,
+            "e95a1ddf47c865e137f7bd6f74658fc1c3a3ffe7b421d51187b7d9aa3da64353",
+        ),
+        (
+            "XOR",
+            false,
+            2,
+            0,
+            22,
+            0,
+            "8bbe36602ccaccb27a2f7575facca1ca6bd26b9a6009ee79c16133a4f46e72cf",
+        ),
+        (
+            "XNOR",
+            false,
+            3,
+            1,
+            22,
+            0,
+            "7016c7416c97deb9130063c596f755042000e5d5f917d90c365bb3adeafa5eb0",
+        ),
+        (
+            "REPLACE after",
+            false,
+            4,
+            0,
+            22,
+            0,
+            "71c082b0062c1badc62b2214f02962acbfe887d01d4ebbacbd196cec96dc7753",
+        ),
+        (
+            "AND before",
+            true,
+            1,
+            0,
+            22,
+            0,
+            "df6b81f670c5726b49073dbd7f90940c7bef7fabb7fd556999a8ddb5b0f4ae94",
+        ),
+        (
+            "REPLACE before",
+            true,
+            4,
+            0,
+            22,
+            0,
+            "8bbe36602ccaccb27a2f7575facca1ca6bd26b9a6009ee79c16133a4f46e72cf",
+        ),
+        (
+            "right edge clipping",
+            false,
+            4,
+            0,
+            36,
+            7,
+            "df6b81f670c5726b49073dbd7f90940c7bef7fabb7fd556999a8ddb5b0f4ae94",
+        ),
+    ] {
+        let page = mixed_composition_variant(before, operator, initial, x, y);
+        let document = decode_embedded(&page, &[], DecodeLimits::default()).unwrap();
+        assert_eq!(
+            (document.pages[0].width, document.pages[0].height),
+            (37, 8),
+            "{label}"
+        );
+        let PagePixels::Bilevel { data } = &document.pages[0].pixels else {
+            panic!("{label}: expected bilevel page");
+        };
+        assert_eq!(data.len(), 40, "{label}");
+        assert!(data.chunks_exact(5).all(|row| row[4] & 7 == 0), "{label}");
+        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{label}");
+    }
+}
+
+#[test]
+fn mixed_page_enforces_operator_override_and_colour_composition() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let mut page = mixed_composition_variant(false, 4, 0, 22, 0);
+    page[27] &= !0x40; // Region REPLACE disagrees with page default OR.
+    assert!(decode_embedded(&page, &[], DecodeLimits::default()).is_err());
+
+    page[27] |= 0xc0; // Colour-capable page requires REPLACE for each region.
+    assert!(decode_embedded(&page, &[], DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("colour page region composition"));
+    page[103] = 4; // Text external operator.
+    page[191] = 4; // Halftone external operator.
+    let document = decode_embedded(&page, &[], DecodeLimits::default()).unwrap();
+    let PagePixels::Color { coverage, .. } = &document.pages[0].pixels else {
+        panic!("expected colour page");
+    };
+    assert_eq!(coverage.len(), 37 * 8);
+    assert!(coverage.iter().any(|&pixel| pixel));
+    assert!(coverage.iter().any(|&pixel| !pixel));
+}
+
 #[test]
 fn halftone_region_rejects_non_pattern_and_missing_references() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
