@@ -2,6 +2,18 @@
   "source": "https://raw.githubusercontent.com/ArtifexSoftware/jbig2dec/master/annex-h.jbig2",
   "source_sha256": "72f995d9ca340913d0558ce49ea61226c6c6e423b28a63111d537455e944fdcb",
   "fixtures": {
+    "colour-composite-page": {
+      "origin": "Project-generated six-region T.45 page built from custom-text-page.jb2 and custom-text-globals.jb2; five coloured one-symbol text regions and one bilevel text region, with overlapping foreground, a transparent REPLACE pixel, and a transparent page pixel",
+      "license": "MIT (project generator and source fixtures)",
+      "generator": "generate_jbig2_colour_composite_oracle.py",
+      "generator_sha256": "c32239196248e442d579f5210e0cba097efd88f208992688ca509e22a8061a97",
+      "source_page_sha256": "8d97a123a69d114147383665aba037feb6c743a6a60761ccd7025a584f7608f1",
+      "source_globals_sha256": "2617fa1499d050f2ce2dd66882f90b307473ff3fc6158a588cad7e09c2426571",
+      "page_stream_sha256": "4462411fbaeed79f688e4ece39955ca638270ef17115cc71b43df7c0791f46fc",
+      "oracle_rgba_sha256": "2b5bb8174a96cd18261eebefe2f1b5f1dbe332b7ac627e07210f27c137a8cd07",
+      "dimensions": [3, 2],
+      "oracles": "jbig2dec 0.20 -e decodes each colour-free one-region stream independently with no diagnostics; the six P4 masks are checked against the declared 3x2 positions. A separate Python T.45 parser reads each one-byte ID and composes Table AMD3-3 RGB values with external REPLACE, including transparent background and bilevel black. The public Rust contract compares every decoded RGBA pixel."
+    },
     "arithmetic-profile6-multiple-aggregation": {
       "origin": "Annex H global symbol and page/text framing, with arithmetic IADH/IADW/IAAI=2 and a two-instance text aggregate encoded by the official ITU-T T.88 (2018) Annex K sample MQ implementation; the second arithmetic text segment renders the exported 12x6 aggregate",
       "sample_software_source": "https://www.itu.int/rec/T-REC-T.88-201808-I/en",

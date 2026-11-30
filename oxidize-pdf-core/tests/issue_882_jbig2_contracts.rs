@@ -5641,6 +5641,42 @@ fn t45_colour_text_instance_renders_through_public_decoder() {
 }
 
 #[test]
+fn t45_colour_page_matches_independent_composite_raster() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/custom-text-globals.jb2");
+    let stream = include_bytes!("fixtures/issue882/colour-composite-page.jb2");
+    let expected = include_bytes!("fixtures/issue882/colour-composite-oracle.rgba");
+    let document = decode_embedded(stream, globals, DecodeLimits::default()).unwrap();
+    let page = &document.pages[0];
+    assert_eq!((page.width, page.height), (3, 2));
+    let PagePixels::Color {
+        palette,
+        indices,
+        coverage,
+    } = &page.pixels
+    else {
+        panic!("expected a colour page");
+    };
+    assert_eq!((indices.len(), coverage.len()), (6, 6));
+    let mut rgba = Vec::with_capacity(expected.len());
+    for (&index, &covered) in indices.iter().zip(coverage) {
+        if covered {
+            let colour = &palette[index as usize];
+            assert_eq!(colour.color_space, ColorSpace::Rgb);
+            let ComponentSamples::U8(rgb) = &colour.samples else {
+                panic!("expected 8-bit RGB components");
+            };
+            rgba.extend_from_slice(rgb);
+            rgba.push(255);
+        } else {
+            rgba.extend_from_slice(&[0, 0, 0, 0]);
+        }
+    }
+    assert_eq!(rgba, expected);
+}
+
+#[test]
 fn t45_colour_text_resolves_referred_palette_through_public_decoder() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     let mut globals = include_bytes!("fixtures/issue882/custom-text-globals.jb2").to_vec();
