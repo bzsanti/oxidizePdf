@@ -1102,6 +1102,55 @@ fn arithmetic_text_two_strips_and_three_iaid_values_match_two_oracles() {
 }
 
 #[test]
+fn arithmetic_text_refinement_template_zero_and_adaptive_pixels_match_two_oracles() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
+    // T.88 Annex H.1 supplies the symbols and exact refined bitmap. The MQ
+    // stream is reproduced by encode_arithmetic_text_refinement.cpp; Poppler
+    // 24.02.0 and jbig2dec 0.20 agree on all three 37x8 native rasters.
+    let cases = [
+        (
+            [-1, -1, -1, -1],
+            [
+                0xa9, 0x5c, 0x8b, 0xf4, 0xc3, 0x7d, 0x96, 0x6a, 0x28, 0xe5, 0x76, 0x8f, 0xff, 0xac,
+            ],
+        ),
+        (
+            [-2, -1, 0, 0],
+            [
+                0xa9, 0x5c, 0x8b, 0xf4, 0xc3, 0x7d, 0x96, 0x6a, 0x28, 0xe5, 0x0b, 0x0f, 0xff, 0xac,
+            ],
+        ),
+    ];
+    for (at, entropy) in cases {
+        let mut body = source[87..104].to_vec();
+        body.extend_from_slice(&[0x0c, 0x12]); // SBREFINE, SBRTEMPLATE=0.
+        body.extend(at.map(|value| value as u8));
+        body.extend_from_slice(&4u32.to_be_bytes());
+        body.extend_from_slice(&entropy);
+        let mut header = source[75..87].to_vec();
+        header[8..12].copy_from_slice(&(body.len() as u32).to_be_bytes());
+        let mut page = source[..75].to_vec();
+        page.extend_from_slice(&header);
+        page.extend_from_slice(&body);
+        page.extend_from_slice(&source[124..]);
+        let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+            panic!("expected bilevel page")
+        };
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 8));
+        assert_eq!(
+            format!("{:x}", Sha256::digest(data)),
+            "b4808b8cad01a10e426a955fd02d4d3da6525fb2951681911a4ed91e37131276",
+            "at={at:?}"
+        );
+    }
+}
+
+#[test]
 fn arithmetic_text_public_header_rejects_wrong_reference_count_and_truncation() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_embedded, DecodeError, DecodeLimits, LimitKind,
