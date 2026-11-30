@@ -2724,8 +2724,8 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 22 | API-03 | CCF-01–06 | Cerrado: tres filas inferiores; filtro público Group 3/4, límite exacto, stride y polaridad con oráculos `fax`/libtiff; 120 pruebas CCITT verdes. | CCITT público con límite exacto, stride/polaridad y raster externo. |
 | 23 | API-01 | JBG-01–15 | Cerrado: `pdf_bounded_jbig2_decodes_annex_h_without_page_end_marker` devuelve exactamente los 448 bytes PDF del oráculo Annex H con límite 448. | Página JBIG2 completa, límite exacto y bytes esperados. |
 | 24 | API-02 | API-01 | Cerrado: el mismo stream Annex H falla con límite 447 mediante `StreamDecodeError` que identifica `Output`; 203 contratos públicos JBIG2 verdes. | Mismo stream con límite uno menos falla antes de excederlo. |
-| 25 | API-04 | CCF-06, JBG-13 | Activo: cadena de filtros en orden PDF con presupuesto único. | Cadena de filtros en orden PDF con presupuesto único. |
-| 26 | API-05 | API-04 | Pendiente de cierre integrado. | DecodeParms nombre/array/indirectos, ciclos y tipos inválidos. |
+| 25 | API-04 | CCF-06, JBG-13 | Cerrado: cadenas ASCIIHex→JBIG2 y Flate→JBIG2 con globals compartidos, raster Poppler y límites exactos 84/83 y 86/85; presupuesto único verificado en despacho. | Cadena de filtros en orden PDF con presupuesto único. |
+| 26 | API-05 | API-04 | Activo: DecodeParms nombre/array/indirectos, ciclos y tipos inválidos. | DecodeParms nombre/array/indirectos, ciclos y tipos inválidos. |
 | 27 | API-06 | JBG-13, API-05 | Pendiente de cierre integrado. | Globals indirectos válidos, compartidos y limitados una sola vez. |
 | 28 | API-07 | API-06 | Pendiente de cierre integrado. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
 | 29 | API-08 | CCF-05, JBG-14 | Pendiente de cierre integrado. | Recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. |
@@ -3171,3 +3171,18 @@ comprueba que el límite 447 devuelve `ParseError::StreamDecodeError` con
 `DecodeBudget.max_output_bytes=447` antes de llamar al codec, y Page Information
 reserva Output antes de asignar el bitmap. Sobre el estado final pasan 203/203
 contratos públicos JBIG2, formato, Clippy con `-D warnings` y diff.
+
+### API-04: orden PDF y presupuesto único de cadena (cerrado)
+
+`shared_globals_decode_two_distinct_image_filter_chains` abre un PDF real con
+dos imágenes que comparten `JBIG2Globals`: ASCIIHex→JBIG2 y Flate→JBIG2. Los
+bytes PDF `bf` y `5f bf` coinciden con el raster extraído por Poppler. El límite
+mínimo de cada cadena completa es respectivamente 84 y 86 bytes; 83 y 85
+devuelven error de límite en la etapa que lo excede. El global Flate/predictor
+compartido tiene frontera 23/22 en
+`shared_jbig2_globals_resolve_indirect_filter_parameters`.
+`decode_stream_with_limit` crea un solo `DecodeBudget` y lo pasa por cada
+etapa; la copia usada por JBIG2 comparte el contador mediante `Rc<RefCell<_>>`.
+Los contratos de cadena CCITT/ASCIIHex en CCF-06 cubren el otro codec.
+Regresión sobre el estado final: 203/203 contratos JBIG2, 120/120 pruebas
+CCITT, formato, Clippy `-D warnings` y diff.

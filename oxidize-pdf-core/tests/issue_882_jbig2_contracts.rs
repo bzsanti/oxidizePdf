@@ -3116,7 +3116,7 @@ fn shared_jbig2_globals_resolve_indirect_filter_parameters() {
 
 #[test]
 fn shared_globals_decode_two_distinct_image_filter_chains() {
-    use oxidize_pdf::parser::{objects::PdfObject, PdfDocument, PdfReader};
+    use oxidize_pdf::parser::{objects::PdfObject, ParseError, PdfDocument, PdfReader};
     use std::io::Cursor;
 
     // The two images share object 9: Flate + PNG predictor with an indirect
@@ -3126,7 +3126,9 @@ fn shared_globals_decode_two_distinct_image_filter_chains() {
     let pdf = include_bytes!("fixtures/issue882/two-page-shared-pdf-mixed-filters.pdf");
     let document = PdfDocument::new(PdfReader::new(Cursor::new(pdf)).unwrap());
     assert_eq!(document.page_count().unwrap(), 2);
-    for (object_number, expected) in [(4, &[0xbf][..]), (7, &[0x5f, 0xbf][..])] {
+    for (object_number, expected, exact_limit) in
+        [(4, &[0xbf][..], 84usize), (7, &[0x5f, 0xbf][..], 86usize)]
+    {
         let PdfObject::Stream(image) = document
             .resolve(&PdfObject::Reference(object_number, 0))
             .unwrap()
@@ -3153,6 +3155,30 @@ fn shared_globals_decode_two_distinct_image_filter_chains() {
             expected,
             "image {object_number}"
         );
+        let mut low = 0;
+        let mut high = 200;
+        while low < high {
+            let middle = low + (high - low) / 2;
+            match document.decode_stream_with_limit(&image, middle) {
+                Ok(decoded) => {
+                    assert_eq!(decoded, expected, "image {object_number}");
+                    high = middle;
+                }
+                Err(ParseError::StreamDecodeError(message)) if message.contains("limit") => {
+                    low = middle + 1;
+                }
+                Err(error) => panic!("image {object_number}, limit {middle}: {error}"),
+            }
+        }
+        assert_eq!(high, exact_limit, "image {object_number}");
+        assert_eq!(
+            document.decode_stream_with_limit(&image, high).unwrap(),
+            expected
+        );
+        assert!(matches!(
+            document.decode_stream_with_limit(&image, high - 1),
+            Err(ParseError::StreamDecodeError(message)) if message.contains("limit")
+        ));
     }
 }
 
