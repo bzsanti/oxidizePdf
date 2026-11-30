@@ -2732,12 +2732,12 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 30 | API-09 | JBG-15, API-08 | Cerrado: prefijos truncados, campos reservados y segmentos inválidos producen errores tipados; solo se aceptan recuperación CCITT y tolerancias JBIG2 permitidas; 120 pruebas CCITT y 204 contratos JBIG2 verdes. | Entrada truncada/malformada/reservada y recuperación autorizada registrada. |
 | 31 | API-10 | API-09 | Cerrado: stream vacío, prefijo truncado, EOP sin Page Information y cabecera sin página devuelven error tipado en codec y filtro público; sin salida `[0]` ni píxeles anteriores. | Sin página completa se devuelve error, nunca `[0]` sintético. |
 
-**Puerta final:** tras API-10, conciliar los 31 cierres con la matriz y
-ejecutar suite completa, formato, Clippy y puertas aplicables sobre el
-mismo estado; registrar resultados y cerrar #882 solo si no falta
-evidencia. La última suite completa quedó interrumpida, así que no se
-contabiliza como aprobada. El criterio activo se identifica en la tabla y
-secciones siguientes.
+**Puerta final:** los 31 criterios están cerrados y conciliados con la matriz.
+La suite completa del paquete con features predeterminadas, formato y Clippy
+de todos los objetivos pasaron sobre el estado de cierre. La ejecución global
+sin features predeterminadas reproduce ocho fallos preexistentes ajenos a #882
+por pruebas que esperan Flate sin `compression`; los tests focales de CCITT y
+JBIG2 sí pasan en esa configuración. Ver evidencia y límite de alcance al final.
 
 ### CCF-01: verificaciones necesarias para cerrar el criterio activo
 
@@ -3278,3 +3278,23 @@ prefijo incompleto, incluso después de una página completa. Sobre el estado
 final pasan 204/204 contratos públicos JBIG2, formato, Clippy `-D warnings`
 y diff. Los 31 criterios quedan cerrados; sigue la puerta final de suite
 completa y conciliación de evidencia.
+
+### Puerta final: conciliación y validación de #882
+
+La matriz de cierre contiene exactamente 31 filas CCF/JBG/API, todas cerradas
+sin una fila pendiente, activa o bloqueada. `cargo test -p oxidize-pdf --quiet`
+terminó con código 0 sobre `9a11aa4c`: 7056 tests de biblioteca y todas las
+pruebas de integración y documentación del paquete, incluidos los 204
+contratos públicos JBIG2. `cargo clippy -p oxidize-pdf --all-targets --
+-D warnings`, `cargo fmt --all --check` y `git diff --check` terminaron con
+código 0 en el mismo estado.
+
+Como comprobación adicional, `cargo test -p oxidize-pdf --no-default-features
+--lib --quiet` reprodujo los ocho fallos ajenos a #882 ya descritos en
+«configuración sin `compression`»: 7028 pruebas aprobadas, ocho fallidas y
+tres ignoradas. Las ocho pruebas asumen Flate en extracción, lectura o
+escritura. En esa misma configuración, `cargo test -p oxidize-pdf
+--no-default-features --lib ccitt --quiet` pasó 119/119 y el filtro `jbig2`
+pasó 158/158. Por tanto, el cierre de #882 está verificado en la configuración
+predeterminada y en los codecs sin features; la suite global sin features
+conserva esa deuda de pruebas fuera del alcance de #882.
