@@ -9462,6 +9462,35 @@ fn colour_capable_page_accepts_binary_replace_refinement() {
 }
 
 #[test]
+fn coloured_intermediate_generic_refinement_uses_region_position() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    let mut page = include_bytes!("fixtures/issue882/jbig2-auxiliary-generic-page.jb2").to_vec();
+    page[11..15].copy_from_slice(&2u32.to_be_bytes());
+    page[27] |= 0x80;
+    page[49..53].copy_from_slice(&1u32.to_be_bytes());
+    page[57] |= 0x08;
+    page[37..41].copy_from_slice(&23u32.to_be_bytes());
+    page.splice(60..60, 4u32.to_be_bytes());
+    page[84..88].copy_from_slice(&1u32.to_be_bytes());
+    page.extend_from_slice(&[0, 0, 0, 3, 49, 0, 1, 0, 0, 0, 0]);
+
+    let decoded = decode_embedded(&page, &[], DecodeLimits::default()).unwrap();
+    assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (2, 1));
+    assert_eq!(
+        decoded.pages[0].pixels,
+        PagePixels::Color {
+            palette: vec![PaletteColor {
+                color_space: ColorSpace::Rgb,
+                samples: ComponentSamples::U8([255, 0, 0]),
+            }],
+            indices: vec![0, 0],
+            coverage: vec![false, true],
+        }
+    );
+}
+
+#[test]
 fn libtiff_mmr_halftone_two_planes_reconstruct_gray_indices() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
     use oxidize_pdf::parser::{
