@@ -2647,7 +2647,7 @@ fn embedded_globals_have_exact_combined_input_boundary() {
 }
 
 #[test]
-fn embedded_segment_families_share_exact_input_output_and_allocation_boundaries() {
+fn embedded_segment_families_have_exact_resource_boundaries() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_embedded, DecodeError, DecodeLimits, LimitKind, PagePixels,
     };
@@ -2678,6 +2678,30 @@ fn embedded_segment_families_share_exact_input_output_and_allocation_boundaries(
                     ..
                 }) => low = middle + 1,
                 Err(error) => panic!("unexpected allocation boundary error: {error}"),
+            }
+        }
+        high
+    }
+
+    fn minimum_work(page: &[u8], globals: &[u8]) -> u64 {
+        let mut low = 0;
+        let mut high = DecodeLimits::default().max_work;
+        while low < high {
+            let middle = low + (high - low) / 2;
+            match decode_embedded(
+                page,
+                globals,
+                DecodeLimits {
+                    max_work: middle,
+                    ..DecodeLimits::default()
+                },
+            ) {
+                Ok(_) => high = middle,
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Work,
+                    ..
+                }) => low = middle + 1,
+                Err(error) => panic!("unexpected work boundary error: {error}"),
             }
         }
         high
@@ -2834,6 +2858,37 @@ fn embedded_segment_families_share_exact_input_output_and_allocation_boundaries(
                 ),
                 Err(DecodeError::ResourceLimit {
                     resource: LimitKind::Allocation,
+                    ..
+                })
+            ),
+            "{label}"
+        );
+        let work = minimum_work(&page, globals);
+        assert!(work > 0, "{label}");
+        assert!(
+            decode_embedded(
+                &page,
+                globals,
+                DecodeLimits {
+                    max_work: work,
+                    ..DecodeLimits::default()
+                }
+            )
+            .is_ok(),
+            "{label}"
+        );
+        assert!(
+            matches!(
+                decode_embedded(
+                    &page,
+                    globals,
+                    DecodeLimits {
+                        max_work: work - 1,
+                        ..DecodeLimits::default()
+                    }
+                ),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Work,
                     ..
                 })
             ),
@@ -5447,21 +5502,47 @@ fn profile_membership_validation_charges_sorting_work_before_comparison() {
     segment.extend(body);
     file.splice(13..13, segment);
 
-    let limits = DecodeLimits {
-        max_work: 4_096,
-        ..DecodeLimits::default()
-    };
-    let result = decode_file(&file, limits);
-    assert!(
-        matches!(
-            result,
+    let mut low = 0;
+    let mut high = DecodeLimits::default().max_work;
+    while low < high {
+        let middle = low + (high - low) / 2;
+        match decode_file(
+            &file,
+            DecodeLimits {
+                max_work: middle,
+                ..DecodeLimits::default()
+            },
+        ) {
+            Ok(_) => high = middle,
             Err(DecodeError::ResourceLimit {
                 resource: LimitKind::Work,
                 ..
-            })
+            }) => low = middle + 1,
+            Err(error) => panic!("unexpected profile work boundary error: {error}"),
+        }
+    }
+    assert!(high > 4_096);
+    assert!(decode_file(
+        &file,
+        DecodeLimits {
+            max_work: high,
+            ..DecodeLimits::default()
+        }
+    )
+    .is_ok());
+    assert!(matches!(
+        decode_file(
+            &file,
+            DecodeLimits {
+                max_work: high - 1,
+                ..DecodeLimits::default()
+            }
         ),
-        "{result:?}"
-    );
+        Err(DecodeError::ResourceLimit {
+            resource: LimitKind::Work,
+            ..
+        })
+    ));
 }
 
 #[test]
