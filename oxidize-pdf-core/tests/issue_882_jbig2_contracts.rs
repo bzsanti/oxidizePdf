@@ -2809,6 +2809,129 @@ fn standalone_truncation_never_returns_a_partial_or_previous_page() {
 }
 
 #[test]
+fn two_page_files_and_embedded_page_reject_every_truncated_prefix() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, decode_file, DecodeLimits, PagePixels,
+    };
+
+    for (organization, file) in [
+        (
+            "sequential",
+            include_bytes!("fixtures/issue882/two-page-sequential.jb2").as_slice(),
+        ),
+        (
+            "random access",
+            include_bytes!("fixtures/issue882/two-page-random.jb2").as_slice(),
+        ),
+    ] {
+        let complete = decode_file(file, DecodeLimits::default()).unwrap();
+        assert_eq!(complete.pages.len(), 2, "{organization}");
+        for end in 0..file.len() {
+            assert!(
+                decode_file(&file[..end], DecodeLimits::default()).is_err(),
+                "{organization}: accepted prefix {end}/{}",
+                file.len()
+            );
+        }
+    }
+
+    // Embedded JBIG2 uses an explicit EOP. A complete first region still
+    // cannot be returned if the EOP segment is absent or partly truncated.
+    let page = include_bytes!("fixtures/issue882/mixed-composition-page.jb2");
+    let complete = decode_embedded(page, &[], DecodeLimits::default()).unwrap();
+    assert_eq!(complete.pages.len(), 1);
+    assert!(matches!(
+        complete.pages[0].pixels,
+        PagePixels::Bilevel { .. }
+    ));
+    for end in 0..page.len() {
+        assert!(
+            decode_embedded(&page[..end], &[], DecodeLimits::default()).is_err(),
+            "embedded: accepted prefix {end}/{}",
+            page.len()
+        );
+    }
+}
+
+#[test]
+fn end_markers_close_pages_once_before_standalone_eof() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, decode_file, DecodeLimits};
+
+    let file = sequential_file();
+    assert_eq!(file.len(), 65);
+    let mut eof_without_eop = file[..43].to_vec();
+    let mut eof = file[54..65].to_vec();
+    eof[..4].copy_from_slice(&2u32.to_be_bytes());
+    eof_without_eop.extend(eof);
+    assert!(decode_file(&eof_without_eop, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("end-of-file precedes a page end marker"));
+
+    let mut duplicate_eop = file[..54].to_vec();
+    let mut eop = file[43..54].to_vec();
+    eop[..4].copy_from_slice(&3u32.to_be_bytes());
+    duplicate_eop.extend(eop);
+    let mut eof = file[54..65].to_vec();
+    eof[..4].copy_from_slice(&4u32.to_be_bytes());
+    duplicate_eop.extend(eof);
+    assert!(decode_file(&duplicate_eop, DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate end-of-page segment"));
+
+    let mut embedded = blank_page(8, 2);
+    let mut eop = embedded[30..41].to_vec();
+    eop[..4].copy_from_slice(&u32::MAX.to_be_bytes());
+    embedded.extend(eop);
+    assert!(decode_embedded(&embedded, &[], DecodeLimits::default())
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate end-of-page segment"));
+}
+
+#[test]
+fn pdf_stream_without_eop_requires_complete_final_region() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeLimits, Jbig2DecodeParams, Jbig2Decoder, PagePixels,
+    };
+    use oxidize_pdf::parser::{
+        filters,
+        objects::{PdfDictionary, PdfName, PdfObject},
+        ParseOptions,
+    };
+
+    let page = include_bytes!("fixtures/issue882/mixed-composition-page.jb2");
+    let native = decode_embedded(page, &[], DecodeLimits::default()).unwrap();
+    let PagePixels::Bilevel { data } = &native.pages[0].pixels else {
+        panic!("expected bilevel page");
+    };
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    let options = ParseOptions::default();
+    let expected: Vec<u8> = data.iter().map(|byte| !byte).collect();
+    let mut native_decoder = Jbig2Decoder::new(Jbig2DecodeParams::default());
+    assert_eq!(native_decoder.decode(&page[..270]).unwrap(), *data);
+    assert_eq!(
+        filters::decode_stream_with_limit(&page[..270], &dict, &options, 40).unwrap(),
+        expected
+    );
+    for end in 238..270 {
+        assert!(
+            filters::decode_stream_with_limit(&page[..end], &dict, &options, 40).is_err(),
+            "PDF accepted incomplete final region at {end}"
+        );
+        assert!(
+            native_decoder.decode(&page[..end]).is_err(),
+            "native API accepted incomplete final region at {end}"
+        );
+    }
+}
+
+#[test]
 fn standalone_checks_page_count_reserved_flags_and_explicit_limits() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_file, DecodeError, DecodeLimits, LimitKind,

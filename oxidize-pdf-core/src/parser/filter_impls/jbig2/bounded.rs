@@ -131,6 +131,23 @@ pub fn decode_embedded(
     globals: &[u8],
     limits: DecodeLimits,
 ) -> Result<DecodedDocument, DecodeError> {
+    decode_embedded_with_limits(data, globals, limits, false)
+}
+
+pub(crate) fn decode_pdf_native(
+    data: &[u8],
+    globals: &[u8],
+    limits: DecodeLimits,
+) -> DecodeResult<DecodedDocument> {
+    decode_embedded_with_limits(data, globals, limits, true)
+}
+
+fn decode_embedded_with_limits(
+    data: &[u8],
+    globals: &[u8],
+    limits: DecodeLimits,
+    pdf_mode: bool,
+) -> DecodeResult<DecodedDocument> {
     let input = data
         .len()
         .checked_add(globals.len())
@@ -139,7 +156,7 @@ pub fn decode_embedded(
             limit: limits.max_input_bytes,
         })?;
     let budget = DecodeBudget::configured(limits, input)?;
-    decode_embedded_with_budget(data, globals, budget, false)
+    decode_embedded_with_budget(data, globals, budget, pdf_mode)
 }
 
 /// Decode a standalone JBIG2 file with explicit resource limits.

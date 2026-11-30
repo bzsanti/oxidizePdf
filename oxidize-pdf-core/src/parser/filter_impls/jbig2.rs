@@ -203,11 +203,15 @@ impl Jbig2Decoder {
         let decoded = if data.starts_with(&JBIG2_FILE_ID) {
             bounded::decode_file(data, DecodeLimits::default())
         } else {
-            bounded::decode_embedded(
-                data,
-                self.params.jbig2_globals.as_deref().unwrap_or_default(),
-                DecodeLimits::default(),
-            )
+            let globals = self.params.jbig2_globals.as_deref().unwrap_or_default();
+            match bounded::decode_embedded(data, globals, DecodeLimits::default()) {
+                Err(DecodeError::InvalidData(message))
+                    if message == "page has no end-of-page segment" =>
+                {
+                    bounded::decode_pdf_native(data, globals, DecodeLimits::default())
+                }
+                result => result,
+            }
         }
         .map_err(ParseError::from)?;
         match decoded.pages.into_iter().next().map(|page| page.pixels) {
