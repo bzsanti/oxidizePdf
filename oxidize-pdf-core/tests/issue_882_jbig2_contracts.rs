@@ -2076,9 +2076,30 @@ fn pdf_entrypoints_share_refinement_globals_and_sample_polarity() {
 #[test]
 fn reused_decoder_does_not_return_old_pixels_for_a_truncated_stream() {
     use oxidize_pdf::parser::filter_impls::jbig2::{Jbig2DecodeParams, Jbig2Decoder};
+    use oxidize_pdf::parser::ParseError;
     let mut decoder = Jbig2Decoder::new(Jbig2DecodeParams::default());
     assert_eq!(decoder.decode(&blank_page(8, 2)).unwrap(), [0, 0]);
-    assert!(decoder.decode(&[0, 0, 0, 1]).is_err());
+    assert!(matches!(
+        decoder.decode(&[0, 0, 0, 1]),
+        Err(ParseError::StreamDecodeError(_))
+    ));
+}
+
+#[test]
+fn empty_jbig2_stream_does_not_synthesize_a_page() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{
+        decode_embedded, DecodeError, DecodeLimits, Jbig2DecodeParams, Jbig2Decoder,
+    };
+    use oxidize_pdf::parser::ParseError;
+
+    assert!(matches!(
+        decode_embedded(&[], &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
+    assert!(matches!(
+        Jbig2Decoder::new(Jbig2DecodeParams::default()).decode(&[]),
+        Err(ParseError::StreamDecodeError(_))
+    ));
 }
 
 // T.88 D.4.2: bit 0 = 1 is sequential; bit 1 = 0 includes page count.
@@ -2647,7 +2668,7 @@ fn embedded_globals_have_exact_combined_input_boundary() {
 }
 
 #[test]
-fn embedded_segment_families_have_exact_resource_boundaries() {
+fn embedded_segment_families_enforce_resource_and_error_contracts() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_embedded, DecodeError, DecodeLimits, LimitKind, PagePixels,
     };
@@ -2894,6 +2915,29 @@ fn embedded_segment_families_have_exact_resource_boundaries() {
             ),
             "{label}"
         );
+        for end in 0..page.len() {
+            let result = decode_embedded(&page[..end], globals, DecodeLimits::default());
+            assert!(
+                matches!(result, Err(DecodeError::InvalidData(_))),
+                "{label}: truncated page at {end}: {result:?}"
+            );
+        }
+        if matches!(label, "Huffman symbols and text" | "retained MQ contexts") {
+            for end in 0..globals.len() {
+                let result = decode_embedded(&page, &globals[..end], DecodeLimits::default());
+                assert!(
+                    matches!(result, Err(DecodeError::InvalidData(_))),
+                    "{label}: truncated globals at {end}: {result:?}"
+                );
+            }
+        }
+        let mut reserved_kind = page.clone();
+        reserved_kind[4] = 55; // Reserved by T.88, regardless of later valid segments.
+        let result = decode_embedded(&reserved_kind, globals, DecodeLimits::default());
+        assert!(
+            matches!(result, Err(DecodeError::InvalidData(_))),
+            "{label}: reserved first segment kind: {result:?}"
+        );
     }
 }
 
@@ -3112,7 +3156,7 @@ fn shared_globals_decode_two_distinct_image_filter_chains() {
 fn pdf_globals_failures_are_typed_and_do_not_poison_later_images() {
     use oxidize_pdf::parser::{
         objects::{PdfDictionary, PdfName, PdfObject, PdfStream},
-        PdfDocument, PdfReader,
+        ParseError, PdfDocument, PdfReader,
     };
     use std::io::Cursor;
 
@@ -3124,12 +3168,18 @@ fn pdf_globals_failures_are_typed_and_do_not_poison_later_images() {
     let Some(PdfObject::Dictionary(params)) = image.dict.get("DecodeParms") else {
         panic!("image 4 must have JBIG2 parameters");
     };
-    for (label, value, expected_error) in [
-        ("missing", None, "missing or forward segment reference"),
+    for (label, value, expected_error, syntax) in [
+        (
+            "missing",
+            None,
+            "missing or forward segment reference",
+            false,
+        ),
         (
             "wrong type",
             Some(PdfObject::Integer(9)),
             "JBIG2Globals must resolve to a stream",
+            true,
         ),
         (
             "corrupt stream",
@@ -3138,6 +3188,7 @@ fn pdf_globals_failures_are_typed_and_do_not_poison_later_images() {
                 data: vec![0xff],
             })),
             "truncated header",
+            false,
         ),
     ] {
         let mut invalid = image.clone();
@@ -3152,7 +3203,13 @@ fn pdf_globals_failures_are_typed_and_do_not_poison_later_images() {
             .insert("DecodeParms".into(), PdfObject::Dictionary(params));
         let error = document.decode_stream_with_limit(&invalid, 1).unwrap_err();
         assert!(
-            error.to_string().contains(expected_error),
+            match (&error, syntax) {
+                (ParseError::SyntaxError { message, .. }, true)
+                | (ParseError::StreamDecodeError(message), false) => {
+                    message.contains(expected_error)
+                }
+                _ => false,
+            },
             "{label}: {error}"
         );
         assert_eq!(
@@ -3166,11 +3223,10 @@ fn pdf_globals_failures_are_typed_and_do_not_poison_later_images() {
     let PdfObject::Stream(image) = document.resolve(&PdfObject::Reference(4, 0)).unwrap() else {
         panic!("cyclic fixture image 4 must be a stream");
     };
-    assert!(document
-        .decode_stream_with_limit(&image, 1)
-        .unwrap_err()
-        .to_string()
-        .contains("Circular reference"));
+    assert!(matches!(
+        document.decode_stream_with_limit(&image, 1),
+        Err(ParseError::CircularReference)
+    ));
 }
 
 #[test]
@@ -3370,7 +3426,7 @@ fn standalone_truncation_never_returns_a_partial_or_previous_page() {
 #[test]
 fn two_page_files_and_embedded_page_reject_every_truncated_prefix() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
-        decode_embedded, decode_file, DecodeLimits, PagePixels,
+        decode_embedded, decode_file, DecodeError, DecodeLimits, PagePixels,
     };
 
     for (organization, file) in [
@@ -3386,9 +3442,10 @@ fn two_page_files_and_embedded_page_reject_every_truncated_prefix() {
         let complete = decode_file(file, DecodeLimits::default()).unwrap();
         assert_eq!(complete.pages.len(), 2, "{organization}");
         for end in 0..file.len() {
+            let result = decode_file(&file[..end], DecodeLimits::default());
             assert!(
-                decode_file(&file[..end], DecodeLimits::default()).is_err(),
-                "{organization}: accepted prefix {end}/{}",
+                matches!(result, Err(DecodeError::InvalidData(_))),
+                "{organization}: prefix {end}/{}: {result:?}",
                 file.len()
             );
         }
@@ -3404,9 +3461,10 @@ fn two_page_files_and_embedded_page_reject_every_truncated_prefix() {
         PagePixels::Bilevel { .. }
     ));
     for end in 0..page.len() {
+        let result = decode_embedded(&page[..end], &[], DecodeLimits::default());
         assert!(
-            decode_embedded(&page[..end], &[], DecodeLimits::default()).is_err(),
-            "embedded: accepted prefix {end}/{}",
+            matches!(result, Err(DecodeError::InvalidData(_))),
+            "embedded: prefix {end}/{}: {result:?}",
             page.len()
         );
     }
@@ -3457,7 +3515,7 @@ fn pdf_stream_without_eop_requires_complete_final_region() {
     use oxidize_pdf::parser::{
         filters,
         objects::{PdfDictionary, PdfName, PdfObject},
-        ParseOptions,
+        ParseError, ParseOptions,
     };
 
     let page = include_bytes!("fixtures/issue882/mixed-composition-page.jb2");
@@ -3480,11 +3538,17 @@ fn pdf_stream_without_eop_requires_complete_final_region() {
     );
     for end in 238..270 {
         assert!(
-            filters::decode_stream_with_limit(&page[..end], &dict, &options, 40).is_err(),
+            matches!(
+                filters::decode_stream_with_limit(&page[..end], &dict, &options, 40),
+                Err(ParseError::StreamDecodeError(_))
+            ),
             "PDF accepted incomplete final region at {end}"
         );
         assert!(
-            native_decoder.decode(&page[..end]).is_err(),
+            matches!(
+                native_decoder.decode(&page[..end]),
+                Err(ParseError::StreamDecodeError(_))
+            ),
             "native API accepted incomplete final region at {end}"
         );
     }
@@ -7308,7 +7372,7 @@ fn huffman_symbol_dictionary_exports_the_selected_referred_bitmap() {
 
 #[test]
 fn huffman_symbol_dictionary_rejects_trailing_segment_bytes() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
 
     let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
     let mut page = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2").to_vec();
@@ -7316,10 +7380,10 @@ fn huffman_symbol_dictionary_rejects_trailing_segment_bytes() {
     assert_eq!(&page[39..43], &12u32.to_be_bytes());
     page[39..43].copy_from_slice(&13u32.to_be_bytes());
     page.insert(55, 0x5a);
-    assert!(
-        decode_embedded(&page, globals, DecodeLimits::default()).is_err(),
-        "trailing dictionary byte must not be silently ignored"
-    );
+    assert!(matches!(
+        decode_embedded(&page, globals, DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
 }
 
 #[test]
@@ -7520,7 +7584,7 @@ fn huffman_text_region_types_parse_the_same_entropy_payload() {
 
 #[test]
 fn known_length_generic_mmr_rejects_trailing_non_eofb_data() {
-    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
 
     let source = include_bytes!("fixtures/issue882/jbig2-auxiliary-generic-page.jb2");
     let mut page = source.to_vec();
@@ -7539,10 +7603,10 @@ fn known_length_generic_mmr_rejects_trailing_non_eofb_data() {
     );
     page[37..41].copy_from_slice(&20u32.to_be_bytes());
     page.insert(60, 0x5a);
-    assert!(
-        decode_embedded(&page, &[], DecodeLimits::default()).is_err(),
-        "an arbitrary byte after the MMR rows must not be discarded"
-    );
+    assert!(matches!(
+        decode_embedded(&page, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
     assert_eq!(
         original.pages[0].pixels,
         PagePixels::Bilevel { data: vec![0x80] }
