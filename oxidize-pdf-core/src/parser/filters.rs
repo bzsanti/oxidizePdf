@@ -2121,7 +2121,10 @@ mod tests {
                 2,
             )
             .unwrap_err();
-            assert!(error.to_string().contains("byte aligned"), "{error}");
+            assert!(
+                matches!(&error, ParseError::StreamDecodeError(message) if message.contains("byte aligned")),
+                "{error}"
+            );
         }
     }
 
@@ -2153,11 +2156,17 @@ mod tests {
             decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 3).unwrap(),
             [0xff, 0xff, 0x00]
         );
-        assert!(decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 2).is_err());
+        assert!(matches!(
+            decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 2),
+            Err(ParseError::StreamDecodeError(_))
+        ));
 
         params.insert("DamagedRowsBeforeError".into(), PdfObject::Integer(0));
         dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
-        assert!(decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 3).is_err());
+        assert!(matches!(
+            decode_stream_with_limit(&encoded, &dict, &ParseOptions::default(), 3),
+            Err(ParseError::StreamDecodeError(_))
+        ));
     }
 
     #[test]

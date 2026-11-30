@@ -2729,8 +2729,8 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 27 | API-06 | JBG-13, API-05 | Cerrado: dos imágenes comparten globals indirectos, filtros indirectos resueltos, y Input combinado exacto/uno menos sin doble cargo en ambas páginas. | Globals indirectos válidos, compartidos y limitados una sola vez. |
 | 28 | API-07 | API-06 | Cerrado: globals ausentes, corruptos, mal tipados, cíclicos y sobre límite dan error tipado; después del fallo, la imagen válida se decodifica sin contaminación. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
 | 29 | API-08 | CCF-05, JBG-14 | Cerrado: dimensiones extremas, segmentos/referencias y scratch A/W/O fallan por recurso correcto antes de reservar memoria; 120 pruebas CCITT y 204 contratos JBIG2 verdes. | Recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. |
-| 30 | API-09 | JBG-15, API-08 | Activo: entrada truncada/malformada/reservada y recuperación autorizada registrada. | Entrada truncada/malformada/reservada y recuperación autorizada registrada. |
-| 31 | API-10 | API-09 | Pendiente de cierre integrado. | Sin página completa se devuelve error, nunca `[0]` sintético. |
+| 30 | API-09 | JBG-15, API-08 | Cerrado: prefijos truncados, campos reservados y segmentos inválidos producen errores tipados; solo se aceptan recuperación CCITT y tolerancias JBIG2 permitidas; 120 pruebas CCITT y 204 contratos JBIG2 verdes. | Entrada truncada/malformada/reservada y recuperación autorizada registrada. |
+| 31 | API-10 | API-09 | Activo: comprobar que la ausencia de página completa nunca devuelve `[0]` sintético. | Sin página completa se devuelve error, nunca `[0]` sintético. |
 
 **Puerta final:** tras API-10, conciliar los 31 cierres con la matriz y
 ejecutar suite completa, formato, Clippy y puertas aplicables sobre el
@@ -3242,3 +3242,24 @@ prueba A/W exacto y uno menos en once rutas. Page Information reserva Output
 antes de construir el bitmap; `DecodeBudget` reserva asignaciones antes de
 `try_reserve`. Sobre el estado final pasan 120/120 pruebas CCITT y 204/204
 contratos JBIG2; formato, Clippy `-D warnings` y diff.
+
+### API-09: entrada inválida y recuperación delimitada (cerrado)
+
+`two_page_files_and_embedded_page_reject_every_truncated_prefix` comprueba
+todos los prefijos incompletos de streams secuenciales, aleatorios y PDF, con
+error tipado incluso después de una primera página completa.
+`standalone_checks_page_count_reserved_flags_and_explicit_limits` rechaza
+flags reservados y recuentos de páginas incoherentes.
+`embedded_segment_families_enforce_resource_and_error_contracts` rechaza
+segmentos reservados y los prefijos incompletos de once familias.
+`extension_payloads_and_necessity_follow_sections_7_4_14_and_7_4_15`
+rechaza extensiones necesarias desconocidas y admite las opcionales;
+`pdf_stream_without_eop_requires_complete_final_region` delimita la única
+omisión de EOP admitida por la ruta PDF. En CCITT,
+`bounded_ccitt_public_filter_recovers_damaged_row_with_exact_limit` compara
+el raster recuperado con el oráculo, exige `DamagedRowsBeforeError=1` y
+comprueba el límite exacto de tres bytes; cero filas permitidas o dos bytes
+de límite devuelven `StreamDecodeError`.
+`bounded_ccitt_rejects_unaligned_codes_after_explicit_eol` comprueba el error
+tipado para códigos mal alineados. Sobre el estado final pasan 120/120 pruebas
+CCITT y 204/204 contratos JBIG2; formato, Clippy `-D warnings` y diff.
