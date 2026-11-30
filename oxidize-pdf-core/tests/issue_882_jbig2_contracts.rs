@@ -5714,6 +5714,56 @@ fn t45_colour_text_resolves_referred_palette_through_public_decoder() {
 }
 
 #[test]
+fn t45_text_palette_ids_follow_referred_palette_order_and_boundaries() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn palette(number: u32, rgb: [u8; 3]) -> Vec<u8> {
+        let mut segment = number.to_be_bytes().to_vec();
+        segment.extend_from_slice(&[54, 1, 0]);
+        segment.extend_from_slice(&10u32.to_be_bytes());
+        segment.extend_from_slice(&[0, 3, 1, 0, 0, 0, 1]);
+        segment.extend_from_slice(&rgb);
+        segment
+    }
+
+    let mut globals = include_bytes!("fixtures/issue882/custom-text-globals.jb2").to_vec();
+    globals.extend(palette(7, [255, 0, 0]));
+    globals.extend(palette(8, [0, 0, 255]));
+    let mut page = include_bytes!("fixtures/issue882/custom-text-page.jb2").to_vec();
+    page[27] = 0xc0;
+    page[61] = 0x0c;
+    page.splice(89..89, [1, 1, 0, 0, 0, 1, 1, 33, 0, 0, 0, 12]);
+    let mut header = 9u32.to_be_bytes().to_vec();
+    header.push(7);
+    header.extend_from_slice(&0xe000_0006u32.to_be_bytes());
+    header.extend_from_slice(&[0x7f, 2, 1, 4, 3, 7, 8, 1]);
+    header.extend_from_slice(&56u32.to_be_bytes());
+    page.splice(30..45, header);
+
+    for (first, second, expected) in [(7u8, 8u8, [0, 0, 255]), (8u8, 7u8, [255, 0, 0])] {
+        page[44] = first;
+        page[45] = second;
+        let decoded = decode_embedded(&page, &globals, DecodeLimits::default()).unwrap();
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Color {
+                palette: vec![PaletteColor {
+                    color_space: ColorSpace::Rgb,
+                    samples: ComponentSamples::U8(expected),
+                }],
+                indices: vec![0],
+                coverage: vec![true],
+            }
+        );
+    }
+    page[96 + 6] = 34; // ID beyond the two one-colour palettes.
+    let error = decode_embedded(&page, &globals, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("exceeds referred palettes"), "{error}");
+}
+
+#[test]
 fn t45_colours_each_annex_h_text_instance_including_refinement() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
