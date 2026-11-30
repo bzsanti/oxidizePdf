@@ -2381,6 +2381,27 @@ mod tests {
             image_params.insert("EndOfBlock".into(), PdfObject::Boolean(true));
             image_params.insert("BlackIs1".into(), PdfObject::Boolean(black_is_one));
 
+            let mut single = PdfDictionary::new();
+            single.insert(
+                "Filter".into(),
+                PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+            );
+            single.insert(
+                "DecodeParms".into(),
+                PdfObject::Dictionary(image_params.clone()),
+            );
+            assert_eq!(
+                decode_stream_with_limit(&encoded, &single, &ParseOptions::default(), 1).unwrap(),
+                [expected],
+                "single CCITT, BlackIs1={black_is_one}"
+            );
+            let error = decode_stream_with_limit(&encoded, &single, &ParseOptions::default(), 0)
+                .unwrap_err();
+            assert!(
+                matches!(&error, ParseError::StreamDecodeError(message) if message.contains("decoded output exceeds byte limit")),
+                "single CCITT, BlackIs1={black_is_one}: {error}"
+            );
+
             let mut dict = PdfDictionary::new();
             dict.insert(
                 "Filter".into(),
