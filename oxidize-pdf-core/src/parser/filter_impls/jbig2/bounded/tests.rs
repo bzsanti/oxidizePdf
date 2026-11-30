@@ -545,6 +545,43 @@ fn page_associations_and_single_intermediate_user_match_section_7_3() {
         .contains("multiple non-extension users"));
 }
 
+#[test]
+fn profile_six_rejects_arithmetic_multiple_aggregation_after_template_check() {
+    fn body(ids: &[u32]) -> Vec<u8> {
+        let mut data = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            data.extend_from_slice(&id.to_be_bytes());
+        }
+        data
+    }
+
+    for (profiles, expected) in [
+        (vec![1], None),
+        (vec![1, 6], Some("profile requires one refinement instance")),
+    ] {
+        let mut decoder = metadata_decoder();
+        decoder.global_profiles = Some(vec![1]);
+        decoder.segment_metadata.insert(
+            17,
+            SegmentMetadata {
+                kind: 0,
+                page: 3,
+                used_by_non_extension: true,
+                generic_coding: None,
+                refinement_template: Some(1), // Ten-pixel template permitted by F.6.
+                halftone_skip: false,
+                numerical_huffman: Some(false),
+                multiple_refinement_instances: true,
+            },
+        );
+        let result = decoder.process_profiles(3, &body(&profiles));
+        match expected {
+            None => assert!(result.is_ok(), "{result:?}"),
+            Some(message) => assert!(result.unwrap_err().to_string().contains(message)),
+        }
+    }
+}
+
 fn test_segment(id: u32, kind: u8, page: u8, length: u32, body: &[u8]) -> Vec<u8> {
     let mut bytes = id.to_be_bytes().to_vec();
     bytes.extend_from_slice(&[kind, 0, page]);

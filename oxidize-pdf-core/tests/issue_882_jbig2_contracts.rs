@@ -4734,6 +4734,61 @@ fn low_memory_profiles_require_one_instance_per_refined_symbol() {
 }
 
 #[test]
+fn annex_h_arithmetic_aggregation_requires_profile_six_refinement_template() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn profiles(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        let mut segment = number.to_be_bytes().to_vec();
+        segment.extend_from_slice(&[52, 1, page]);
+        segment.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        segment.extend(body);
+        segment
+    }
+
+    // T.88 Annex H segment 17 uses arithmetic refinement aggregation: its
+    // first new symbol has IAAI=1 and its second has IAAI=2. It uses the
+    // 13-pixel refinement template forbidden by profile F.6; profile 1
+    // renders the exact same stream.
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let page = include_bytes!("fixtures/issue882/annex-h-refinement-page.jb2");
+    let baseline = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+    let mut unrestricted = profiles(1, 0, &[1]);
+    unrestricted.extend_from_slice(globals);
+    assert_eq!(
+        decode_embedded(page, &unrestricted, DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        baseline.pages[0].pixels
+    );
+
+    let mut active = profiles(1, 0, &[6]);
+    active.extend_from_slice(globals);
+    let error = decode_embedded(page, &active, DecodeLimits::default()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("profile requires 10-pixel refinement template"),
+        "{error}"
+    );
+
+    let mut late = page[..page.len() - 11].to_vec();
+    late.extend(profiles(19, 3, &[1, 6]));
+    late.extend_from_slice(&page[page.len() - 11..]);
+    let error = decode_embedded(&late, &unrestricted, DecodeLimits::default()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("profile requires 10-pixel refinement template"),
+        "{error}"
+    );
+}
+
+#[test]
 fn profile_eight_restricts_extended_generic_at_to_preceding_32_lines() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
