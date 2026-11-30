@@ -517,6 +517,110 @@ fn huffman_text_strip_sizes_and_within_strip_offsets_match_two_oracles() {
 }
 
 #[test]
+fn huffman_text_symbol_clipping_at_region_edges_matches_jbig2dec() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+    use sha2::{Digest, Sha256};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    // A 3x3 region clips the reference symbol at its lower edge. Switching
+    // REFCORNER to bottom-left clips the same symbol at its upper edge.
+    for (corner, expected) in [
+        (1u8, [0xe0, 0x80, 0x80, 0, 0, 0]),
+        (0, [0x80, 0, 0, 0, 0, 0]),
+    ] {
+        let mut page = source.to_vec();
+        page[67..75].copy_from_slice(&[0, 0, 0, 3, 0, 0, 0, 3]);
+        page[85] = (page[85] & !0x30) | (corner << 4);
+        let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!(
+            decoded.pages[0].pixels,
+            PagePixels::Bilevel {
+                data: expected.to_vec()
+            },
+            "corner {corner}"
+        );
+    }
+
+    // Annex B.6 FS=-2 starts a symbol left of the region; FS=9 places the
+    // next symbol beyond its right edge. Both bitstreams contain three
+    // instances across two strips and were rendered by jbig2dec 0.20.
+    for (label, fs_code, digest) in [
+        (
+            "left",
+            "101111110",
+            "8c1ebb6934277e3c0bf9f879e811ec91979524aba407ec62b5535e7d5e3a2d06",
+        ),
+        (
+            "right",
+            "000001001",
+            "5a730a274967f4befc6394db61be818d7db04d0413b4cefa88599d39ade1e0e2",
+        ),
+    ] {
+        let bits = format!("00{fs_code}000001010010{fs_code}00001");
+        let mut entropy = vec![0u8; bits.len().div_ceil(8)];
+        for (index, bit) in bits.bytes().enumerate() {
+            if bit == b'1' {
+                entropy[index / 8] |= 0x80 >> (index % 8);
+            }
+        }
+        let mut body = source[67..110].to_vec();
+        body[0..8].copy_from_slice(&[0, 0, 0, 12, 0, 0, 0, 12]);
+        body[18] = 0x19; // Four-row strips.
+        body[21..25].copy_from_slice(&3u32.to_be_bytes());
+        body.extend_from_slice(&entropy);
+        let mut header = source[55..67].to_vec();
+        header[8..12].copy_from_slice(&(body.len() as u32).to_be_bytes());
+        let mut page = source[..55].to_vec();
+        page[11..19].copy_from_slice(&[0, 0, 0, 12, 0, 0, 0, 12]);
+        page.extend_from_slice(&header);
+        page.extend_from_slice(&body);
+        page.extend_from_slice(&source[112..]);
+        let decoded = decode_embedded(&page, globals, DecodeLimits::default()).unwrap();
+        assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (12, 12));
+        let PagePixels::Bilevel { data } = &decoded.pages[0].pixels else {
+            panic!("expected bilevel page")
+        };
+        assert_eq!(data.len(), 24);
+        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{label}");
+    }
+}
+
+#[test]
+fn huffman_text_rejects_accumulated_coordinate_overflow() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
+
+    let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
+    let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
+    // B.6 upper escape starts at 2048. Its 32-bit suffix can encode i32::MAX;
+    // the next strip's FS=1 then pushes the accumulated first S past i32.
+    let max_fs = format!("111111{:032b}", i32::MAX as u32 - 2048);
+    let fs_one = "000000001";
+    let bits = format!("00{max_fs}000010{fs_one}00001");
+    let mut entropy = vec![0u8; bits.len().div_ceil(8)];
+    for (index, bit) in bits.bytes().enumerate() {
+        if bit == b'1' {
+            entropy[index / 8] |= 0x80 >> (index % 8);
+        }
+    }
+    let mut body = source[67..110].to_vec();
+    body[18] = 0x19; // Four-row strips.
+    body[21..25].copy_from_slice(&2u32.to_be_bytes());
+    body.extend_from_slice(&entropy);
+    let mut header = source[55..67].to_vec();
+    header[8..12].copy_from_slice(&(body.len() as u32).to_be_bytes());
+    let mut page = source[..55].to_vec();
+    page.extend_from_slice(&header);
+    page.extend_from_slice(&body);
+    page.extend_from_slice(&source[112..]);
+    let error = decode_embedded(&page, globals, DecodeLimits::default()).unwrap_err();
+    assert!(
+        matches!(&error, DecodeError::InvalidData(message) if message.contains("text coordinate overflow")),
+        "{error}"
+    );
+}
+
+#[test]
 fn huffman_text_multiple_instances_cross_strip_boundary_match_two_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
     use sha2::{Digest, Sha256};
