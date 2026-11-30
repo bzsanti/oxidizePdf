@@ -3282,6 +3282,73 @@ fn shared_jbig2_globals_resolve_indirect_filter_name() {
 }
 
 #[test]
+fn pdf_filter_and_decode_parms_shapes_have_typed_errors() {
+    use oxidize_pdf::parser::{
+        objects::{PdfArray, PdfDictionary, PdfObject},
+        ParseError, PdfDocument, PdfReader,
+    };
+    use std::io::Cursor;
+
+    let pdf = include_bytes!("fixtures/issue882/two-page-shared-pdf-mixed-filters.pdf");
+    let document = PdfDocument::new(PdfReader::new(Cursor::new(pdf)).unwrap());
+    let PdfObject::Stream(image) = document.resolve(&PdfObject::Reference(4, 0)).unwrap() else {
+        panic!("image 4 must be a stream");
+    };
+    assert_eq!(
+        document.decode_stream_with_limit(&image, 200).unwrap(),
+        [0xbf]
+    );
+
+    for (key, value, reason) in [
+        ("Filter", PdfObject::Integer(1), "Filter must resolve"),
+        (
+            "DecodeParms",
+            PdfObject::Integer(1),
+            "DecodeParms must resolve",
+        ),
+        (
+            "DecodeParms",
+            PdfObject::Dictionary(PdfDictionary::new()),
+            "DecodeParms must be an array",
+        ),
+        (
+            "DecodeParms",
+            PdfObject::Array(PdfArray(vec![PdfObject::Null])),
+            "DecodeParms array length must match",
+        ),
+        (
+            "DecodeParms",
+            PdfObject::Array(PdfArray(vec![PdfObject::Null, PdfObject::Integer(1)])),
+            "DecodeParms must resolve",
+        ),
+    ] {
+        let mut invalid = image.clone();
+        invalid.dict.insert(key.into(), value);
+        let error = document
+            .decode_stream_with_limit(&invalid, 200)
+            .unwrap_err();
+        assert!(
+            matches!(&error, ParseError::SyntaxError { message, .. } if message.contains(reason)),
+            "{key}: {error}"
+        );
+    }
+
+    let cyclic = include_bytes!("fixtures/issue882/two-page-shared-pdf-cyclic-globals.pdf");
+    let document = PdfDocument::new(PdfReader::new(Cursor::new(cyclic)).unwrap());
+    let PdfObject::Stream(mut image) = document.resolve(&PdfObject::Reference(4, 0)).unwrap()
+    else {
+        panic!("cyclic fixture image 4 must be a stream");
+    };
+    image
+        .dict
+        .insert("DecodeParms".into(), PdfObject::Reference(9, 0));
+    assert!(matches!(
+        document.decode_stream_with_limit(&image, 200),
+        Err(ParseError::CircularReference)
+    ));
+}
+
+#[test]
 fn standalone_segment_numbers_must_increase_in_both_organizations() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
 
