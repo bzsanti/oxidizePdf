@@ -2,6 +2,17 @@
   "source": "https://raw.githubusercontent.com/ArtifexSoftware/jbig2dec/master/annex-h.jbig2",
   "source_sha256": "72f995d9ca340913d0558ce49ea61226c6c6e423b28a63111d537455e944fdcb",
   "fixtures": {
+    "arithmetic-profile6-multiple-aggregation": {
+      "origin": "Annex H global symbol and page/text framing, with arithmetic IADH/IADW/IAAI=2 and a two-instance text aggregate encoded by the official ITU-T T.88 (2018) Annex K sample MQ implementation; the second arithmetic text segment renders the exported 12x6 aggregate",
+      "sample_software_source": "https://www.itu.int/rec/T-REC-T.88-201808-I/en",
+      "sample_software_zip_sha256": "c9e7fc74d4792653de258be4f77c05d639ced4518dd57cc5a6ddfda541e2d181",
+      "encoder": "encode_arithmetic_profile6_aggregate.cpp",
+      "generator": "generate_arithmetic_profile6_aggregate.py",
+      "reference_decoder": "jbig2dec 0.20 -e -t pbm, no diagnostics; P4 12x6 raster compared byte for byte in the public decoder test",
+      "page_sha256": "a7da539bdbaa99af3bb216d94ec7ac3c4a7e6d7fb396a5eb82d0dcef2ad9588d",
+      "native_raster_sha256": "4ac0a71d1086cabbdc1e6863c513e285f3e4f073475ac149a296c5ab12e8ec4d",
+      "oracle_scope": "Profile 1 accepts the full encoded dictionary and renders its exported aggregated symbol. Profile 6 rejects both early and late declarations specifically because IAAI=2 after the permitted ten-pixel refinement template; the profile error is the public contract under test."
+    },
     "itu-generic-extended-at": {
       "origin": "ITU-T T.88 (08/2018) Annex K sample software, source/jbig2 built from JBIG2_SampleSoftware-A20180829; generic-only parameters are the -Gen lines of test/jbig2_Param7.ini with segment number changed from 3 to 1; input test/codeStreamTest1.bmp",
       "source": "https://www.itu.int/ITU-T/recommendations/rec.aspx?id=13688",

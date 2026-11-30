@@ -4789,6 +4789,69 @@ fn annex_h_arithmetic_aggregation_requires_profile_six_refinement_template() {
 }
 
 #[test]
+fn arithmetic_multiple_aggregation_with_ten_pixel_template_reaches_profile_six_instance_rule() {
+    use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
+
+    fn profiles(number: u32, page: u8, ids: &[u32]) -> Vec<u8> {
+        let mut body = (ids.len() as u32).to_be_bytes().to_vec();
+        for id in ids {
+            body.extend_from_slice(&id.to_be_bytes());
+        }
+        let mut segment = number.to_be_bytes().to_vec();
+        segment.extend_from_slice(&[52, 1, page]);
+        segment.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        segment.extend(body);
+        segment
+    }
+
+    let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
+    let page =
+        include_bytes!("fixtures/issue882/arithmetic-profile6-multiple-aggregation-page.jb2");
+    let expected =
+        include_bytes!("fixtures/issue882/arithmetic-profile6-multiple-aggregation-samples.bin");
+    let baseline = decode_embedded(page, globals, DecodeLimits::default()).unwrap();
+    assert_eq!(baseline.pages.len(), 1);
+    assert_eq!((baseline.pages[0].width, baseline.pages[0].height), (12, 6));
+    assert_eq!(
+        baseline.pages[0].pixels,
+        PagePixels::Bilevel {
+            data: expected.to_vec()
+        }
+    );
+
+    let mut unrestricted = profiles(1, 0, &[1]);
+    unrestricted.extend_from_slice(globals);
+    assert_eq!(
+        decode_embedded(page, &unrestricted, DecodeLimits::default())
+            .unwrap()
+            .pages[0]
+            .pixels,
+        baseline.pages[0].pixels
+    );
+
+    let mut restricted = profiles(1, 0, &[6]);
+    restricted.extend_from_slice(globals);
+    let error = decode_embedded(page, &restricted, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires one refinement instance"),
+        "{error}"
+    );
+
+    let mut late = page[..page.len() - 11].to_vec();
+    late.extend(profiles(19, 3, &[1, 6]));
+    late.extend_from_slice(&page[page.len() - 11..]);
+    let error = decode_embedded(&late, &unrestricted, DecodeLimits::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("profile requires one refinement instance"),
+        "{error}"
+    );
+}
+
+#[test]
 fn profile_eight_restricts_extended_generic_at_to_preceding_32_lines() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
 
