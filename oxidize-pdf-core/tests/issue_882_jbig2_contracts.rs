@@ -1995,7 +1995,7 @@ fn pdf_bounded_jbig2_decodes_annex_h_without_page_end_marker() {
     use oxidize_pdf::parser::{
         filters,
         objects::{PdfDictionary, PdfName, PdfObject, PdfStream},
-        ParseOptions,
+        ParseError, ParseOptions,
     };
 
     let globals = include_bytes!("fixtures/issue882/annex-h-globals.jb2");
@@ -2025,13 +2025,17 @@ fn pdf_bounded_jbig2_decodes_annex_h_without_page_end_marker() {
             .unwrap(),
         expected
     );
-    assert!(filters::decode_stream_with_limit(
+    let error = filters::decode_stream_with_limit(
         page,
         &dict,
         &ParseOptions::default(),
-        expected.len() - 1
+        expected.len() - 1,
     )
-    .is_err());
+    .unwrap_err();
+    assert!(
+        matches!(&error, ParseError::StreamDecodeError(message) if message.contains("Output limit exceeded (447)")),
+        "{error}"
+    );
 }
 
 #[test]

@@ -2722,9 +2722,9 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 20 | JBG-14 | JBG-03–13 | Cerrado: seis filas inferiores; entrada, salida, asignación, trabajo y metadatos exactos/uno menos en once rutas; 202 contratos públicos y 149 pruebas internas JBIG2 verdes. | Exacto/uno menos de input/output/allocation/work, segmentos, símbolos y contextos. |
 | 21 | JBG-15 | JBG-01–14 | Cerrado: seis filas inferiores; prefijos y errores tipados, tolerancias delimitadas y ausencia de éxito parcial; 203 contratos públicos y 149 pruebas internas JBIG2 verdes. | Truncamientos tipados y solo reparaciones normativas; nunca éxito parcial. |
 | 22 | API-03 | CCF-01–06 | Cerrado: tres filas inferiores; filtro público Group 3/4, límite exacto, stride y polaridad con oráculos `fax`/libtiff; 120 pruebas CCITT verdes. | CCITT público con límite exacto, stride/polaridad y raster externo. |
-| 23 | API-01 | JBG-01–15 | Activo: página JBIG2 completa, límite exacto y bytes esperados. | Página JBIG2 completa, límite exacto y bytes esperados. |
-| 24 | API-02 | API-01 | Pendiente de cierre integrado. | Mismo stream con límite uno menos falla antes de excederlo. |
-| 25 | API-04 | CCF-06, JBG-13 | Pendiente de cierre integrado. | Cadena de filtros en orden PDF con presupuesto único. |
+| 23 | API-01 | JBG-01–15 | Cerrado: `pdf_bounded_jbig2_decodes_annex_h_without_page_end_marker` devuelve exactamente los 448 bytes PDF del oráculo Annex H con límite 448. | Página JBIG2 completa, límite exacto y bytes esperados. |
+| 24 | API-02 | API-01 | Cerrado: el mismo stream Annex H falla con límite 447 mediante `StreamDecodeError` que identifica `Output`; 203 contratos públicos JBIG2 verdes. | Mismo stream con límite uno menos falla antes de excederlo. |
+| 25 | API-04 | CCF-06, JBG-13 | Activo: cadena de filtros en orden PDF con presupuesto único. | Cadena de filtros en orden PDF con presupuesto único. |
 | 26 | API-05 | API-04 | Pendiente de cierre integrado. | DecodeParms nombre/array/indirectos, ciclos y tipos inválidos. |
 | 27 | API-06 | JBG-13, API-05 | Pendiente de cierre integrado. | Globals indirectos válidos, compartidos y limitados una sola vez. |
 | 28 | API-07 | API-06 | Pendiente de cierre integrado. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
@@ -3152,3 +3152,22 @@ que solo llama `is_err()` aún no demuestra la variante de error.
 | Group 3/4 y raster independiente; requiere CCF-01–06 | Cerrado: `bounded_ccitt_group4_normative_modes_match_independent_fax_vectors` usa once vectores `fax`, los modos Pass/H/V, ambas polaridades y límites exacto/uno menos; `group3_and_group4_match_libtiff_across_widths_and_row_patterns` añade strips libtiff de Group 3 y Group 4; `bounded_ccitt_public_filter_recovers_damaged_row_with_exact_limit` prueba recuperación Group 3 acotada con raster externo. | Ninguno. |
 | Stride no alineado, polaridad y límite público exacto; requiere el caso anterior | Cerrado: `bounded_ccitt_filter_chain_preserves_non_aligned_pixels_and_polarity` usa cinco píxeles independientes codificados por `fax`, espera exactamente `a8`/`50` en `BlackIs1=true/false`, y ahora comprueba el filtro CCITT aislado con límite 1 que pasa y 0 que devuelve `StreamDecodeError`; la cadena ASCIIHex→CCITT conserva ambos resultados. | Ninguno. |
 | Regresión integrada; requiere los dos casos anteriores | Cerrado: pasan 120/120 pruebas de biblioteca filtradas por `ccitt`, `cargo fmt --all --check`, Clippy de biblioteca con `-D warnings` y `git diff --check`. No se añadieron fixtures; el vector de cinco píxeles reutiliza el encoder independiente ya empleado por la prueba. | Ninguno. |
+
+### API-01: página JBIG2 completa y raster público (cerrado)
+
+`pdf_bounded_jbig2_decodes_annex_h_without_page_end_marker` llama a
+`decode_stream_with_limit` con un flujo PDF completo de Annex H y globals,
+fija el límite en 448 bytes y compara byte por byte con
+`annex-h-samples.bin`. El fixture y el raster de 64×56 tienen hashes SHA-256
+registrados en la sección de procedencia anterior; `jbig2dec` 0.20 produjo
+el mismo PBM. El test focal pasó sobre `5ac719b0`. El stream PDF termina tras
+la región final, sin EOP explícito, según el contrato ya cerrado en JBG-13.
+
+### API-02: límite uno menos sobre el mismo stream (cerrado)
+
+El mismo contrato `pdf_bounded_jbig2_decodes_annex_h_without_page_end_marker`
+comprueba que el límite 447 devuelve `ParseError::StreamDecodeError` con
+`Output limit exceeded (447)`. `decode_stream_with_limit` configura
+`DecodeBudget.max_output_bytes=447` antes de llamar al codec, y Page Information
+reserva Output antes de asignar el bitmap. Sobre el estado final pasan 203/203
+contratos públicos JBIG2, formato, Clippy con `-D warnings` y diff.
