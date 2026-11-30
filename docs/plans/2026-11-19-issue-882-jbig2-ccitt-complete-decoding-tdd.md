@@ -2726,8 +2726,8 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 24 | API-02 | API-01 | Cerrado: el mismo stream Annex H falla con límite 447 mediante `StreamDecodeError` que identifica `Output`; 203 contratos públicos JBIG2 verdes. | Mismo stream con límite uno menos falla antes de excederlo. |
 | 25 | API-04 | CCF-06, JBG-13 | Cerrado: cadenas ASCIIHex→JBIG2 y Flate→JBIG2 con globals compartidos, raster Poppler y límites exactos 84/83 y 86/85; presupuesto único verificado en despacho. | Cadena de filtros en orden PDF con presupuesto único. |
 | 26 | API-05 | API-04 | Cerrado: Filter nombre/array, DecodeParms directos/indirectos, errores tipados de formas inválidas y ciclos; 204 contratos públicos JBIG2 verdes. | DecodeParms nombre/array/indirectos, ciclos y tipos inválidos. |
-| 27 | API-06 | JBG-13, API-05 | Activo: globals indirectos válidos, compartidos y limitados una sola vez. | Globals indirectos válidos, compartidos y limitados una sola vez. |
-| 28 | API-07 | API-06 | Pendiente de cierre integrado. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
+| 27 | API-06 | JBG-13, API-05 | Cerrado: dos imágenes comparten globals indirectos, filtros indirectos resueltos, y Input combinado exacto/uno menos sin doble cargo en ambas páginas. | Globals indirectos válidos, compartidos y limitados una sola vez. |
+| 28 | API-07 | API-06 | Activo: globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
 | 29 | API-08 | CCF-05, JBG-14 | Pendiente de cierre integrado. | Recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. |
 | 30 | API-09 | JBG-15, API-08 | Pendiente de cierre integrado. | Entrada truncada/malformada/reservada y recuperación autorizada registrada. |
 | 31 | API-10 | API-09 | Pendiente de cierre integrado. | Sin página completa se devuelve error, nunca `[0]` sintético. |
@@ -3200,3 +3200,18 @@ dos filtros, array de longitud incorrecta, elemento inválido y ciclo indirecto
 con `SyntaxError` o `CircularReference` según corresponda. Se reutilizaron PDFs
 ya versionados; no se añadieron fixtures. Regresión final: 204/204 contratos
 públicos JBIG2, 149/149 pruebas internas, formato, Clippy `-D warnings` y diff.
+
+### API-06: globals indirectos compartidos y presupuesto único (cerrado)
+
+`two_pdf_images_reuse_one_jbig2_globals_stream` y los contratos
+`shared_jbig2_globals_resolve_indirect_filter_parameters` y
+`shared_jbig2_globals_resolve_indirect_filter_name` decodifican dos imágenes
+que comparten el mismo objeto global, incluso con Filter y DecodeParms
+indirectos en ese stream. `shared_jbig2_globals_input_is_charged_once_per_pdf_image`
+añade una cadena ASCIIHex sobre los globals y prueba, para cada una de las
+dos páginas, que Input exacto es página codificada + global codificado;
+uno menos devuelve `ResourceLimit::Input`. La prueba reutiliza fixtures
+versionados y llama al codec con el mismo `DecodeBudget`, de modo que detecta
+un doble cargo al pasar los globals ya decodificados. Regresión final:
+204/204 contratos públicos JBIG2, prueba interna focal, formato, Clippy
+`-D warnings` y diff.

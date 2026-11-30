@@ -875,6 +875,90 @@ mod tests {
     use crate::parser::objects::{PdfArray, PdfDictionary, PdfName, PdfObject};
 
     #[test]
+    fn shared_jbig2_globals_input_is_charged_once_per_pdf_image() {
+        use crate::parser::filter_impls::decode_budget::DecodeBudget;
+        use crate::parser::filter_impls::jbig2::{DecodeError, DecodeLimits, LimitKind};
+        use crate::parser::objects::PdfStream;
+
+        let globals =
+            include_bytes!("../../tests/fixtures/issue882/two-page-shared-pdf-globals.jb2");
+        let encoded = format!(
+            "{}>",
+            globals
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        )
+        .into_bytes();
+        let mut stream_dict = PdfDictionary::new();
+        stream_dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+        );
+        let mut params = PdfDictionary::new();
+        params.insert(
+            "JBIG2Globals".into(),
+            PdfObject::Stream(PdfStream {
+                dict: stream_dict,
+                data: encoded.clone(),
+            }),
+        );
+
+        for (page, expected) in [
+            (
+                include_bytes!("../../tests/fixtures/issue882/two-page-shared-pdf-page1.jb2")
+                    .as_slice(),
+                &[0xbf][..],
+            ),
+            (
+                include_bytes!("../../tests/fixtures/issue882/two-page-shared-pdf-page2.jb2")
+                    .as_slice(),
+                &[0x5f, 0xbf][..],
+            ),
+        ] {
+            let exact = (page.len() + encoded.len()) as u64;
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_input_bytes: exact,
+                    ..DecodeLimits::default()
+                },
+                page.len(),
+            )
+            .unwrap();
+            let decoded_globals =
+                decode_jbig2_globals(Some(&params), encoded.len() + globals.len(), &mut budget)
+                    .unwrap();
+            assert_eq!(decoded_globals.as_ref(), globals);
+            assert_eq!(
+                super::super::filter_impls::jbig2::bounded::decode_with_budget(
+                    page,
+                    &decoded_globals,
+                    expected.len(),
+                    &budget,
+                )
+                .unwrap(),
+                expected
+            );
+
+            let mut below = DecodeBudget::configured(
+                DecodeLimits {
+                    max_input_bytes: exact - 1,
+                    ..DecodeLimits::default()
+                },
+                page.len(),
+            )
+            .unwrap();
+            assert!(matches!(
+                decode_jbig2_globals(Some(&params), encoded.len() + globals.len(), &mut below),
+                Err(DecodeError::ResourceLimit {
+                    resource: LimitKind::Input,
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
     fn test_ascii_hex_decode() {
         let data = b"48656C6C6F>";
         let result = decode_ascii_hex(data).unwrap();
