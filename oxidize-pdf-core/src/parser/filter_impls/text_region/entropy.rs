@@ -426,4 +426,136 @@ mod tests {
         }
         assert_eq!(entropy.arithmetic_decoder().unwrap().position(), before);
     }
+
+    #[test]
+    fn annex_h_text_trace_matches_normative_iaid_ri_and_refinement_values() {
+        let page =
+            include_bytes!("../../../../tests/fixtures/issue882/annex-h-refinement-page.jb2");
+        let data = &page[109..123]; // T.88 H.1 segment 18, encoded text region data.
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        let refinement = Refinement::new(1, &[], &mut budget).unwrap();
+        let mut entropy = Entropy::arithmetic(data, 2, Some(refinement), &mut budget).unwrap();
+        assert_eq!(entropy.integer(Integer::StripT, &mut budget).unwrap(), 0);
+        assert_eq!(entropy.integer(Integer::StripT, &mut budget).unwrap(), 0);
+        assert_eq!(entropy.integer(Integer::FirstS, &mut budget).unwrap(), 0);
+        assert_eq!(entropy.symbol().unwrap(), 1);
+        assert_eq!(
+            entropy.integer(Integer::RefineFlag, &mut budget).unwrap(),
+            0
+        );
+        assert_eq!(
+            entropy.optional(Integer::DeltaS, &mut budget).unwrap(),
+            Some(0)
+        );
+        assert_eq!(entropy.symbol().unwrap(), 0);
+        assert_eq!(
+            entropy.integer(Integer::RefineFlag, &mut budget).unwrap(),
+            0
+        );
+        assert_eq!(
+            entropy.optional(Integer::DeltaS, &mut budget).unwrap(),
+            Some(0)
+        );
+        assert_eq!(entropy.symbol().unwrap(), 1);
+        assert_eq!(
+            entropy.integer(Integer::RefineFlag, &mut budget).unwrap(),
+            1
+        );
+        assert_eq!(
+            entropy.integer(Integer::RefineWidth, &mut budget).unwrap(),
+            -1
+        );
+        assert_eq!(
+            entropy.integer(Integer::RefineHeight, &mut budget).unwrap(),
+            2
+        );
+        assert_eq!(entropy.integer(Integer::RefineX, &mut budget).unwrap(), 1);
+        assert_eq!(entropy.integer(Integer::RefineY, &mut budget).unwrap(), -2);
+
+        // Figure H.12 b) is the 6x6 reference; H.1 specifies a 5x8 refined
+        // instance with GRREFERENCEDX=0 and GRREFERENCEDY=-1.
+        let mut reference = Bitmap::new(6, 6).unwrap();
+        for (y, row) in ["011110", "100001", "100000", "100000", "100001", "011110"]
+            .into_iter()
+            .enumerate()
+        {
+            for (x, pixel) in row.bytes().enumerate() {
+                reference.set_pixel(x as u32, y as u32, u8::from(pixel == b'1'));
+            }
+        }
+        let refined = entropy
+            .refine(
+                &reference,
+                Geometry {
+                    width: 5,
+                    height: 8,
+                    reference_dx: 0,
+                    reference_dy: -1,
+                },
+                &mut budget,
+            )
+            .unwrap();
+        for (y, row) in [
+            "11110", "10001", "10001", "10001", "11110", "10000", "10000", "10000",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (x, pixel) in row.bytes().enumerate() {
+                assert_eq!(
+                    refined.get_pixel(x as u32, y as u32),
+                    u8::from(pixel == b'1')
+                );
+            }
+        }
+        assert_eq!(
+            entropy.optional(Integer::DeltaS, &mut budget).unwrap(),
+            Some(0)
+        );
+        assert_eq!(entropy.symbol().unwrap(), 2);
+        assert_eq!(
+            entropy.integer(Integer::RefineFlag, &mut budget).unwrap(),
+            0
+        );
+        assert_eq!(
+            entropy.optional(Integer::DeltaS, &mut budget).unwrap(),
+            None
+        );
+        entropy.ensure_terminated().unwrap();
+    }
+
+    #[test]
+    fn sample_mq_encoder_text_trace_crosses_strips_with_two_bit_iaid() {
+        // Produced by the official T.88 sample MQ_EncInteger and
+        // MQ_EncIntegerIAID routines using independent contexts per role.
+        let data = [0xa9, 0x71, 0x31, 0x89, 0x3c, 0xff, 0xac];
+        let mut budget = DecodeBudget::configured(DecodeLimits::default(), data.len()).unwrap();
+        let mut entropy = Entropy::arithmetic(&data, 2, None, &mut budget).unwrap();
+        assert_eq!(entropy.integer(Integer::StripT, &mut budget).unwrap(), 0);
+        assert_eq!(entropy.integer(Integer::StripT, &mut budget).unwrap(), 0);
+        assert_eq!(entropy.integer(Integer::FirstS, &mut budget).unwrap(), 0);
+        assert_eq!(entropy.symbol().unwrap(), 0);
+        assert_eq!(
+            entropy.optional(Integer::DeltaS, &mut budget).unwrap(),
+            Some(0)
+        );
+        assert_eq!(entropy.symbol().unwrap(), 1);
+        assert_eq!(
+            entropy.optional(Integer::DeltaS, &mut budget).unwrap(),
+            None
+        );
+        assert_eq!(entropy.integer(Integer::StripT, &mut budget).unwrap(), 2);
+        assert_eq!(entropy.integer(Integer::FirstS, &mut budget).unwrap(), 2);
+        assert_eq!(entropy.symbol().unwrap(), 2);
+        assert_eq!(
+            entropy.optional(Integer::DeltaS, &mut budget).unwrap(),
+            Some(0)
+        );
+        assert_eq!(entropy.symbol().unwrap(), 1);
+        assert_eq!(
+            entropy.optional(Integer::DeltaS, &mut budget).unwrap(),
+            None
+        );
+        entropy.ensure_terminated().unwrap();
+    }
 }
