@@ -2730,7 +2730,7 @@ contraejemplo posterior reabre la fila afectada antes de continuar.
 | 28 | API-07 | API-06 | Cerrado: globals ausentes, corruptos, mal tipados, cíclicos y sobre límite dan error tipado; después del fallo, la imagen válida se decodifica sin contaminación. | Globals ausentes/malformados/sobre límite dan error tipado, sin salida parcial. |
 | 29 | API-08 | CCF-05, JBG-14 | Cerrado: dimensiones extremas, segmentos/referencias y scratch A/W/O fallan por recurso correcto antes de reservar memoria; 120 pruebas CCITT y 204 contratos JBIG2 verdes. | Recursos excedidos antes de asignar en dimensiones, segmentos, referencias y scratch. |
 | 30 | API-09 | JBG-15, API-08 | Cerrado: prefijos truncados, campos reservados y segmentos inválidos producen errores tipados; solo se aceptan recuperación CCITT y tolerancias JBIG2 permitidas; 120 pruebas CCITT y 204 contratos JBIG2 verdes. | Entrada truncada/malformada/reservada y recuperación autorizada registrada. |
-| 31 | API-10 | API-09 | Activo: comprobar que la ausencia de página completa nunca devuelve `[0]` sintético. | Sin página completa se devuelve error, nunca `[0]` sintético. |
+| 31 | API-10 | API-09 | Cerrado: stream vacío, prefijo truncado, EOP sin Page Information y cabecera sin página devuelven error tipado en codec y filtro público; sin salida `[0]` ni píxeles anteriores. | Sin página completa se devuelve error, nunca `[0]` sintético. |
 
 **Puerta final:** tras API-10, conciliar los 31 cierres con la matriz y
 ejecutar suite completa, formato, Clippy y puertas aplicables sobre el
@@ -3263,3 +3263,18 @@ de límite devuelven `StreamDecodeError`.
 `bounded_ccitt_rejects_unaligned_codes_after_explicit_eol` comprueba el error
 tipado para códigos mal alineados. Sobre el estado final pasan 120/120 pruebas
 CCITT y 204/204 contratos JBIG2; formato, Clippy `-D warnings` y diff.
+
+### API-10: ausencia de página completa (cerrado)
+
+`empty_jbig2_stream_does_not_synthesize_a_page` comprueba el rechazo tipado
+de stream vacío en el codec y el filtro público con límite; también rechaza un
+prefijo de cabecera, un End of Page sin Page Information y una cabecera de
+archivo autónomo que declara una página pero no contiene segmentos. Ninguno
+devuelve el antiguo byte sintético `[0]`. `reused_decoder_does_not_return_old_pixels_for_a_truncated_stream`
+comprueba que un decoder reutilizado falla al recibir un stream truncado tras
+una página válida, sin devolver los píxeles anteriores.
+`two_page_files_and_embedded_page_reject_every_truncated_prefix` rechaza cada
+prefijo incompleto, incluso después de una página completa. Sobre el estado
+final pasan 204/204 contratos públicos JBIG2, formato, Clippy `-D warnings`
+y diff. Los 31 criterios quedan cerrados; sigue la puerta final de suite
+completa y conciliación de evidencia.

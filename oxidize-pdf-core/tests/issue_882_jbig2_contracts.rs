@@ -2100,10 +2100,40 @@ fn empty_jbig2_stream_does_not_synthesize_a_page() {
         decode_embedded(&[], &[], DecodeLimits::default()),
         Err(DecodeError::InvalidData(_))
     ));
+    let blank = blank_page(1, 1);
+    let page_end_without_page_info = &blank[30..];
+    assert!(matches!(
+        decode_embedded(page_end_without_page_info, &[], DecodeLimits::default()),
+        Err(DecodeError::InvalidData(_))
+    ));
     assert!(matches!(
         Jbig2Decoder::new(Jbig2DecodeParams::default()).decode(&[]),
         Err(ParseError::StreamDecodeError(_))
     ));
+
+    use oxidize_pdf::parser::{
+        filters,
+        objects::{PdfDictionary, PdfName, PdfObject},
+        ParseOptions,
+    };
+    let mut dict = PdfDictionary::new();
+    dict.insert(
+        "Filter".into(),
+        PdfObject::Name(PdfName("JBIG2Decode".into())),
+    );
+    let file = sequential_file();
+    let file_header_without_page = &file[..13];
+    for incomplete in [
+        &[][..],
+        &[0, 0, 0, 1][..],
+        page_end_without_page_info,
+        file_header_without_page,
+    ] {
+        assert!(matches!(
+            filters::decode_stream_with_limit(incomplete, &dict, &ParseOptions::default(), 1),
+            Err(ParseError::StreamDecodeError(_))
+        ));
+    }
 }
 
 // T.88 D.4.2: bit 0 = 1 is sequential; bit 1 = 0 includes page count.
