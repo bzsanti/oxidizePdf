@@ -146,10 +146,6 @@ pub struct PageInfo {
     pub y_resolution: u32,
     /// Whether the page uses striped rendering
     pub is_striped: bool,
-    /// Whether the page header permits colour-extended regions (T.88 Amd. 3).
-    pub may_contain_color: bool,
-    /// Whether region operators override the page default operator.
-    pub default_operator_override: bool,
     /// Maximum stripe size (height of each stripe)
     pub max_stripe_size: u32,
     /// Default pixel value for the page
@@ -189,7 +185,6 @@ impl PageInfo {
         let combo_bits = (flags >> 3) & 0x03;
         let is_lossless = (flags & 0x01) != 0;
         let is_striped = height == 0xFFFFFFFF || (stripe_field & 0x8000) != 0;
-        let may_contain_color = (flags & 0x80) != 0;
 
         let combination_operator =
             CombinationOperator::from_u8(combo_bits).unwrap_or(CombinationOperator::Or);
@@ -202,8 +197,6 @@ impl PageInfo {
             x_resolution,
             y_resolution,
             is_striped,
-            may_contain_color,
-            default_operator_override: flags & 0x40 != 0,
             max_stripe_size,
             default_pixel,
             combination_operator,
@@ -226,6 +219,8 @@ pub struct PageBuffer {
     pub info: PageInfo,
     /// The page bitmap
     pub bitmap: Bitmap,
+    may_contain_color: bool,
+    default_operator_override: bool,
     may_contain_refinements: bool,
     may_use_auxiliary_buffers: bool,
     /// Number of stripes processed
@@ -247,6 +242,8 @@ impl PageBuffer {
     pub(crate) fn from_checked_bitmap(
         info: PageInfo,
         bitmap: Bitmap,
+        may_contain_color: bool,
+        default_operator_override: bool,
         may_contain_refinements: bool,
         may_use_auxiliary_buffers: bool,
     ) -> Self {
@@ -260,6 +257,8 @@ impl PageBuffer {
             },
             info,
             bitmap,
+            may_contain_color,
+            default_operator_override,
             may_contain_refinements,
             may_use_auxiliary_buffers,
             stripe_count: 0,
@@ -300,7 +299,7 @@ impl PageBuffer {
             return Ok(());
         }
         let rows = height - self.output_accounted_height;
-        let bytes = if self.info.may_contain_color {
+        let bytes = if self.may_contain_color {
             u64::from(self.info.width)
                 .checked_mul(u64::from(rows))
                 .and_then(|pixels| pixels.checked_mul(5))
@@ -323,6 +322,14 @@ impl PageBuffer {
 
     pub(crate) fn may_contain_refinements(&self) -> bool {
         self.may_contain_refinements
+    }
+
+    pub(crate) fn may_contain_color(&self) -> bool {
+        self.may_contain_color
+    }
+
+    pub(crate) fn default_operator_override(&self) -> bool {
+        self.default_operator_override
     }
 
     pub(crate) fn may_use_auxiliary_buffers(&self) -> bool {
@@ -428,6 +435,8 @@ impl PageBuffer {
         Ok(Self {
             info,
             bitmap,
+            may_contain_color: false,
+            default_operator_override: false,
             may_contain_refinements: false,
             may_use_auxiliary_buffers: false,
             stripe_count: 0,

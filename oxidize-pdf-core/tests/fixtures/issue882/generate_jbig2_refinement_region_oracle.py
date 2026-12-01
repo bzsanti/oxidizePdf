@@ -15,8 +15,9 @@ MMR encoding of the clipped first-pass page slice at the origin; jbig2dec
 decodes the independent page-reference pair.
 
 Run from any directory: python3 generate_jbig2_refinement_region_oracle.py
-Requires pdfimages, qpdf, cc, libtiff and jbig2dec 0.20. JBIG2DEC can name
-its executable. The checked-in PDF, JB2 and sample files are regenerated together.
+Requires pdfimages, qpdf and jbig2dec 0.20. JBIG2DEC can name its executable.
+The checked-in MMR reference strip is reused when regenerating the PDF, JB2
+and sample files.
 """
 
 import os
@@ -127,17 +128,22 @@ for template in (0, 1):
         for col in range(6):
             source = edge[(row + 19) * 3 + (col + 18) // 8] >> (7 - (col + 18) % 8) & 1
             clipped_reference[row * 2 + col // 8] |= source << (7 - col % 8)
-    with tempfile.TemporaryDirectory() as temporary:
-        temporary = Path(temporary)
-        encoder = temporary / 'encode-mmr'
-        source = temporary / 'reference.bin'
-        encoded = temporary / 'reference.mmr'
-        source.write_bytes(clipped_reference)
-        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', str(ROOT / 'encode_jbig2_refinement_reference_mmr.c'), '-ltiff', '-o', str(encoder)], check=True)
-        subprocess.run([str(encoder), str(source), str(encoded)], check=True)
-        mmr = encoded.read_bytes()
-    reference_data = segment(0, 48, page_info) + segment(1, 38, region + bytes([1]) + mmr) + segment(2, 42, refinement)
     reference_name = f'generic-refinement-edge-reference-template-{template}'
+    reference_source = ROOT / f'{reference_name}-reference.bin'
+    if reference_source.read_bytes() != clipped_reference:
+        raise RuntimeError('checked-in MMR reference no longer matches clipped page')
+    checked_page = (ROOT / f'{reference_name}-page.jb2').read_bytes()
+    page_info_segment = segment(0, 48, page_info)
+    mmr_header = checked_page[len(page_info_segment):len(page_info_segment) + 11]
+    if len(mmr_header) != 11 or mmr_header[:7] != bytes.fromhex('00000001260101'):
+        raise RuntimeError('unexpected checked-in MMR reference header')
+    mmr_body_size = int.from_bytes(mmr_header[7:11], 'big')
+    mmr_body_start = len(page_info_segment) + 11
+    mmr_body = checked_page[mmr_body_start:mmr_body_start + mmr_body_size]
+    if not mmr_body.startswith(region + bytes([1])):
+        raise RuntimeError('unexpected checked-in MMR reference geometry')
+    mmr = mmr_body[len(region) + 1:]
+    reference_data = page_info_segment + segment(1, 38, region + bytes([1]) + mmr) + segment(2, 42, refinement)
     poppler_samples = render_case(reference_name, reference_data, (12, 12))
     with tempfile.TemporaryDirectory() as temporary:
         temporary = Path(temporary)

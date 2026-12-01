@@ -117,17 +117,16 @@ impl BoundedDecoder {
                     .pages
                     .get_mut(&header.page_association)
                     .ok_or_else(|| invalid("region has no associated page"))?;
-                let operator = if matches!(header.segment_type, 42 | 43)
-                    || page.info.default_operator_override
-                {
-                    info.combination_operator
-                } else {
-                    page.info.combination_operator
-                };
-                if page.info.may_contain_color && operator != CombinationOperator::Replace {
+                let operator =
+                    if matches!(header.segment_type, 42 | 43) || page.default_operator_override() {
+                        info.combination_operator
+                    } else {
+                        page.info.combination_operator
+                    };
+                if page.may_contain_color() && operator != CombinationOperator::Replace {
                     return Err(invalid("colour page region composition requires REPLACE"));
                 }
-                let colour = if page.info.may_contain_color && colour.is_none() {
+                let colour = if page.may_contain_color() && colour.is_none() {
                     // A bilevel immediate region has black foreground and
                     // transparent background on a colour-capable page.
                     Some(colour::ColourLayerPixels::Uniform(colour::black()))

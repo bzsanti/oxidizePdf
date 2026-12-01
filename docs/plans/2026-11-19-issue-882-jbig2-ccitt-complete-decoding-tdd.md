@@ -3298,3 +3298,14 @@ escritura. En esa misma configuración, `cargo test -p oxidize-pdf
 pasó 158/158. Por tanto, el cierre de #882 está verificado en la configuración
 predeterminada y en los codecs sin features; la suite global sin features
 conserva esa deuda de pruebas fuera del alcance de #882.
+
+### Corrección de CI del PR #889
+
+Los 16 generadores C/C++ usados históricamente para crear oráculos se
+retiraron del repositorio: la política del proyecto prohíbe esos archivos
+incluso dentro de `tests/fixtures`. Los datos binarios, hashes y la
+procedencia histórica de los oráculos se conservan. El generador Python de
+refinamiento reutiliza ahora el strip MMR ya versionado y verifica que su
+bitmap de origen coincide. Esta corrección no cambia los bytes de fixtures.
+Los flags internos de color y operador de página se guardan en `PageBuffer`
+para mantener la forma pública original de `PageInfo` y superar SemVer.

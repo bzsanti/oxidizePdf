@@ -325,7 +325,7 @@ fn finish_document(mut decoder: BoundedDecoder, pdf_mode: bool) -> DecodeResult<
     for (number, page) in page_entries {
         let mut info = page.info.clone();
         info.height = page.current_height();
-        if info.may_contain_color {
+        if page.may_contain_color() {
             let layers = decoder.coloured_regions.remove(&number).unwrap_or_default();
             if page.has_composed_regions() && layers.is_empty() {
                 return Err(invalid("colour page region composition is not implemented"));
@@ -1099,8 +1099,6 @@ impl BoundedDecoder {
                     x_resolution: u32::from_be_bytes(data[8..12].try_into().unwrap()),
                     y_resolution: u32::from_be_bytes(data[12..16].try_into().unwrap()),
                     is_striped,
-                    may_contain_color: flags & 0x80 != 0,
-                    default_operator_override: flags & 0x40 != 0,
                     max_stripe_size,
                     default_pixel: (flags >> 2) & 1,
                     combination_operator: CombinationOperator::from_u8((flags >> 3) & 3).unwrap(),
@@ -1114,6 +1112,8 @@ impl BoundedDecoder {
                     PageBuffer::from_checked_bitmap(
                         info.clone(),
                         budget.allocate_bitmap(width, initial_height, info.default_pixel)?,
+                        flags & 0x80 != 0,
+                        flags & 0x40 != 0,
                         flags & 0x02 != 0,
                         flags & 0x20 != 0,
                     ),
@@ -1439,7 +1439,7 @@ impl BoundedDecoder {
             if !self
                 .pages
                 .get(&header.page_association)
-                .is_some_and(|page| page.info.may_contain_color)
+                .is_some_and(|page| page.may_contain_color())
             {
                 return Err(invalid("colour region requires page colour capability"));
             }
@@ -1465,7 +1465,7 @@ impl BoundedDecoder {
                 .pages
                 .get(&header.page_association)
                 .is_some_and(|page| {
-                    !page.info.default_operator_override
+                    !page.default_operator_override()
                         && info.combination_operator != page.info.combination_operator
                 })
         {

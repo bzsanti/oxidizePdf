@@ -860,6 +860,8 @@ fn page_without_refinement_flag_rejects_refinement_region() {
             PageInfo::from_bytes(&page_info).unwrap(),
             Bitmap::new(1, 1).unwrap(),
             false,
+            false,
+            false,
             true,
         ),
     );
