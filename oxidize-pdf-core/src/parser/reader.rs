@@ -1876,6 +1876,43 @@ impl<R: Read + Seek> PdfReader<R> {
         super::document::PdfDocument::new(self)
     }
 
+    fn ensure_idle_parse_state(&self) -> ParseResult<()> {
+        if self.parse_context.depth != 0 || !self.parse_context.active_stack.is_empty() {
+            return Err(ParseError::SyntaxError {
+                position: 0,
+                message: "Cannot start a parse scope with active recursion or references".into(),
+            });
+        }
+        let being_loaded =
+            self.objects_being_reconstructed
+                .lock()
+                .map_err(|_| ParseError::SyntaxError {
+                    position: 0,
+                    message: "Mutex poisoned during parse scope check".into(),
+                })?;
+        if !being_loaded.is_empty() {
+            return Err(ParseError::SyntaxError {
+                position: 0,
+                message: "Cannot start a parse scope while reconstructing objects".into(),
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn begin_parse_scope(&mut self) -> ParseResult<()> {
+        self.ensure_idle_parse_state()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.parse_context.start_time = std::time::Instant::now();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish_parse_scope(&self) -> ParseResult<()> {
+        self.parse_context.check_timeout()?;
+        self.ensure_idle_parse_state()
+    }
+
     /// Clear the parse context (useful to avoid false circular references)
     pub fn clear_parse_context(&mut self) {
         self.parse_context = StackSafeContext::new();
@@ -4171,6 +4208,18 @@ startxref
                 context.max_depth > 0,
                 "Parse context must have positive max_depth"
             );
+        }
+
+        #[test]
+        fn begin_parse_scope_rejects_reconstruction_in_progress() {
+            let mut reader = PdfReader::new(Cursor::new(create_minimal_pdf())).unwrap();
+            reader.objects_being_reconstructed.lock().unwrap().insert(3);
+
+            assert!(matches!(
+                reader.begin_parse_scope(),
+                Err(ParseError::SyntaxError { message, .. })
+                    if message.contains("reconstructing objects")
+            ));
         }
 
         // =============================================================================

@@ -54,7 +54,7 @@ use super::objects::{PdfDictionary, PdfObject, PdfStream};
 use super::page_tree::{PageTree, ParsedPage};
 use super::reader::PdfReader;
 use super::{ParseError, ParseOptions, ParseResult};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek};
@@ -209,10 +209,19 @@ impl ResourceManager {
 pub struct PdfDocument<R: Read + Seek> {
     /// The underlying PDF reader wrapped for interior mutability
     reader: RefCell<PdfReader<R>>,
+    parse_scope_active: Cell<bool>,
     /// Page tree navigator (lazily initialized)
     page_tree: RefCell<Option<PageTree>>,
     /// Cached document metadata to avoid repeated parsing
     metadata_cache: RefCell<Option<super::reader::DocumentMetadata>>,
+}
+
+struct ParseScopeGuard<'a>(&'a Cell<bool>);
+
+impl Drop for ParseScopeGuard<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
 }
 
 impl<R: Read + Seek> PdfDocument<R> {
@@ -251,9 +260,48 @@ impl<R: Read + Seek> PdfDocument<R> {
     pub fn new(reader: PdfReader<R>) -> Self {
         Self {
             reader: RefCell::new(reader),
+            parse_scope_active: Cell::new(false),
             page_tree: RefCell::new(None),
             metadata_cache: RefCell::new(None),
         }
+    }
+
+    /// Run one independent read with a fresh, bounded parsing deadline.
+    ///
+    /// Nested calls to this method share the outer deadline. The document's
+    /// object cache and cross-reference index remain available across scopes.
+    /// The reader's configured timeout and recursion limits are preserved.
+    /// On wasm32, timeout tracking is unavailable; structural limits still apply.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// # use oxidize_pdf::parser::PdfDocument;
+    /// # fn example() -> Result<(), Box<dyn std::error::Error>> {
+    /// let document = PdfDocument::open("document.pdf")?;
+    /// let page = document.with_parse_scope(|document| document.get_page(0))?;
+    /// # let _ = page;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if parsing state is already active when a new scope
+    /// begins, or if the operation exceeds its configured timeout.
+    pub fn with_parse_scope<T>(
+        &self,
+        operation: impl FnOnce(&Self) -> ParseResult<T>,
+    ) -> ParseResult<T> {
+        if self.parse_scope_active.get() {
+            return operation(self);
+        }
+        self.reader.borrow_mut().begin_parse_scope()?;
+        self.parse_scope_active.set(true);
+        let _guard = ParseScopeGuard(&self.parse_scope_active);
+        let result = operation(self)?;
+        self.reader.borrow().finish_parse_scope()?;
+        Ok(result)
     }
 
     /// Get the PDF version of the document.
@@ -1998,6 +2046,64 @@ mod tests {
         assert_eq!(rm.get_cached((7, 0)), Some(PdfObject::Integer(42)));
         rm.clear_cache();
         assert!(rm.get_cached((7, 0)).is_none());
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn nested_parse_scope_keeps_the_outer_deadline() {
+        use std::time::{Duration, Instant};
+
+        let document = PdfReader::new(Cursor::new(create_minimal_pdf()))
+            .unwrap()
+            .into_document();
+        let result = document.with_parse_scope(|outer| {
+            outer.reader.borrow_mut().parse_context_mut().start_time =
+                Instant::now() - Duration::from_secs(121);
+            outer.with_parse_scope(|inner| inner.get_object(3, 0))
+        });
+        assert!(
+            matches!(result, Err(ParseError::SyntaxError { message, .. }) if message == "Parsing timeout exceeded: 120s"),
+            "nested reads must not renew an expired outer deadline"
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn parse_scope_checks_deadline_after_cached_work() {
+        use std::time::{Duration, Instant};
+
+        let mut reader = PdfReader::new(Cursor::new(create_minimal_pdf())).unwrap();
+        reader.get_object(1, 0).unwrap();
+        let document = reader.into_document();
+        let result = document.with_parse_scope(|document| {
+            let cached = document.get_object(1, 0)?;
+            document.reader.borrow_mut().parse_context_mut().start_time =
+                Instant::now() - Duration::from_secs(121);
+            Ok(cached)
+        });
+        assert!(
+            matches!(result, Err(ParseError::SyntaxError { message, .. }) if message == "Parsing timeout exceeded: 120s"),
+            "a cache-only operation still has a bounded deadline"
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_timed_out_scope_leaves_the_document_reusable() {
+        use std::time::Duration;
+
+        let mut reader = PdfReader::new(Cursor::new(create_minimal_pdf())).unwrap();
+        reader.parse_context_mut().timeout = Duration::ZERO;
+        let document = reader.into_document();
+        assert!(document
+            .with_parse_scope(|document| document.get_object(3, 0))
+            .is_err());
+
+        document.reader.borrow_mut().parse_context_mut().timeout = Duration::from_secs(120);
+        assert!(matches!(
+            document.with_parse_scope(|document| document.get_object(3, 0)),
+            Ok(PdfObject::Dictionary(_))
+        ));
     }
 
     // Helper function to create a minimal PDF in memory
