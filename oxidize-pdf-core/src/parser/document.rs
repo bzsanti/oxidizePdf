@@ -758,7 +758,8 @@ impl<R: Read + Seek> PdfDocument<R> {
         }
     }
 
-    /// Decode a stream after resolving document-owned `/DecodeParms` references.
+    /// Decode a stream after resolving document-owned `/Filter` and
+    /// `/DecodeParms` references.
     ///
     /// This is the document-aware counterpart to [`PdfStream::decode`]. Use it
     /// when a stream dictionary may contain indirect filter parameter objects.
@@ -768,11 +769,11 @@ impl<R: Read + Seek> PdfDocument<R> {
     /// Returns an error when a parameter reference is missing, circular, has an
     /// invalid type, or when the underlying filter decoder fails.
     pub fn decode_stream(&self, stream: &PdfStream) -> ParseResult<Vec<u8>> {
-        let dict = self.stream_dict_with_resolved_decode_parms(&stream.dict)?;
+        let dict = self.stream_dict_with_resolved_filters(&stream.dict)?;
         super::filters::decode_stream(&stream.data, &dict, &self.options())
     }
 
-    /// Decode a stream with resolved `/DecodeParms` and a maximum output size.
+    /// Decode a stream with resolved filter metadata and a maximum output size.
     ///
     /// # Errors
     ///
@@ -783,11 +784,11 @@ impl<R: Read + Seek> PdfDocument<R> {
         stream: &PdfStream,
         max_bytes: usize,
     ) -> ParseResult<Vec<u8>> {
-        let dict = self.stream_dict_with_resolved_decode_parms(&stream.dict)?;
+        let dict = self.stream_dict_with_resolved_filters(&stream.dict)?;
         super::filters::decode_stream_with_limit(&stream.data, &dict, &self.options(), max_bytes)
     }
 
-    /// Explicit bounded Flate recovery with resolved DecodeParms and diagnostics.
+    /// Explicit bounded Flate recovery with resolved filter metadata and diagnostics.
     /// Unlike byte-only decoding, returned content may be incomplete/unverified.
     pub fn decode_stream_with_recovery(
         &self,
@@ -795,31 +796,106 @@ impl<R: Read + Seek> PdfDocument<R> {
         max_bytes: usize,
     ) -> Result<super::filters::RecoveredStream, super::filters::StreamRecoveryError> {
         let dict = self
-            .stream_dict_with_resolved_decode_parms(&stream.dict)
+            .stream_dict_with_resolved_filters(&stream.dict)
             .map_err(super::filters::StreamRecoveryError::other)?;
         super::filters::decode_stream_with_recovery(&stream.data, &dict, &self.options(), max_bytes)
     }
 
-    fn stream_dict_with_resolved_decode_parms(
+    fn stream_dict_with_resolved_filters(
         &self,
         dict: &PdfDictionary,
     ) -> ParseResult<PdfDictionary> {
-        let Some(decode_parms) = dict.get("DecodeParms") else {
-            return Ok(dict.clone());
-        };
         let mut resolved_dict = dict.clone();
-        let resolved = match decode_parms {
-            PdfObject::Array(array) => PdfObject::Array(super::objects::PdfArray(
+        if let Some(filter) = dict.get("Filter") {
+            resolved_dict.insert("Filter".into(), self.resolve_filter(filter, false)?);
+        }
+        if let Some(decode_parms) = dict.get("DecodeParms") {
+            let resolved = self.resolve_decode_parms_entry(decode_parms, false)?;
+            resolved_dict.insert("DecodeParms".into(), self.resolve_jbig2_globals(&resolved)?);
+        }
+        Ok(resolved_dict)
+    }
+
+    fn resolve_filter(&self, object: &PdfObject, array_entry: bool) -> ParseResult<PdfObject> {
+        let mut current = object.clone();
+        let mut visited = HashSet::new();
+        while let PdfObject::Reference(number, generation) = current {
+            if !visited.insert((number, generation)) {
+                return Err(ParseError::CircularReference);
+            }
+            if visited.len() > super::stack_safe::MAX_RECURSION_DEPTH {
+                return Err(ParseError::SyntaxError {
+                    position: 0,
+                    message: "Filter reference chain exceeds maximum depth".into(),
+                });
+            }
+            current = self.get_object(number, generation)?;
+        }
+        match current {
+            PdfObject::Name(_) => Ok(current),
+            PdfObject::Array(array) if !array_entry => {
+                Ok(PdfObject::Array(super::objects::PdfArray(
+                    array
+                        .0
+                        .iter()
+                        .map(|entry| self.resolve_filter(entry, true))
+                        .collect::<ParseResult<Vec<_>>>()?,
+                )))
+            }
+            _ => Err(ParseError::SyntaxError {
+                position: 0,
+                message: "Filter must resolve to a name or an array of names".into(),
+            }),
+        }
+    }
+
+    fn resolve_jbig2_globals(&self, object: &PdfObject) -> ParseResult<PdfObject> {
+        match object {
+            PdfObject::Dictionary(dictionary) => {
+                let mut resolved = dictionary.clone();
+                if let Some(globals) = dictionary.get("JBIG2Globals") {
+                    let mut current = globals.clone();
+                    let mut visited = HashSet::new();
+                    while let PdfObject::Reference(number, generation) = current {
+                        if !visited.insert((number, generation)) {
+                            return Err(ParseError::CircularReference);
+                        }
+                        if visited.len() > super::stack_safe::MAX_RECURSION_DEPTH {
+                            return Err(ParseError::SyntaxError {
+                                position: 0,
+                                message: "JBIG2Globals reference chain exceeds maximum depth"
+                                    .into(),
+                            });
+                        }
+                        current = self.get_object(number, generation)?;
+                    }
+                    let PdfObject::Stream(mut stream) = current else {
+                        return Err(ParseError::SyntaxError {
+                            position: 0,
+                            message: "JBIG2Globals must resolve to a stream".into(),
+                        });
+                    };
+                    if let Some(filter) = stream.dict.get("Filter") {
+                        let filter = self.resolve_filter(filter, false)?;
+                        stream.dict.insert("Filter".into(), filter);
+                    }
+                    if let Some(params) = stream.dict.get("DecodeParms") {
+                        let params = self.resolve_decode_parms_entry(params, false)?;
+                        stream.dict.insert("DecodeParms".into(), params);
+                    }
+                    resolved.insert("JBIG2Globals".into(), PdfObject::Stream(stream));
+                }
+                Ok(PdfObject::Dictionary(resolved))
+            }
+            PdfObject::Array(array) => Ok(PdfObject::Array(super::objects::PdfArray(
                 array
                     .0
                     .iter()
-                    .map(|entry| self.resolve_decode_parms_entry(entry, true))
+                    .map(|entry| self.resolve_jbig2_globals(entry))
                     .collect::<ParseResult<Vec<_>>>()?,
-            )),
-            other => self.resolve_decode_parms_entry(other, false)?,
-        };
-        resolved_dict.insert("DecodeParms".into(), resolved);
-        Ok(resolved_dict)
+            ))),
+            other => Ok(other.clone()),
+        }
     }
 
     fn resolve_decode_parms_entry(
@@ -829,9 +905,7 @@ impl<R: Read + Seek> PdfDocument<R> {
     ) -> ParseResult<PdfObject> {
         let mut current = object.clone();
         let mut visited = HashSet::new();
-        let mut resolved_reference = false;
         while let PdfObject::Reference(object_number, generation) = current {
-            resolved_reference = true;
             if !visited.insert((object_number, generation)) {
                 return Err(ParseError::CircularReference);
             }
@@ -844,8 +918,29 @@ impl<R: Read + Seek> PdfDocument<R> {
             current = self.get_object(object_number, generation)?;
         }
         match current {
-            PdfObject::Dictionary(_) => Ok(current),
-            PdfObject::Null if !resolved_reference => Ok(current),
+            PdfObject::Dictionary(mut dictionary) => {
+                for key in [
+                    "Predictor",
+                    "Colors",
+                    "BitsPerComponent",
+                    "Columns",
+                    "EarlyChange",
+                    "K",
+                    "EndOfLine",
+                    "EncodedByteAlign",
+                    "Rows",
+                    "EndOfBlock",
+                    "BlackIs1",
+                    "DamagedRowsBeforeError",
+                ] {
+                    if let Some(value) = dictionary.get(key) {
+                        let value = self.resolve_filter_param_scalar(value)?;
+                        dictionary.insert(key.into(), value);
+                    }
+                }
+                Ok(PdfObject::Dictionary(dictionary))
+            }
+            PdfObject::Null => Ok(current),
             PdfObject::Array(array) if !array_entry => {
                 Ok(PdfObject::Array(super::objects::PdfArray(
                     array
@@ -861,6 +956,24 @@ impl<R: Read + Seek> PdfDocument<R> {
                     .into(),
             }),
         }
+    }
+
+    fn resolve_filter_param_scalar(&self, object: &PdfObject) -> ParseResult<PdfObject> {
+        let mut current = object.clone();
+        let mut visited = HashSet::new();
+        while let PdfObject::Reference(number, generation) = current {
+            if !visited.insert((number, generation)) {
+                return Err(ParseError::CircularReference);
+            }
+            if visited.len() > super::stack_safe::MAX_RECURSION_DEPTH {
+                return Err(ParseError::SyntaxError {
+                    position: 0,
+                    message: "filter parameter reference chain exceeds maximum depth".into(),
+                });
+            }
+            current = self.get_object(number, generation)?;
+        }
+        Ok(current)
     }
 
     /// Get content streams for a specific page.
@@ -1929,6 +2042,48 @@ mod tests {
         pdf
     }
 
+    fn create_pdf_with_jbig2_globals() -> Vec<u8> {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let objects: [&[u8]; 5] = [
+            b"",
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+            b"<< /Length 0 >>\nstream\n\nendstream",
+        ];
+        let mut offsets = vec![0usize; objects.len()];
+        for (number, object) in objects.iter().enumerate().skip(1) {
+            offsets[number] = pdf.len();
+            pdf.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            pdf.extend_from_slice(object);
+            pdf.extend_from_slice(b"\nendobj\n");
+        }
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"5 0 obj\n<< /JBIG2Globals 4 0 R >>\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"6 0 obj\nnull\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"7 0 obj\n/ASCIIHexDecode\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"8 0 obj\n[7 0 R /RunLengthDecode]\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"9 0 obj\n9 0 R\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"10 0 obj\n8\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"11 0 obj\nfalse\nendobj\n");
+
+        let xref_offset = pdf.len();
+        pdf.extend_from_slice(b"xref\n0 12\n0000000000 65535 f \n");
+        for offset in offsets.iter().skip(1) {
+            pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(b"trailer\n<< /Size 12 /Root 1 0 R >>\nstartxref\n");
+        pdf.extend_from_slice(format!("{xref_offset}\n").as_bytes());
+        pdf.extend_from_slice(b"%%EOF\n");
+        pdf
+    }
+
     // Helper to create a PDF with metadata
     fn create_pdf_with_metadata() -> Vec<u8> {
         let mut pdf = Vec::new();
@@ -2125,6 +2280,165 @@ mod tests {
         } else {
             panic!("Expected dictionary object");
         }
+    }
+
+    #[test]
+    fn decode_parms_resolves_indirect_jbig2_globals_inside_indirect_dictionary() {
+        let reader = PdfReader::new(Cursor::new(create_pdf_with_jbig2_globals())).unwrap();
+        let document = PdfDocument::new(reader);
+        let mut stream_dict = PdfDictionary::new();
+        stream_dict.insert("DecodeParms".into(), PdfObject::Reference(5, 0));
+
+        let resolved = document
+            .stream_dict_with_resolved_filters(&stream_dict)
+            .unwrap();
+        let Some(PdfObject::Dictionary(params)) = resolved.get("DecodeParms") else {
+            panic!("DecodeParms should resolve to a dictionary");
+        };
+        let Some(PdfObject::Stream(globals)) = params.get("JBIG2Globals") else {
+            panic!("JBIG2Globals should resolve to a stream");
+        };
+        assert!(globals.data.is_empty());
+    }
+
+    #[test]
+    fn decode_parms_accepts_an_indirect_null_like_a_direct_null() {
+        let reader = PdfReader::new(Cursor::new(create_pdf_with_jbig2_globals())).unwrap();
+        let document = PdfDocument::new(reader);
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+        );
+        dict.insert("DecodeParms".into(), PdfObject::Reference(6, 0));
+        let stream = PdfStream {
+            dict,
+            data: b"98>".to_vec(),
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 1).unwrap(),
+            [0x98]
+        );
+
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Array(PdfArray(vec![
+                PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+                PdfObject::Name(PdfName("RunLengthDecode".into())),
+            ])),
+        );
+        dict.insert(
+            "DecodeParms".into(),
+            PdfObject::Array(PdfArray(vec![PdfObject::Reference(6, 0), PdfObject::Null])),
+        );
+        let stream = PdfStream {
+            dict,
+            data: b"009880>".to_vec(),
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 3).unwrap(),
+            [0x98]
+        );
+    }
+
+    #[test]
+    fn ccitt_decode_parms_resolve_indirect_scalar_values() {
+        let reader = PdfReader::new(Cursor::new(create_pdf_with_jbig2_globals())).unwrap();
+        let document = PdfDocument::new(reader);
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(0));
+        params.insert("Columns".into(), PdfObject::Reference(10, 0));
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        params.insert("EndOfBlock".into(), PdfObject::Reference(11, 0));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        let stream = PdfStream {
+            dict,
+            data: vec![0b1001_1000],
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 1).unwrap(),
+            [0xff]
+        );
+        assert!(document.decode_stream_with_limit(&stream, 0).is_err());
+
+        let mut cyclic = stream.clone();
+        let PdfObject::Dictionary(params) = cyclic
+            .dict
+            .0
+            .get_mut(&PdfName("DecodeParms".into()))
+            .expect("DecodeParms must exist")
+        else {
+            panic!("DecodeParms must be a dictionary");
+        };
+        params.insert("Columns".into(), PdfObject::Reference(9, 0));
+        assert!(matches!(
+            document.decode_stream_with_limit(&cyclic, 1),
+            Err(ParseError::CircularReference)
+        ));
+
+        let PdfObject::Dictionary(params) = cyclic
+            .dict
+            .0
+            .get_mut(&PdfName("DecodeParms".into()))
+            .expect("DecodeParms must exist")
+        else {
+            panic!("DecodeParms must be a dictionary");
+        };
+        params.insert("Columns".into(), PdfObject::Reference(7, 0));
+        assert!(document.decode_stream_with_limit(&cyclic, 1).is_err());
+    }
+
+    #[test]
+    fn filter_resolves_indirect_name_and_array_entries() {
+        let reader = PdfReader::new(Cursor::new(create_pdf_with_jbig2_globals())).unwrap();
+        let document = PdfDocument::new(reader);
+        let mut dict = PdfDictionary::new();
+        dict.insert("Filter".into(), PdfObject::Reference(7, 0));
+        let stream = PdfStream {
+            dict,
+            data: b"98>".to_vec(),
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 1).unwrap(),
+            [0x98]
+        );
+
+        let mut dict = PdfDictionary::new();
+        dict.insert("Filter".into(), PdfObject::Reference(8, 0));
+        let stream = PdfStream {
+            dict,
+            data: b"009880>".to_vec(),
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 3).unwrap(),
+            [0x98]
+        );
+
+        for invalid_reference in [5, 6] {
+            let mut dict = PdfDictionary::new();
+            dict.insert("Filter".into(), PdfObject::Reference(invalid_reference, 0));
+            let stream = PdfStream {
+                dict,
+                data: b"98>".to_vec(),
+            };
+            assert!(document.decode_stream_with_limit(&stream, 1).is_err());
+        }
+        let mut dict = PdfDictionary::new();
+        dict.insert("Filter".into(), PdfObject::Reference(9, 0));
+        let stream = PdfStream {
+            dict,
+            data: b"98>".to_vec(),
+        };
+        assert!(matches!(
+            document.decode_stream_with_limit(&stream, 1),
+            Err(ParseError::CircularReference)
+        ));
     }
 
     #[test]

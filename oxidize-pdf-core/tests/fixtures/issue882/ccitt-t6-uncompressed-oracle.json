@@ -1,0 +1,167 @@
+{
+  "standard": "ITU-T T.6 (11/88) \u00a72.3.1/Table 4 and \u00a72.4.1.1",
+  "oracle": "independent flat-pixel Table 4 decoder in generate_ccitt_t6_uncompressed_oracle.py",
+  "vectors": [
+    {
+      "name": "five-whites-cross-two-rows",
+      "width": 4,
+      "rows": 2,
+      "words": [
+        "000001",
+        "1",
+        "0000000010"
+      ],
+      "encoded_hex": "03c18040020020",
+      "raster_hex": "0040"
+    },
+    {
+      "name": "exit-four-whites-cross-row",
+      "width": 4,
+      "rows": 2,
+      "words": [
+        "0001",
+        "000000000010"
+      ],
+      "encoded_hex": "03c40080040040",
+      "raster_hex": "1000"
+    },
+    {
+      "name": "five-whites-cross-three-rows",
+      "width": 2,
+      "rows": 3,
+      "words": [
+        "000001",
+        "1",
+        "00000010"
+      ],
+      "encoded_hex": "03c18100080080",
+      "raster_hex": "000040"
+    },
+    {
+      "name": "every-image-pattern",
+      "width": 4,
+      "rows": 5,
+      "words": [
+        "1",
+        "01",
+        "001",
+        "0001",
+        "00001",
+        "000001",
+        "00000010"
+      ],
+      "encoded_hex": "03e9108204002002",
+      "raster_hex": "a040402000"
+    },
+    {
+      "name": "exit-0-whites-tag-0",
+      "width": 1,
+      "rows": 1,
+      "words": [
+        "1",
+        "00000010"
+      ],
+      "encoded_hex": "03e040020020",
+      "raster_hex": "80"
+    },
+    {
+      "name": "exit-0-whites-tag-1",
+      "width": 1,
+      "rows": 1,
+      "words": [
+        "1",
+        "00000011"
+      ],
+      "encoded_hex": "03e060020020",
+      "raster_hex": "80"
+    },
+    {
+      "name": "exit-1-whites-tag-0",
+      "width": 1,
+      "rows": 2,
+      "words": [
+        "1",
+        "000000010"
+      ],
+      "encoded_hex": "03e020010010",
+      "raster_hex": "8000"
+    },
+    {
+      "name": "exit-1-whites-tag-1",
+      "width": 1,
+      "rows": 2,
+      "words": [
+        "1",
+        "000000011"
+      ],
+      "encoded_hex": "03e030010010",
+      "raster_hex": "8000"
+    },
+    {
+      "name": "exit-2-whites-tag-0",
+      "width": 1,
+      "rows": 3,
+      "words": [
+        "1",
+        "0000000010"
+      ],
+      "encoded_hex": "03e010008008",
+      "raster_hex": "800000"
+    },
+    {
+      "name": "exit-2-whites-tag-1",
+      "width": 1,
+      "rows": 3,
+      "words": [
+        "1",
+        "0000000011"
+      ],
+      "encoded_hex": "03e018008008",
+      "raster_hex": "800000"
+    },
+    {
+      "name": "exit-3-whites-tag-0",
+      "width": 1,
+      "rows": 4,
+      "words": [
+        "1",
+        "00000000010"
+      ],
+      "encoded_hex": "03e008004004",
+      "raster_hex": "80000000"
+    },
+    {
+      "name": "exit-3-whites-tag-1",
+      "width": 1,
+      "rows": 4,
+      "words": [
+        "1",
+        "00000000011"
+      ],
+      "encoded_hex": "03e00c004004",
+      "raster_hex": "80000000"
+    },
+    {
+      "name": "exit-4-whites-tag-0",
+      "width": 1,
+      "rows": 5,
+      "words": [
+        "1",
+        "000000000010"
+      ],
+      "encoded_hex": "03e004002002",
+      "raster_hex": "8000000000"
+    },
+    {
+      "name": "exit-4-whites-tag-1",
+      "width": 1,
+      "rows": 5,
+      "words": [
+        "1",
+        "000000000011"
+      ],
+      "encoded_hex": "03e006002002",
+      "raster_hex": "8000000000"
+    }
+  ]
+}

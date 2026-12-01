@@ -19,6 +19,8 @@ use super::generic_region::{
     CombinationOperator, GenericRegionParams, Template,
 };
 use crate::parser::{ParseError, ParseResult};
+mod bounded;
+pub(crate) use bounded::{decode_halftone, decode_patterns};
 
 // ============================================================================
 // Pattern Dictionary - ITU-T T.88 Section 6.7
@@ -113,6 +115,11 @@ impl PatternDictFlags {
 
         let flags_byte = data[0];
         let uses_mmr = (flags_byte & 0x01) != 0;
+        if flags_byte & !0x07 != 0 || (uses_mmr && flags_byte & 0x06 != 0) {
+            return Err(ParseError::StreamDecodeError(
+                "Invalid pattern dictionary flags".to_string(),
+            ));
+        }
         let template_bits = (flags_byte >> 1) & 0x03;
         let template = match template_bits {
             0 => Template::Template0,
@@ -124,6 +131,11 @@ impl PatternDictFlags {
 
         let pattern_width = data[1];
         let pattern_height = data[2];
+        if pattern_width == 0 || pattern_height == 0 {
+            return Err(ParseError::StreamDecodeError(
+                "Pattern dictionary dimensions must be positive".to_string(),
+            ));
+        }
         let gray_max = u32::from_be_bytes([data[3], data[4], data[5], data[6]]);
 
         Ok(Self {
@@ -144,7 +156,9 @@ pub fn decode_pattern_dict(
     data: &[u8],
     flags: &PatternDictFlags,
 ) -> ParseResult<PatternDictionary> {
-    let num_patterns = (flags.gray_max + 1) as usize;
+    let num_patterns = flags.gray_max.checked_add(1).ok_or_else(|| {
+        ParseError::StreamDecodeError("Pattern dictionary pattern count overflows".to_string())
+    })? as usize;
     let pw = flags.pattern_width as u32;
     let ph = flags.pattern_height as u32;
 
@@ -240,14 +254,19 @@ impl Default for HalftoneRegionFlags {
 impl HalftoneRegionFlags {
     /// Parse flags from segment data
     pub fn from_bytes(data: &[u8]) -> ParseResult<Self> {
-        if data.len() < 17 {
+        if data.len() < 21 {
             return Err(ParseError::StreamDecodeError(
-                "Halftone region flags require at least 17 bytes".to_string(),
+                "Halftone region header requires 21 bytes".to_string(),
             ));
         }
 
         let flags_byte = data[0];
         let uses_mmr = (flags_byte & 0x01) != 0;
+        if uses_mmr && flags_byte & 0x0e != 0 {
+            return Err(ParseError::StreamDecodeError(
+                "MMR halftone requires template 0 and skip disabled".to_string(),
+            ));
+        }
         let template_bits = (flags_byte >> 1) & 0x03;
         let template = match template_bits {
             0 => Template::Template0,
@@ -258,8 +277,9 @@ impl HalftoneRegionFlags {
         };
         let enable_skip = (flags_byte & 0x08) != 0;
         let combo_bits = (flags_byte >> 4) & 0x07;
-        let combination_operator =
-            CombinationOperator::from_u8(combo_bits).unwrap_or(CombinationOperator::Or);
+        let combination_operator = CombinationOperator::from_u8(combo_bits).ok_or_else(|| {
+            ParseError::StreamDecodeError("Invalid halftone combination operator".to_string())
+        })?;
         let default_pixel = (flags_byte >> 7) & 0x01;
 
         let grid_width = u32::from_be_bytes([data[1], data[2], data[3], data[4]]);
@@ -267,16 +287,8 @@ impl HalftoneRegionFlags {
         let grid_offset_x = i32::from_be_bytes([data[9], data[10], data[11], data[12]]);
         let grid_offset_y = i32::from_be_bytes([data[13], data[14], data[15], data[16]]);
 
-        let grid_vector_x = if data.len() >= 19 {
-            u16::from_be_bytes([data[17], data[18]])
-        } else {
-            0
-        };
-        let grid_vector_y = if data.len() >= 21 {
-            u16::from_be_bytes([data[19], data[20]])
-        } else {
-            0
-        };
+        let grid_vector_x = u16::from_be_bytes([data[17], data[18]]);
+        let grid_vector_y = u16::from_be_bytes([data[19], data[20]]);
 
         Ok(Self {
             uses_mmr,
@@ -435,6 +447,7 @@ mod tests {
     fn test_pattern_dict_flags_mmr() {
         let mut data = vec![0u8; 7];
         data[0] = 0x01; // MMR enabled
+        data[1..3].copy_from_slice(&[1, 1]);
 
         let flags = PatternDictFlags::from_bytes(&data).unwrap();
         assert!(flags.uses_mmr);
@@ -444,6 +457,7 @@ mod tests {
     fn test_pattern_dict_flags_template() {
         let mut data = vec![0u8; 7];
         data[0] = 0x06; // template = 3 (bits 1-2 = 11)
+        data[1..3].copy_from_slice(&[1, 1]);
 
         let flags = PatternDictFlags::from_bytes(&data).unwrap();
         assert_eq!(flags.template, Template::Template3);
@@ -454,6 +468,43 @@ mod tests {
         let data = vec![0u8; 3];
         let result = PatternDictFlags::from_bytes(&data);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn pattern_dictionary_flags_reject_reserved_bits_and_zero_dimensions() {
+        for flags in [0x08, 0x80, 0x03, 0x07] {
+            let header = [flags, 1, 1, 0, 0, 0, 0];
+            assert!(
+                PatternDictFlags::from_bytes(&header).is_err(),
+                "accepted invalid flags {flags:#04x}"
+            );
+        }
+        for header in [[0, 0, 1, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0, 0]] {
+            assert!(PatternDictFlags::from_bytes(&header).is_err());
+        }
+    }
+
+    #[test]
+    fn halftone_header_requires_both_grid_vector_components() {
+        for length in 17..21 {
+            assert!(
+                HalftoneRegionFlags::from_bytes(&vec![0; length]).is_err(),
+                "accepted truncated header of {length} bytes"
+            );
+        }
+        assert!(HalftoneRegionFlags::from_bytes(&[0; 21]).is_ok());
+    }
+
+    #[test]
+    fn halftone_header_rejects_reserved_operators_and_mmr_bits() {
+        for flags in [0x50, 0x60, 0x70, 0x03, 0x09] {
+            let mut header = [0; 21];
+            header[0] = flags;
+            assert!(
+                HalftoneRegionFlags::from_bytes(&header).is_err(),
+                "accepted invalid flags {flags:#04x}"
+            );
+        }
     }
 
     #[test]
@@ -491,6 +542,17 @@ mod tests {
         assert_eq!(dict.pattern_count(), 1);
         assert_eq!(dict.get_pattern(0).unwrap().width(), 8);
         assert_eq!(dict.get_pattern(0).unwrap().height(), 8);
+    }
+
+    #[test]
+    fn pattern_dictionary_rejects_gray_max_that_overflows_pattern_count() {
+        let flags = PatternDictFlags {
+            gray_max: u32::MAX,
+            pattern_width: 1,
+            pattern_height: 1,
+            ..PatternDictFlags::default()
+        };
+        assert!(decode_pattern_dict(&[], &flags).is_err());
     }
 
     #[test]

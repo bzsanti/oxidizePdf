@@ -2,13 +2,14 @@
 
 Issue: #666 — test(text): build normative encoding and glyph-spacing contract batteries — https://github.com/bzsanti/oxidizePdf/issues/666
 
-Responsable: Codex / mantenimiento. Prioridad P1. Estado: implementación, QR y CI
-completados; integración pendiente en PR #681. Autorización del usuario: 2026-10-01. Base de
+Responsable: Codex / mantenimiento. Prioridad original P1. Estado verificado
+el 2026-11-21: implementación, QR y CI completados; PR #681 integrado en
+`develop` y `main` (`9c3f4b57`). Autorización del usuario: 2026-10-01. Base de
 caracterización: develop `48d8b8f8bbf08b2976fd739e6c2462c9552a3cc6`.
 PR #664: `70f28714e2ef7115c0f0898d47a3af6cae3de953`;
 PR #665: `c7031f7645d947de03264485c8e38c4452feebe3`.
 
-## Estado vigente — 2026-10-05
+## Estado al cierre del trabajo — 2026-10-05 (histórico)
 
 Las 46/46 filas de fuentes, codificaciones, CMaps, repertorios, cadenas y
 espaciado/salidas están validadas, en secuencia y con QR resuelto. T4 y T5
@@ -21,10 +22,10 @@ aprobados y dos jobs programados omitidos en PR; matriz nativa 12/12 aprobada
 Corpus manual 37382367497 aprobado, incluido el job nocturno T2/T3 y contenido.
 Evidencia y aceptación: `../reports/2026-10-05-t5-review.md` y su directorio.
 
-#666 sigue abierta para integración del [PR #681](https://github.com/bzsanti/oxidizePdf/pull/681).
-Merge y release están excluidos de esta tarea. TASKS.md es el seguimiento diario.
-Las entradas inferiores son históricas; no sustituyen este estado final.
-La instrucción vigente permite corregir regresiones sobre la marcha bajo #666.
+El [PR #681](https://github.com/bzsanti/oxidizePdf/pull/681) estaba pendiente
+de integración al redactar este cierre; se fusionó después. Merge y release
+quedaban fuera de esta tarea. Las entradas inferiores conservan su contexto
+histórico.
 
 ## Base vigente al cierre — 2026-10-01
 

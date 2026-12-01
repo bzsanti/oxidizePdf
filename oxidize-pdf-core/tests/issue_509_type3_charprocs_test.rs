@@ -174,7 +174,7 @@ fn bounded_decode_rejects_filters_without_a_bounded_decoder() {
     let mut dict = PdfDictionary::new();
     dict.insert(
         "Filter".into(),
-        PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        PdfObject::Name(PdfName("DCTDecode".into())),
     );
     let stream = PdfStream {
         dict,

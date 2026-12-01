@@ -18,13 +18,18 @@
 
 pub mod bitstream;
 pub mod ccitt;
+pub(crate) mod ccitt_bounded;
 pub mod dct;
+pub(crate) mod decode_budget;
+mod generic_bounded;
 pub mod generic_region;
 pub mod halftone_region;
 pub mod huffman;
+mod huffman_bounded;
 pub mod jbig2;
 pub mod mq_coder;
 pub mod page_buffer;
+mod refinement_bounded;
 pub mod symbol_dict;
 pub mod text_region;
 
