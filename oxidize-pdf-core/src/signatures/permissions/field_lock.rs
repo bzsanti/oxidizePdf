@@ -3,7 +3,7 @@
 use super::{
     enforce_permission, ensure_definition_is_signed, ensure_docmdp_allowed, invalid_policy,
     resolve_array, resolve_dictionary, resolve_object, validate_certification_signature,
-    DocMdpPermission, IncrementalModification,
+    DocMdpPermission, IncrementalModification, PermissionSource,
 };
 use crate::error::PdfError;
 use crate::parser::{PdfDictionary, PdfObject, PdfReader};
@@ -149,5 +149,5 @@ fn enforce_field<R: Read + Seek>(
             ensure_definition_is_signed(reader, reference, &range)?;
         }
     }
-    enforce_permission(modification, permission)
+    enforce_permission(modification, permission, PermissionSource::SignedFieldLock)
 }

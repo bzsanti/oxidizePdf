@@ -29,6 +29,12 @@ enum DocMdpPermission {
     FormFillSignAndAnnotate,
 }
 
+#[derive(Clone, Copy)]
+enum PermissionSource {
+    DocMdp,
+    SignedFieldLock,
+}
+
 /// Enforce certification and signed field-lock permissions for an incremental edit.
 /// Historical signed restrictions remain effective after later field replacements.
 pub(crate) fn ensure_modification_allowed<R: Read + Seek>(
@@ -108,7 +114,7 @@ fn ensure_docmdp_allowed<R: Read + Seek>(
                     "catalog /Perms and discovered DocMDP transforms are inconsistent",
                 ));
             }
-            enforce_permission(modification, discovered[0].1)
+            enforce_permission(modification, discovered[0].1, PermissionSource::DocMdp)
         }
     }
 }
@@ -450,6 +456,7 @@ fn resolve_object<R: Read + Seek>(
 fn enforce_permission(
     modification: IncrementalModification,
     permission: DocMdpPermission,
+    source: PermissionSource,
 ) -> Result<(), PdfError> {
     // ISO 32000-2 erratum #131: only the dedicated invisible timestamp path
     // qualifies. Generic object edits and approval signatures do not.
@@ -489,8 +496,12 @@ fn enforce_permission(
         IncrementalModification::GenericObjects => "editing arbitrary objects or catalog entries",
         IncrementalModification::TaggedStructure => "editing tagged-PDF structure",
     };
+    let policy = match source {
+        PermissionSource::DocMdp => format!("DocMDP {description}"),
+        PermissionSource::SignedFieldLock => format!("signature field /Lock /{description}"),
+    };
     Err(PdfError::PermissionDenied(format!(
-        "DocMDP {description} does not permit {edit}"
+        "{policy} does not permit {edit}"
     )))
 }
 
@@ -509,27 +520,32 @@ mod tests {
     fn permission_levels_classify_reusable_incremental_edits() {
         assert!(enforce_permission(
             IncrementalModification::FormFill,
-            DocMdpPermission::NoChanges
+            DocMdpPermission::NoChanges,
+            PermissionSource::DocMdp,
         )
         .is_err());
         assert!(enforce_permission(
             IncrementalModification::FormFill,
-            DocMdpPermission::FormFillAndSign
+            DocMdpPermission::FormFillAndSign,
+            PermissionSource::DocMdp,
         )
         .is_ok());
         assert!(enforce_permission(
             IncrementalModification::AddSignature,
-            DocMdpPermission::FormFillAndSign
+            DocMdpPermission::FormFillAndSign,
+            PermissionSource::DocMdp,
         )
         .is_ok());
         assert!(enforce_permission(
             IncrementalModification::AddAnnotation,
-            DocMdpPermission::FormFillAndSign
+            DocMdpPermission::FormFillAndSign,
+            PermissionSource::DocMdp,
         )
         .is_err());
         assert!(enforce_permission(
             IncrementalModification::AddAnnotation,
-            DocMdpPermission::FormFillSignAndAnnotate
+            DocMdpPermission::FormFillSignAndAnnotate,
+            PermissionSource::DocMdp,
         )
         .is_ok());
     }
@@ -541,9 +557,12 @@ mod tests {
             DocMdpPermission::FormFillAndSign,
             DocMdpPermission::FormFillSignAndAnnotate,
         ] {
-            assert!(
-                enforce_permission(IncrementalModification::PageTreeReorder, permission).is_err()
-            );
+            assert!(enforce_permission(
+                IncrementalModification::PageTreeReorder,
+                permission,
+                PermissionSource::DocMdp,
+            )
+            .is_err());
         }
     }
 
@@ -554,9 +573,12 @@ mod tests {
             DocMdpPermission::FormFillAndSign,
             DocMdpPermission::FormFillSignAndAnnotate,
         ] {
-            assert!(
-                enforce_permission(IncrementalModification::PageTreeMutation, permission).is_err()
-            );
+            assert!(enforce_permission(
+                IncrementalModification::PageTreeMutation,
+                permission,
+                PermissionSource::DocMdp,
+            )
+            .is_err());
         }
     }
 
@@ -567,7 +589,12 @@ mod tests {
             DocMdpPermission::FormFillAndSign,
             DocMdpPermission::FormFillSignAndAnnotate,
         ] {
-            assert!(enforce_permission(IncrementalModification::OcrTextLayer, permission).is_err());
+            assert!(enforce_permission(
+                IncrementalModification::OcrTextLayer,
+                permission,
+                PermissionSource::DocMdp,
+            )
+            .is_err());
         }
     }
 
@@ -578,9 +605,12 @@ mod tests {
             DocMdpPermission::FormFillAndSign,
             DocMdpPermission::FormFillSignAndAnnotate,
         ] {
-            assert!(
-                enforce_permission(IncrementalModification::TaggedStructure, permission).is_err()
-            );
+            assert!(enforce_permission(
+                IncrementalModification::TaggedStructure,
+                permission,
+                PermissionSource::DocMdp,
+            )
+            .is_err());
         }
     }
 }

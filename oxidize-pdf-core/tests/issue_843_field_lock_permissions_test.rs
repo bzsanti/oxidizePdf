@@ -2,7 +2,7 @@
 use oxidize_pdf::parser::PdfReader;
 use oxidize_pdf::signatures::{
     prepare_document_timestamp, prepare_incremental_signature, DocumentTimestampOptions,
-    SignaturePreparationOptions,
+    SignatureError, SignaturePreparationOptions,
 };
 use oxidize_pdf::writer::IncrementalObjectEditor;
 use std::io::Cursor;
@@ -37,10 +37,17 @@ fn approval(bytes: &[u8]) -> bool {
 #[test]
 fn signed_p1_denies_approval_without_docmdp() {
     let pdf = signed("/P 1");
-    assert!(
-        !approval(&pdf),
-        "signed field P=1 must prohibit a later approval signature"
-    );
+    let error =
+        prepare_incremental_signature(&pdf, &SignaturePreparationOptions::invisible("Second"))
+            .unwrap_err();
+    match error {
+        SignatureError::ParseError { message } => {
+            assert!(message.starts_with("Permission denied:"), "{message}");
+            assert!(message.contains("signature field /Lock /P=1"), "{message}");
+            assert!(!message.contains("DocMDP"), "{message}");
+        }
+        other => panic!("expected a permission denial, got {other}"),
+    }
 }
 
 #[test]
