@@ -1054,6 +1054,7 @@ impl<R: Read + Seek> PdfDocument<R> {
             let resolved_contents = self.resolve(contents)?;
 
             match &resolved_contents {
+                PdfObject::Null => {}
                 PdfObject::Stream(stream) => {
                     streams.push(self.decode_stream(stream)?);
                 }
