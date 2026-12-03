@@ -25,7 +25,7 @@ Se hicieron dos pasadas: reconstrucción de contratos y contraejemplos, seguida 
 | Compatibilidad de enum público | `CidCollection` → consumidor externo con match exhaustivo | E0004 al añadir Kr. Demostrado; decisión de versionado/migración pendiente. |
 | Regresión ordinaria | Seis targets Rust + unittest Python | 69/69 y 13/13 verdes; Clippy y formato pasan. No sustituyen las sondas rojas. |
 
-Las diez sondas adicionales dieron **1 PASS / 9 FAIL**, agrupadas en siete hallazgos funcionales; no son nueve defectos independientes. La mutación NaN dio **9 PASS** y demuestra un falso positivo. Comandos y código: [probe-command.json](2026-10-04-issue-666-qr-evidence/probe-command.json), [probe.rs](2026-10-04-issue-666-qr-evidence/probe.rs), [probe.log](2026-10-04-issue-666-qr-evidence/probe.log), [mutación NaN](2026-10-04-issue-666-qr-evidence/transform-nan-mutation.rs).
+Las diez sondas adicionales dieron **1 PASS / 9 FAIL**, agrupadas en siete hallazgos funcionales; no son nueve defectos independientes. La mutación NaN dio **9 PASS** y demuestra un falso positivo. Comandos y código: [probe-command.json](2026-10-04-issue-666-qr-evidence/probe-command.json), [probe.rs](2026-10-04-issue-666-qr-evidence/probe.rs), [mutación NaN](2026-10-04-issue-666-qr-evidence/transform-nan-mutation.rs). El log de la sonda permanece en el historial Git.
 
 La ejecución anterior del mismo código aportaba 7117 PASS / 0 FAIL / 3 omitidas y corpus de 1695 PDFs; se conserva como evidencia previa, no como una ejecución nueva del QR ni como validación de los casos ausentes. No se recalibraron baselines. No se ha probado todavía que una corrección elimine las sondas rojas.
 

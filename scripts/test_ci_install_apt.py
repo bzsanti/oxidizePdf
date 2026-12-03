@@ -49,11 +49,13 @@ if (failure == "preflight" and name == "curl") or (failure == "update" and sys.a
         self.assertEqual(calls[3][:4], ["sudo", "apt-get", "install", "-y"])
         self.assertEqual(calls[3][-3:], ["--no-install-recommends", "qpdf", "poppler-utils"])
 
-    def test_preflight_failure_never_changes_system(self):
+    def test_preflight_failure_uses_runner_default_mirror(self):
         status, calls = self.run_install("preflight")
-        self.assertEqual(status, 42)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(status, 0)
+        self.assertEqual(len(calls), 3)
         self.assertEqual(calls[0][0], "curl")
+        self.assertEqual(calls[1][:3], ["sudo", "apt-get", "update"])
+        self.assertEqual(calls[2][:4], ["sudo", "apt-get", "install", "-y"])
 
     def test_update_failure_never_installs(self):
         status, calls = self.run_install("update")

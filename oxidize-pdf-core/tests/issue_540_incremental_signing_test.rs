@@ -1,8 +1,8 @@
 use oxidize_pdf::parser::objects::{PdfDictionary, PdfObject, PdfString};
 use oxidize_pdf::signatures::{
     prepare_incremental_signature, prepare_incremental_signature_with_appearance,
-    CertificationPermission, FieldLock, SignatureAppearance, SignaturePreparationOptions,
-    SignatureRect, SignatureTarget, SignatureWatermark,
+    CertificationPermission, FieldLock, SignatureAppearance, SignatureError,
+    SignaturePreparationOptions, SignatureRect, SignatureTarget, SignatureWatermark,
 };
 use oxidize_pdf::{Document, Page};
 use std::process::Command;
@@ -408,11 +408,15 @@ fn docmdp_and_fieldmdp_are_enforced_on_later_signatures() {
         .unwrap()
         .finalize(deterministic_cms())
         .unwrap();
-    assert!(prepare_incremental_signature(
+    let error = prepare_incremental_signature(
         &certified,
-        &SignaturePreparationOptions::invisible("Approval")
+        &SignaturePreparationOptions::invisible("Approval"),
     )
-    .is_err());
+    .unwrap_err();
+    assert!(
+        matches!(&error, SignatureError::ParseError { message } if message.contains("DocMDP P=1")),
+        "{error}"
+    );
 
     let mut locked = SignaturePreparationOptions::invisible("Certification");
     locked.certification = Some(CertificationPermission::FormFillAndSign);

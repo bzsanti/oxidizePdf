@@ -1,0 +1,20 @@
+{
+  "standard": "ITU-T T.6 (11/88)",
+  "width": 40,
+  "generator": "fax 0.3.0 Encoder (MIT), pinned by Cargo.lock",
+  "oracle": "fax 0.3.0 decode_g4 (MIT); expected rows are source pixels",
+  "vectors": [
+    { "name": "vertical-v0", "clause": "2.2.3.2; Table 1/T.6", "black_runs": [[[12,20]], [[12,20]]], "encoded_hex": "240be0020020" },
+    { "name": "vertical-vr1", "clause": "2.2.3.2; Table 1/T.6", "black_runs": [[[12,20]], [[13,21]]], "encoded_hex": "240b6e002002" },
+    { "name": "vertical-vr2", "clause": "2.2.3.2; Table 1/T.6", "black_runs": [[[12,20]], [[14,22]]], "encoded_hex": "240b0c38008008" },
+    { "name": "vertical-vr3", "clause": "2.2.3.2; Table 1/T.6", "black_runs": [[[12,20]], [[15,23]]], "encoded_hex": "240b060e002002" },
+    { "name": "vertical-vl1", "clause": "2.2.3.2; Table 1/T.6", "black_runs": [[[12,20]], [[11,19]]], "encoded_hex": "240b4a002002" },
+    { "name": "vertical-vl2", "clause": "2.2.3.2; Table 1/T.6", "black_runs": [[[12,20]], [[10,18]]], "encoded_hex": "240b0828008008" },
+    { "name": "vertical-vl3", "clause": "2.2.3.2; Table 1/T.6", "black_runs": [[[12,20]], [[9,17]]], "encoded_hex": "240b040a002002" },
+    { "name": "pass-follow-up", "clause": "2.2.3.1; 2.2.4", "black_runs": [[[8,12]], [[20,24]]], "encoded_hex": "33713370010010" },
+    { "name": "horizontal-after-v0", "clause": "2.2.3.3; Table 1/T.6", "black_runs": [[[8,12]], [[8,20]]], "encoded_hex": "33790e20004004" },
+    { "name": "successive-reference-lines", "clause": "2.2.1; 2.2.4", "black_runs": [[[8,16]], [[10,18]], [[12,20]]], "encoded_hex": "33161870c380080080" },
+    { "name": "white-black-alternating-mixed-repeated", "clause": "2.2.1; 2.2.4", "black_runs": [[], [[0,40]], [[0,1],[2,3],[4,5],[6,7],[8,9],[10,11],[12,13],[14,15],[16,17],[18,19],[20,21],[22,23],[24,25],[26,27],[28,29],[30,31],[32,33],[34,35],[36,37],[38,39]], [[3,32]], [[2,5],[7,9],[10,12],[15,16]], []], "encoded_hex": "93506c9439439439439439439439439439439439439439439439439439438209458888888888888b111a339c73c14a044460020020" }
+  ],
+  "provenance": "Hand-selected bilevel rows target the stated T.6 mode rules; compressed bytes were generated once with the independent fax crate and frozen here. No text or tables from the ITU recommendation are reproduced. sha256 is recorded in the issue 882 coverage audit."
+}

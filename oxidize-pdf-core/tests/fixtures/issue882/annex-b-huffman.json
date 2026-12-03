@@ -1,0 +1,3523 @@
+{
+  "source": "https://www.itu.int/rec/T-REC-T.88-201808-I/en",
+  "spec_text_sha256": "0caacf3891e7b059ef8090ec96029768b2621aa366ce4b37a3a56f743ec475c6",
+  "method": "Direct normative prefix/extra-bit extraction; endpoints, midpoint and Annex B.2 domain boundaries per row; no product code read",
+  "errata_note": "B.7 printed -64..-32 is inconsistent with its five-bit VAL+64 encoding; use the equation (-64..-33)",
+  "tables": [
+    {
+      "table": 1,
+      "rows": [
+        {
+          "printed_range": "0 . . . 15",
+          "prefix": "0",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "16 . . . 271",
+          "prefix": "10",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "272 . . . 65807",
+          "prefix": "110",
+          "extra_bits": 16
+        },
+        {
+          "printed_range": "65808 . . . ",
+          "prefix": "111",
+          "extra_bits": 32
+        }
+      ],
+      "cases": [
+        {
+          "bits": "00000",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "01000",
+          "expected": 8,
+          "valid_table_value": true
+        },
+        {
+          "bits": "01111",
+          "expected": 15,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1000000000",
+          "expected": 16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1010000000",
+          "expected": 144,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1011111111",
+          "expected": 271,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100000000000000000",
+          "expected": 272,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101000000000000000",
+          "expected": 33040,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101111111111111111",
+          "expected": 65807,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11100000000000000000000000000000000",
+          "expected": 65808,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101111111111111101111111011101111",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101111111111111101111111011110000",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11101111111111111101111111011110001",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11110000000000000000000000000000000",
+          "expected": 2147549456,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111111111111111111111111111111",
+          "expected": 4295033103,
+          "valid_table_value": false
+        }
+      ]
+    },
+    {
+      "table": 2,
+      "rows": [
+        {
+          "printed_range": "0",
+          "prefix": "0",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "1",
+          "prefix": "10",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "2",
+          "prefix": "110",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "3 . . . 10",
+          "prefix": "1110",
+          "extra_bits": 3
+        },
+        {
+          "printed_range": "11 . . . 74",
+          "prefix": "11110",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "75 . . . ",
+          "prefix": "111110",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "OOB",
+          "prefix": "111111",
+          "extra_bits": 0
+        }
+      ],
+      "cases": [
+        {
+          "bits": "0",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110000",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110100",
+          "expected": 7,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110111",
+          "expected": 10,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110000000",
+          "expected": 11,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110100000",
+          "expected": 43,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110111111",
+          "expected": 74,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111000000000000000000000000000000000",
+          "expected": 75,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001111111111111111111111110110100",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001111111111111111111111110110101",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111001111111111111111111111110110110",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111010000000000000000000000000000000",
+          "expected": 2147483723,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111011111111111111111111111111111111",
+          "expected": 4294967370,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111",
+          "expected": null,
+          "valid_table_value": true
+        }
+      ]
+    },
+    {
+      "table": 3,
+      "rows": [
+        {
+          "printed_range": "–256 . . . –1",
+          "prefix": "11111110",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "0",
+          "prefix": "0",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "1",
+          "prefix": "10",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "2",
+          "prefix": "110",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "3 . . . 10",
+          "prefix": "1110",
+          "extra_bits": 3
+        },
+        {
+          "printed_range": "11 . . . 74",
+          "prefix": "11110",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "– . . . –257",
+          "prefix": "11111111",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "75 . . . ",
+          "prefix": "1111110",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "OOB",
+          "prefix": "111110",
+          "extra_bits": 0
+        }
+      ],
+      "cases": [
+        {
+          "bits": "1111111000000000",
+          "expected": -256,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111010000000",
+          "expected": -128,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111011111111",
+          "expected": -1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110000",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110100",
+          "expected": 7,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110111",
+          "expected": 10,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110000000",
+          "expected": 11,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110100000",
+          "expected": 43,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110111111",
+          "expected": 74,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111100000000000000000000000000000000",
+          "expected": -257,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111101111111111111111111111011111110",
+          "expected": -2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111101111111111111111111111011111111",
+          "expected": -2147483648,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111101111111111111111111111100000000",
+          "expected": -2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111110000000000000000000000000000000",
+          "expected": -2147483905,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111111111111111111111111111111111111",
+          "expected": -4294967552,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111000000000000000000000000000000000",
+          "expected": 75,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111001111111111111111111111110110100",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111001111111111111111111111110110101",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111001111111111111111111111110110110",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111010000000000000000000000000000000",
+          "expected": 2147483723,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111011111111111111111111111111111111",
+          "expected": 4294967370,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111110",
+          "expected": null,
+          "valid_table_value": true
+        }
+      ]
+    },
+    {
+      "table": 4,
+      "rows": [
+        {
+          "printed_range": "1",
+          "prefix": "0",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "2",
+          "prefix": "10",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "3",
+          "prefix": "110",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "4 . . . 11",
+          "prefix": "1110",
+          "extra_bits": 3
+        },
+        {
+          "printed_range": "12 . . . 75",
+          "prefix": "11110",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "76 . . . ",
+          "prefix": "11111",
+          "extra_bits": 32
+        }
+      ],
+      "cases": [
+        {
+          "bits": "0",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110000",
+          "expected": 4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110100",
+          "expected": 8,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110111",
+          "expected": 11,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110000000",
+          "expected": 12,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110100000",
+          "expected": 44,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110111111",
+          "expected": 75,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111100000000000000000000000000000000",
+          "expected": 76,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101111111111111111111111110110011",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101111111111111111111111110110100",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111101111111111111111111111110110101",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111110000000000000000000000000000000",
+          "expected": 2147483724,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111111111111111111111111111111111",
+          "expected": 4294967371,
+          "valid_table_value": false
+        }
+      ]
+    },
+    {
+      "table": 5,
+      "rows": [
+        {
+          "printed_range": "–255 . . . 0",
+          "prefix": "1111110",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "1",
+          "prefix": "0",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "2",
+          "prefix": "10",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "3",
+          "prefix": "110",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "4 . . . 11",
+          "prefix": "1110",
+          "extra_bits": 3
+        },
+        {
+          "printed_range": "12 . . . 75",
+          "prefix": "11110",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "– . . . –256",
+          "prefix": "1111111",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "76 . . . ",
+          "prefix": "111110",
+          "extra_bits": 32
+        }
+      ],
+      "cases": [
+        {
+          "bits": "111111000000000",
+          "expected": -255,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111010000000",
+          "expected": -127,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111011111111",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110000",
+          "expected": 4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110100",
+          "expected": 8,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110111",
+          "expected": 11,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110000000",
+          "expected": 12,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110100000",
+          "expected": 44,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110111111",
+          "expected": 75,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111100000000000000000000000000000000",
+          "expected": -256,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101111111111111111111111011111111",
+          "expected": -2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101111111111111111111111100000000",
+          "expected": -2147483648,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101111111111111111111111100000001",
+          "expected": -2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111110000000000000000000000000000000",
+          "expected": -2147483904,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111111111111111111111111111111111111",
+          "expected": -4294967551,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111000000000000000000000000000000000",
+          "expected": 76,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001111111111111111111111110110011",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001111111111111111111111110110100",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111001111111111111111111111110110101",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111010000000000000000000000000000000",
+          "expected": 2147483724,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111011111111111111111111111111111111",
+          "expected": 4294967371,
+          "valid_table_value": false
+        }
+      ]
+    },
+    {
+      "table": 6,
+      "rows": [
+        {
+          "printed_range": "–2048 . . . –1025",
+          "prefix": "11100",
+          "extra_bits": 10
+        },
+        {
+          "printed_range": "–1024 . . . –513",
+          "prefix": "1000",
+          "extra_bits": 9
+        },
+        {
+          "printed_range": "–512 . . . –257",
+          "prefix": "1001",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "–256 . . . –129",
+          "prefix": "1010",
+          "extra_bits": 7
+        },
+        {
+          "printed_range": "–128 . . . –65",
+          "prefix": "11101",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "–64 . . . –33",
+          "prefix": "11110",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "–32 . . . –1",
+          "prefix": "1011",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "0 . . . 127",
+          "prefix": "00",
+          "extra_bits": 7
+        },
+        {
+          "printed_range": "128 . . . 255",
+          "prefix": "010",
+          "extra_bits": 7
+        },
+        {
+          "printed_range": "256 . . . 511",
+          "prefix": "011",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "512 . . . 1023",
+          "prefix": "1100",
+          "extra_bits": 9
+        },
+        {
+          "printed_range": "1024 . . . 2047",
+          "prefix": "1101",
+          "extra_bits": 10
+        },
+        {
+          "printed_range": "- . . . –2049",
+          "prefix": "111110",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "2048 . . . ",
+          "prefix": "111111",
+          "extra_bits": 32
+        }
+      ],
+      "cases": [
+        {
+          "bits": "111000000000000",
+          "expected": -2048,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111001000000000",
+          "expected": -1536,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111001111111111",
+          "expected": -1025,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1000000000000",
+          "expected": -1024,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1000100000000",
+          "expected": -768,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1000111111111",
+          "expected": -513,
+          "valid_table_value": true
+        },
+        {
+          "bits": "100100000000",
+          "expected": -512,
+          "valid_table_value": true
+        },
+        {
+          "bits": "100110000000",
+          "expected": -384,
+          "valid_table_value": true
+        },
+        {
+          "bits": "100111111111",
+          "expected": -257,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10100000000",
+          "expected": -256,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10101000000",
+          "expected": -192,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10101111111",
+          "expected": -129,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101000000",
+          "expected": -128,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101100000",
+          "expected": -96,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101111111",
+          "expected": -65,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111000000",
+          "expected": -64,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111010000",
+          "expected": -48,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111011111",
+          "expected": -33,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101100000",
+          "expected": -32,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101110000",
+          "expected": -16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101111111",
+          "expected": -1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "000000000",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "001000000",
+          "expected": 64,
+          "valid_table_value": true
+        },
+        {
+          "bits": "001111111",
+          "expected": 127,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0100000000",
+          "expected": 128,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0101000000",
+          "expected": 192,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0101111111",
+          "expected": 255,
+          "valid_table_value": true
+        },
+        {
+          "bits": "01100000000",
+          "expected": 256,
+          "valid_table_value": true
+        },
+        {
+          "bits": "01110000000",
+          "expected": 384,
+          "valid_table_value": true
+        },
+        {
+          "bits": "01111111111",
+          "expected": 511,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100000000000",
+          "expected": 512,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100100000000",
+          "expected": 768,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100111111111",
+          "expected": 1023,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11010000000000",
+          "expected": 1024,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011000000000",
+          "expected": 1536,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011111111111",
+          "expected": 2047,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111000000000000000000000000000000000",
+          "expected": -2049,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001111111111111111111011111111110",
+          "expected": -2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001111111111111111111011111111111",
+          "expected": -2147483648,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001111111111111111111100000000000",
+          "expected": -2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111010000000000000000000000000000000",
+          "expected": -2147485697,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111011111111111111111111111111111111",
+          "expected": -4294969344,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111100000000000000000000000000000000",
+          "expected": 2048,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111101111111111111111111011111111111",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111101111111111111111111100000000000",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111101111111111111111111100000000001",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111110000000000000000000000000000000",
+          "expected": 2147485696,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111111111111111111111111111111111",
+          "expected": 4294969343,
+          "valid_table_value": false
+        }
+      ]
+    },
+    {
+      "table": 7,
+      "rows": [
+        {
+          "printed_range": "–1024 . . . –513",
+          "prefix": "1000",
+          "extra_bits": 9
+        },
+        {
+          "printed_range": "–512 . . . –257",
+          "prefix": "000",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "–256 . . . –129",
+          "prefix": "1001",
+          "extra_bits": 7
+        },
+        {
+          "printed_range": "–128 . . . –65",
+          "prefix": "11010",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "–64 . . . –32",
+          "prefix": "11011",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "–32 . . . –1",
+          "prefix": "1010",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "0 . . . 31",
+          "prefix": "1011",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "32 . . . 63",
+          "prefix": "11100",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "64 . . . 127",
+          "prefix": "11101",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "128 . . . 255",
+          "prefix": "1100",
+          "extra_bits": 7
+        },
+        {
+          "printed_range": "256 . . . 511",
+          "prefix": "001",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "512 . . . 1023",
+          "prefix": "010",
+          "extra_bits": 9
+        },
+        {
+          "printed_range": "1024 . . . 2047",
+          "prefix": "011",
+          "extra_bits": 10
+        },
+        {
+          "printed_range": "– . . . –1025",
+          "prefix": "11110",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "2048 . . . ",
+          "prefix": "11111",
+          "extra_bits": 32
+        }
+      ],
+      "cases": [
+        {
+          "bits": "1000000000000",
+          "expected": -1024,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1000100000000",
+          "expected": -768,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1000111111111",
+          "expected": -513,
+          "valid_table_value": true
+        },
+        {
+          "bits": "00000000000",
+          "expected": -512,
+          "valid_table_value": true
+        },
+        {
+          "bits": "00010000000",
+          "expected": -384,
+          "valid_table_value": true
+        },
+        {
+          "bits": "00011111111",
+          "expected": -257,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10010000000",
+          "expected": -256,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10011000000",
+          "expected": -192,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10011111111",
+          "expected": -129,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11010000000",
+          "expected": -128,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11010100000",
+          "expected": -96,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11010111111",
+          "expected": -65,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101100000",
+          "expected": -64,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101110000",
+          "expected": -48,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101111111",
+          "expected": -33,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101000000",
+          "expected": -32,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101010000",
+          "expected": -16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101011111",
+          "expected": -1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101100000",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101110000",
+          "expected": 16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101111111",
+          "expected": 31,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110000000",
+          "expected": 32,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110010000",
+          "expected": 48,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110011111",
+          "expected": 63,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101000000",
+          "expected": 64,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101100000",
+          "expected": 96,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101111111",
+          "expected": 127,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11000000000",
+          "expected": 128,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11001000000",
+          "expected": 192,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11001111111",
+          "expected": 255,
+          "valid_table_value": true
+        },
+        {
+          "bits": "00100000000",
+          "expected": 256,
+          "valid_table_value": true
+        },
+        {
+          "bits": "00110000000",
+          "expected": 384,
+          "valid_table_value": true
+        },
+        {
+          "bits": "00111111111",
+          "expected": 511,
+          "valid_table_value": true
+        },
+        {
+          "bits": "010000000000",
+          "expected": 512,
+          "valid_table_value": true
+        },
+        {
+          "bits": "010100000000",
+          "expected": 768,
+          "valid_table_value": true
+        },
+        {
+          "bits": "010111111111",
+          "expected": 1023,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0110000000000",
+          "expected": 1024,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0111000000000",
+          "expected": 1536,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0111111111111",
+          "expected": 2047,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111000000000000000000000000000000000",
+          "expected": -1025,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111001111111111111111111101111111110",
+          "expected": -2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111001111111111111111111101111111111",
+          "expected": -2147483648,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111001111111111111111111110000000000",
+          "expected": -2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111010000000000000000000000000000000",
+          "expected": -2147484673,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111011111111111111111111111111111111",
+          "expected": -4294968320,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111100000000000000000000000000000000",
+          "expected": 2048,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101111111111111111111011111111111",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101111111111111111111100000000000",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111101111111111111111111100000000001",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111110000000000000000000000000000000",
+          "expected": 2147485696,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111111111111111111111111111111111",
+          "expected": 4294969343,
+          "valid_table_value": false
+        }
+      ]
+    },
+    {
+      "table": 8,
+      "rows": [
+        {
+          "printed_range": "–15 . . . –8",
+          "prefix": "11111100",
+          "extra_bits": 3
+        },
+        {
+          "printed_range": "–7 . . . –6",
+          "prefix": "111111100",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "–5 . . . –4",
+          "prefix": "11111101",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "–3",
+          "prefix": "111111101",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "–2",
+          "prefix": "1111100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "–1",
+          "prefix": "1010",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "0...1",
+          "prefix": "00",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "2",
+          "prefix": "11010",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "3",
+          "prefix": "111010",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "4 . . . 19",
+          "prefix": "100",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "20 . . . 21",
+          "prefix": "111011",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "22 . . . 37",
+          "prefix": "1011",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "38 . . . 69",
+          "prefix": "1100",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "70 . . . 133",
+          "prefix": "11011",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "134 . . . 261",
+          "prefix": "11100",
+          "extra_bits": 7
+        },
+        {
+          "printed_range": "262 . . . 389",
+          "prefix": "111100",
+          "extra_bits": 7
+        },
+        {
+          "printed_range": "390 . . . 645",
+          "prefix": "1111101",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "646 . . . 1669",
+          "prefix": "111101",
+          "extra_bits": 10
+        },
+        {
+          "printed_range": "– . . . –16",
+          "prefix": "111111110",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "1670 . . . ",
+          "prefix": "111111111",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "OOB",
+          "prefix": "01",
+          "extra_bits": 0
+        }
+      ],
+      "cases": [
+        {
+          "bits": "11111100000",
+          "expected": -15,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111100100",
+          "expected": -11,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111100111",
+          "expected": -8,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111000",
+          "expected": -7,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111001",
+          "expected": -6,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111010",
+          "expected": -5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111011",
+          "expected": -4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101",
+          "expected": -3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111100",
+          "expected": -2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1010",
+          "expected": -1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "000",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "001",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11010",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111010",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1000000",
+          "expected": 4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1001000",
+          "expected": 12,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1001111",
+          "expected": 19,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110110",
+          "expected": 20,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110111",
+          "expected": 21,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10110000",
+          "expected": 22,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10111000",
+          "expected": 30,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10111111",
+          "expected": 37,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110000000",
+          "expected": 38,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110010000",
+          "expected": 54,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110011111",
+          "expected": 69,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011000000",
+          "expected": 70,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011100000",
+          "expected": 102,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011111111",
+          "expected": 133,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111000000000",
+          "expected": 134,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111001000000",
+          "expected": 198,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111001111111",
+          "expected": 261,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111000000000",
+          "expected": 262,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111001000000",
+          "expected": 326,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111001111111",
+          "expected": 389,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110100000000",
+          "expected": 390,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110110000000",
+          "expected": 518,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110111111111",
+          "expected": 645,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111010000000000",
+          "expected": 646,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111011000000000",
+          "expected": 1158,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111011111111111",
+          "expected": 1669,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111000000000000000000000000000000000",
+          "expected": -16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111001111111111111111111111111101111",
+          "expected": -2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111001111111111111111111111111110000",
+          "expected": -2147483648,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111001111111111111111111111111110001",
+          "expected": -2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111010000000000000000000000000000000",
+          "expected": -2147483664,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111011111111111111111111111111111111",
+          "expected": -4294967311,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111100000000000000000000000000000000",
+          "expected": 1670,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111101111111111111111111100101111001",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111101111111111111111111100101111010",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111101111111111111111111100101111011",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111110000000000000000000000000000000",
+          "expected": 2147485318,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111111111111111111111111111111111111",
+          "expected": 4294968965,
+          "valid_table_value": false
+        },
+        {
+          "bits": "01",
+          "expected": null,
+          "valid_table_value": true
+        }
+      ]
+    },
+    {
+      "table": 9,
+      "rows": [
+        {
+          "printed_range": "–31 . . . –16",
+          "prefix": "11111100",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "–15 . . . –12",
+          "prefix": "111111100",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "–11 . . . –8",
+          "prefix": "11111101",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "–7 . . . –6",
+          "prefix": "111111101",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "–5 . . . –4",
+          "prefix": "1111100",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "–3 . . . –2",
+          "prefix": "1010",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "–1 . . . 0",
+          "prefix": "010",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "1...2",
+          "prefix": "011",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "3...4",
+          "prefix": "11010",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "5...6",
+          "prefix": "111010",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "7 . . . 38",
+          "prefix": "100",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "39 . . . 42",
+          "prefix": "111011",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "43 . . . 74",
+          "prefix": "1011",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "75 . . . 138",
+          "prefix": "1100",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "139 . . . 266",
+          "prefix": "11011",
+          "extra_bits": 7
+        },
+        {
+          "printed_range": "267 . . . 522",
+          "prefix": "11100",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "523 . . . 778",
+          "prefix": "111100",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "779 . . . 1290",
+          "prefix": "1111101",
+          "extra_bits": 9
+        },
+        {
+          "printed_range": "1291 . . . 3338",
+          "prefix": "111101",
+          "extra_bits": 11
+        },
+        {
+          "printed_range": "– . . . –32",
+          "prefix": "111111110",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "3339 . . . ",
+          "prefix": "111111111",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "OOB",
+          "prefix": "00",
+          "extra_bits": 0
+        }
+      ],
+      "cases": [
+        {
+          "bits": "111111000000",
+          "expected": -31,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111001000",
+          "expected": -23,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111001111",
+          "expected": -16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111110000",
+          "expected": -15,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111110010",
+          "expected": -13,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111110011",
+          "expected": -12,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111110100",
+          "expected": -11,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111110110",
+          "expected": -9,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111110111",
+          "expected": -8,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111010",
+          "expected": -7,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111011",
+          "expected": -6,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111000",
+          "expected": -5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001",
+          "expected": -4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10100",
+          "expected": -3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10101",
+          "expected": -2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0100",
+          "expected": -1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0101",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0110",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0111",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110100",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110101",
+          "expected": 4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110100",
+          "expected": 5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110101",
+          "expected": 6,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10000000",
+          "expected": 7,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10010000",
+          "expected": 23,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10011111",
+          "expected": 38,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101100",
+          "expected": 39,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101110",
+          "expected": 41,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101111",
+          "expected": 42,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101100000",
+          "expected": 43,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101110000",
+          "expected": 59,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101111111",
+          "expected": 74,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100000000",
+          "expected": 75,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100100000",
+          "expected": 107,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100111111",
+          "expected": 138,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110110000000",
+          "expected": 139,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110111000000",
+          "expected": 203,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110111111111",
+          "expected": 266,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110000000000",
+          "expected": 267,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110010000000",
+          "expected": 395,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110011111111",
+          "expected": 522,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110000000000",
+          "expected": 523,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110010000000",
+          "expected": 651,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110011111111",
+          "expected": 778,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101000000000",
+          "expected": 779,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101100000000",
+          "expected": 1035,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101111111111",
+          "expected": 1290,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110100000000000",
+          "expected": 1291,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110110000000000",
+          "expected": 2315,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110111111111111",
+          "expected": 3338,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111000000000000000000000000000000000",
+          "expected": -32,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111001111111111111111111111111011111",
+          "expected": -2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111001111111111111111111111111100000",
+          "expected": -2147483648,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111001111111111111111111111111100001",
+          "expected": -2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111010000000000000000000000000000000",
+          "expected": -2147483680,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111011111111111111111111111111111111",
+          "expected": -4294967327,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111100000000000000000000000000000000",
+          "expected": 3339,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111101111111111111111111001011110100",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111111101111111111111111111001011110101",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111101111111111111111111001011110110",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111110000000000000000000000000000000",
+          "expected": 2147486987,
+          "valid_table_value": false
+        },
+        {
+          "bits": "11111111111111111111111111111111111111111",
+          "expected": 4294970634,
+          "valid_table_value": false
+        },
+        {
+          "bits": "00",
+          "expected": null,
+          "valid_table_value": true
+        }
+      ]
+    },
+    {
+      "table": 10,
+      "rows": [
+        {
+          "printed_range": "–21 . . . –6",
+          "prefix": "1111010",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "–5",
+          "prefix": "11111100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "–4",
+          "prefix": "1111011",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "–3",
+          "prefix": "11000",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "–2 . . . 1",
+          "prefix": "00",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "2",
+          "prefix": "11001",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "3",
+          "prefix": "110110",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "4",
+          "prefix": "1111100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "5",
+          "prefix": "11111101",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "6 . . . 69",
+          "prefix": "01",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "70 . . . 101",
+          "prefix": "11010",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "102 . . . 133",
+          "prefix": "110111",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "134 . . . 197",
+          "prefix": "111000",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "198 . . . 325",
+          "prefix": "111001",
+          "extra_bits": 7
+        },
+        {
+          "printed_range": "326 . . . 581",
+          "prefix": "111010",
+          "extra_bits": 8
+        },
+        {
+          "printed_range": "582 . . . 1093",
+          "prefix": "111011",
+          "extra_bits": 9
+        },
+        {
+          "printed_range": "1094 . . . 2117",
+          "prefix": "111100",
+          "extra_bits": 10
+        },
+        {
+          "printed_range": "2118 . . . 4165",
+          "prefix": "1111101",
+          "extra_bits": 11
+        },
+        {
+          "printed_range": "– . . . –22",
+          "prefix": "11111110",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "4166 . . . ",
+          "prefix": "11111111",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "OOB",
+          "prefix": "10",
+          "extra_bits": 0
+        }
+      ],
+      "cases": [
+        {
+          "bits": "11110100000",
+          "expected": -21,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110101000",
+          "expected": -13,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110101111",
+          "expected": -6,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111100",
+          "expected": -5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111011",
+          "expected": -4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11000",
+          "expected": -3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0000",
+          "expected": -2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0010",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0011",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11001",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110110",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111100",
+          "expected": 4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111101",
+          "expected": 5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "01000000",
+          "expected": 6,
+          "valid_table_value": true
+        },
+        {
+          "bits": "01100000",
+          "expected": 38,
+          "valid_table_value": true
+        },
+        {
+          "bits": "01111111",
+          "expected": 69,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101000000",
+          "expected": 70,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101010000",
+          "expected": 86,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101011111",
+          "expected": 101,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011100000",
+          "expected": 102,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011110000",
+          "expected": 118,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011111111",
+          "expected": 133,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111000000000",
+          "expected": 134,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111000100000",
+          "expected": 166,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111000111111",
+          "expected": 197,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110010000000",
+          "expected": 198,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110011000000",
+          "expected": 262,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110011111111",
+          "expected": 325,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101000000000",
+          "expected": 326,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101010000000",
+          "expected": 454,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101011111111",
+          "expected": 581,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111011000000000",
+          "expected": 582,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111011100000000",
+          "expected": 838,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111011111111111",
+          "expected": 1093,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111000000000000",
+          "expected": 1094,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111001000000000",
+          "expected": 1606,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111001111111111",
+          "expected": 2117,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110100000000000",
+          "expected": 2118,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110110000000000",
+          "expected": 3142,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110111111111111",
+          "expected": 4165,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111000000000000000000000000000000000",
+          "expected": -22,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111001111111111111111111111111101001",
+          "expected": -2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111001111111111111111111111111101010",
+          "expected": -2147483648,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111001111111111111111111111111101011",
+          "expected": -2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111010000000000000000000000000000000",
+          "expected": -2147483670,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111011111111111111111111111111111111",
+          "expected": -4294967317,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111100000000000000000000000000000000",
+          "expected": 4166,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111101111111111111111110111110111001",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111101111111111111111110111110111010",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111101111111111111111110111110111011",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111110000000000000000000000000000000",
+          "expected": 2147487814,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111111111111111111111111111111111111",
+          "expected": 4294971461,
+          "valid_table_value": false
+        },
+        {
+          "bits": "10",
+          "expected": null,
+          "valid_table_value": true
+        }
+      ]
+    },
+    {
+      "table": 11,
+      "rows": [
+        {
+          "printed_range": "1",
+          "prefix": "0",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "2...3",
+          "prefix": "10",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "4",
+          "prefix": "1100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "5...6",
+          "prefix": "1101",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "7...8",
+          "prefix": "11100",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "9 . . . 12",
+          "prefix": "11101",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "13 . . . 16",
+          "prefix": "111100",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "17 . . . 20",
+          "prefix": "1111010",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "21 . . . 28",
+          "prefix": "1111011",
+          "extra_bits": 3
+        },
+        {
+          "printed_range": "29 . . . 44",
+          "prefix": "1111100",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "45 . . . 76",
+          "prefix": "1111101",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "77 . . . 140",
+          "prefix": "1111110",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "141 . . . ",
+          "prefix": "1111111",
+          "extra_bits": 32
+        }
+      ],
+      "cases": [
+        {
+          "bits": "0",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "100",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100",
+          "expected": 4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11010",
+          "expected": 5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011",
+          "expected": 6,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111000",
+          "expected": 7,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111001",
+          "expected": 8,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110100",
+          "expected": 9,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110110",
+          "expected": 11,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110111",
+          "expected": 12,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110000",
+          "expected": 13,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110010",
+          "expected": 15,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110011",
+          "expected": 16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111101000",
+          "expected": 17,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111101010",
+          "expected": 19,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111101011",
+          "expected": 20,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111011000",
+          "expected": 21,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111011100",
+          "expected": 25,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111011111",
+          "expected": 28,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111000000",
+          "expected": 29,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001000",
+          "expected": 37,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001111",
+          "expected": 44,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110100000",
+          "expected": 45,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110110000",
+          "expected": 61,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110111111",
+          "expected": 76,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111110000000",
+          "expected": 77,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111110100000",
+          "expected": 109,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111110111111",
+          "expected": 140,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111100000000000000000000000000000000",
+          "expected": 141,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101111111111111111111111101110010",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101111111111111111111111101110011",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111101111111111111111111111101110100",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111110000000000000000000000000000000",
+          "expected": 2147483789,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111111111111111111111111111111111111",
+          "expected": 4294967436,
+          "valid_table_value": false
+        }
+      ]
+    },
+    {
+      "table": 12,
+      "rows": [
+        {
+          "printed_range": "1",
+          "prefix": "0",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "2",
+          "prefix": "10",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "3...4",
+          "prefix": "110",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "5",
+          "prefix": "11100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "6...7",
+          "prefix": "11101",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "8...9",
+          "prefix": "111100",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "10",
+          "prefix": "1111010",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "11 . . . 12",
+          "prefix": "1111011",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "13 . . . 16",
+          "prefix": "1111100",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "17 . . . 24",
+          "prefix": "1111101",
+          "extra_bits": 3
+        },
+        {
+          "printed_range": "25 . . . 40",
+          "prefix": "1111110",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "41 . . . 72",
+          "prefix": "11111110",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "73 . . . ",
+          "prefix": "11111111",
+          "extra_bits": 32
+        }
+      ],
+      "cases": [
+        {
+          "bits": "0",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "10",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101",
+          "expected": 4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11100",
+          "expected": 5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111010",
+          "expected": 6,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111011",
+          "expected": 7,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111000",
+          "expected": 8,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111001",
+          "expected": 9,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111010",
+          "expected": 10,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110110",
+          "expected": 11,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110111",
+          "expected": 12,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110000",
+          "expected": 13,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110010",
+          "expected": 15,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111110011",
+          "expected": 16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101000",
+          "expected": 17,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101100",
+          "expected": 21,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111101111",
+          "expected": 24,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111100000",
+          "expected": 25,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111101000",
+          "expected": 33,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111101111",
+          "expected": 40,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111000000",
+          "expected": 41,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111010000",
+          "expected": 57,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111011111",
+          "expected": 72,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111100000000000000000000000000000000",
+          "expected": 73,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111101111111111111111111111110110110",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111111101111111111111111111111110110111",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111101111111111111111111111110111000",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111110000000000000000000000000000000",
+          "expected": 2147483721,
+          "valid_table_value": false
+        },
+        {
+          "bits": "1111111111111111111111111111111111111111",
+          "expected": 4294967368,
+          "valid_table_value": false
+        }
+      ]
+    },
+    {
+      "table": 13,
+      "rows": [
+        {
+          "printed_range": "1",
+          "prefix": "0",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "2",
+          "prefix": "100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "3",
+          "prefix": "1100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "4",
+          "prefix": "11100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "5...6",
+          "prefix": "1101",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "7 . . . 14",
+          "prefix": "101",
+          "extra_bits": 3
+        },
+        {
+          "printed_range": "15 . . . 16",
+          "prefix": "111010",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "17 . . . 20",
+          "prefix": "111011",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "21 . . . 28",
+          "prefix": "111100",
+          "extra_bits": 3
+        },
+        {
+          "printed_range": "29 . . . 44",
+          "prefix": "111101",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "45 . . . 76",
+          "prefix": "111110",
+          "extra_bits": 5
+        },
+        {
+          "printed_range": "77 . . . 140",
+          "prefix": "1111110",
+          "extra_bits": 6
+        },
+        {
+          "printed_range": "141 . . . ",
+          "prefix": "1111111",
+          "extra_bits": 32
+        }
+      ],
+      "cases": [
+        {
+          "bits": "0",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "100",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11100",
+          "expected": 4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11010",
+          "expected": 5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11011",
+          "expected": 6,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101000",
+          "expected": 7,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101100",
+          "expected": 11,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101111",
+          "expected": 14,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110100",
+          "expected": 15,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1110101",
+          "expected": 16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101100",
+          "expected": 17,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101110",
+          "expected": 19,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11101111",
+          "expected": 20,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111100000",
+          "expected": 21,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111100100",
+          "expected": 25,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111100111",
+          "expected": 28,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111010000",
+          "expected": 29,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111011000",
+          "expected": 37,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111011111",
+          "expected": 44,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111000000",
+          "expected": 45,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111010000",
+          "expected": 61,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111011111",
+          "expected": 76,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111110000000",
+          "expected": 77,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111110100000",
+          "expected": 109,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1111110111111",
+          "expected": 140,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111100000000000000000000000000000000",
+          "expected": 141,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101111111111111111111111101110010",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101111111111111111111111101110011",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111101111111111111111111111101110100",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111110000000000000000000000000000000",
+          "expected": 2147483789,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111111111111111111111111111111111111",
+          "expected": 4294967436,
+          "valid_table_value": false
+        }
+      ]
+    },
+    {
+      "table": 14,
+      "rows": [
+        {
+          "printed_range": "–2",
+          "prefix": "100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "–1",
+          "prefix": "101",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "0",
+          "prefix": "0",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "1",
+          "prefix": "110",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "2",
+          "prefix": "111",
+          "extra_bits": 0
+        }
+      ],
+      "cases": [
+        {
+          "bits": "100",
+          "expected": -2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101",
+          "expected": -1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "110",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111",
+          "expected": 2,
+          "valid_table_value": true
+        }
+      ]
+    },
+    {
+      "table": 15,
+      "rows": [
+        {
+          "printed_range": "–24 . . . –9",
+          "prefix": "1111100",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "–8 . . . –5",
+          "prefix": "111100",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "–4 . . . –3",
+          "prefix": "11100",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "–2",
+          "prefix": "1100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "–1",
+          "prefix": "100",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "0",
+          "prefix": "0",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "1",
+          "prefix": "101",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "2",
+          "prefix": "1101",
+          "extra_bits": 0
+        },
+        {
+          "printed_range": "3...4",
+          "prefix": "11101",
+          "extra_bits": 1
+        },
+        {
+          "printed_range": "5...8",
+          "prefix": "111101",
+          "extra_bits": 2
+        },
+        {
+          "printed_range": "9 . . . 24",
+          "prefix": "1111101",
+          "extra_bits": 4
+        },
+        {
+          "printed_range": "– . . . –25",
+          "prefix": "1111110",
+          "extra_bits": 32
+        },
+        {
+          "printed_range": "25 . . . ",
+          "prefix": "1111111",
+          "extra_bits": 32
+        }
+      ],
+      "cases": [
+        {
+          "bits": "11111000000",
+          "expected": -24,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001000",
+          "expected": -16,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111001111",
+          "expected": -9,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110000",
+          "expected": -8,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110010",
+          "expected": -6,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110011",
+          "expected": -5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111000",
+          "expected": -4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111001",
+          "expected": -3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1100",
+          "expected": -2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "100",
+          "expected": -1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "0",
+          "expected": 0,
+          "valid_table_value": true
+        },
+        {
+          "bits": "101",
+          "expected": 1,
+          "valid_table_value": true
+        },
+        {
+          "bits": "1101",
+          "expected": 2,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111010",
+          "expected": 3,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111011",
+          "expected": 4,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110100",
+          "expected": 5,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110110",
+          "expected": 7,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11110111",
+          "expected": 8,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111010000",
+          "expected": 9,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111011000",
+          "expected": 17,
+          "valid_table_value": true
+        },
+        {
+          "bits": "11111011111",
+          "expected": 24,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111000000000000000000000000000000000",
+          "expected": -25,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111001111111111111111111111111100110",
+          "expected": -2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111001111111111111111111111111100111",
+          "expected": -2147483648,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111001111111111111111111111111101000",
+          "expected": -2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111010000000000000000000000000000000",
+          "expected": -2147483673,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111011111111111111111111111111111111",
+          "expected": -4294967320,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111100000000000000000000000000000000",
+          "expected": 25,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101111111111111111111111111100110",
+          "expected": 2147483647,
+          "valid_table_value": true
+        },
+        {
+          "bits": "111111101111111111111111111111111100111",
+          "expected": 2147483648,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111101111111111111111111111111101000",
+          "expected": 2147483649,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111110000000000000000000000000000000",
+          "expected": 2147483673,
+          "valid_table_value": false
+        },
+        {
+          "bits": "111111111111111111111111111111111111111",
+          "expected": 4294967320,
+          "valid_table_value": false
+        }
+      ]
+    }
+  ]
+}

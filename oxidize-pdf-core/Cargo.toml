@@ -21,6 +21,7 @@ exclude = [
 ]
 
 [dependencies]
+fax = { version = "0.3.0", default-features = false }
 # Error handling
 thiserror = { workspace = true }
 
@@ -30,6 +31,7 @@ lazy_static = { workspace = true }
 
 # Compression (optional)
 flate2 = { workspace = true, optional = true }
+miniz_oxide = { version = "=0.8.9", optional = true }
 
 # Serialization
 serde = { workspace = true, features = ["derive"] }
@@ -440,7 +442,7 @@ path = "examples/line_chart_dashboard_test.rs"
 default = ["compression", "external-images"]
 
 # Basic features
-compression = ["dep:flate2"]
+compression = ["dep:flate2", "dep:miniz_oxide"]
 
 # Debug features
 verbose-debug = []  # Enable verbose debug logging (disabled by default for zero runtime cost)

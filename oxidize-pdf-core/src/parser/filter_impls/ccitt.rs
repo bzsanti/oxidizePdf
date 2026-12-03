@@ -4,7 +4,9 @@
 //! as used in PDF streams. Supports T.4 (Group 3) and T.6 (Group 4) algorithms.
 
 use crate::parser::objects::PdfDictionary;
-use crate::parser::{ParseError, ParseResult};
+#[cfg(test)]
+use crate::parser::ParseError;
+use crate::parser::ParseResult;
 
 /// CCITT compression types
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -119,12 +121,14 @@ impl CcittDecodeParams {
 }
 
 /// Bit reader for CCITT encoded data
+#[cfg(test)]
 struct BitReader<'a> {
     data: &'a [u8],
     byte_pos: usize,
     bit_pos: u8, // 0-7, position within current byte
 }
 
+#[cfg(test)]
 impl<'a> BitReader<'a> {
     fn new(data: &'a [u8]) -> Self {
         Self {
@@ -189,10 +193,12 @@ impl<'a> BitReader<'a> {
 }
 
 /// CCITT Group 3 one-dimensional (T.4) decoder
+#[cfg(test)]
 struct Group3OneDDecoder {
     params: CcittDecodeParams,
 }
 
+#[cfg(test)]
 impl Group3OneDDecoder {
     fn new(params: CcittDecodeParams) -> Self {
         Self { params }
@@ -442,10 +448,12 @@ impl Group3OneDDecoder {
 }
 
 /// CCITT Group 4 (T.6) decoder stub
+#[cfg(test)]
 struct Group4Decoder {
     params: CcittDecodeParams,
 }
 
+#[cfg(test)]
 impl Group4Decoder {
     fn new(params: CcittDecodeParams) -> Self {
         Self { params }
@@ -479,28 +487,7 @@ impl Group4Decoder {
 
 /// Main CCITT decode function
 pub fn decode_ccitt(data: &[u8], params: Option<&PdfDictionary>) -> ParseResult<Vec<u8>> {
-    let decode_params = if let Some(dict) = params {
-        CcittDecodeParams::from_dict(dict)
-    } else {
-        CcittDecodeParams::default()
-    };
-
-    match decode_params.k {
-        CcittK::Group3OneDimensional => {
-            let decoder = Group3OneDDecoder::new(decode_params);
-            decoder.decode(data)
-        }
-        CcittK::Group3TwoDimensional => {
-            // For now, fall back to 1-D decoding
-            // A full implementation would handle 2-D encoding
-            let decoder = Group3OneDDecoder::new(decode_params);
-            decoder.decode(data)
-        }
-        CcittK::Group4 => {
-            let decoder = Group4Decoder::new(decode_params);
-            decoder.decode(data)
-        }
-    }
+    super::ccitt_bounded::decode(data, params, 256 * 1024 * 1024)
 }
 
 #[cfg(test)]
@@ -571,29 +558,41 @@ mod tests {
 
     #[test]
     fn test_ccitt_decode_group4_basic() {
-        let data = vec![0xFF, 0x00, 0xFF, 0x00]; // Some test data
+        // Two Group 4 vertical-0 codes encode two all-white rows.
+        let data = [0b1100_0000];
         let mut dict = PdfDictionary::new();
         dict.insert("K".to_string(), PdfObject::Integer(-1)); // Group 4
         dict.insert("Columns".to_string(), PdfObject::Integer(16));
         dict.insert("Rows".to_string(), PdfObject::Integer(2));
+        dict.insert("EndOfBlock".to_string(), PdfObject::Boolean(false));
 
-        let result = decode_ccitt(&data, Some(&dict));
-        assert!(result.is_ok());
-
-        let decoded = result.unwrap();
-        assert_eq!(decoded.len(), 4); // 16 pixels * 2 rows / 8 bits per byte
+        assert_eq!(decode_ccitt(&data, Some(&dict)).unwrap(), [0xFF; 4]);
     }
 
     #[test]
     fn test_ccitt_decode_group3_basic() {
-        let data = vec![0x00, 0x01, 0xFF, 0xFE]; // Some test data
+        let data = [0b1001_1000]; // T.4 white run of eight pixels
         let mut dict = PdfDictionary::new();
         dict.insert("K".to_string(), PdfObject::Integer(0)); // Group 3, 1-D
         dict.insert("Columns".to_string(), PdfObject::Integer(8));
         dict.insert("Rows".to_string(), PdfObject::Integer(1));
+        dict.insert("EndOfBlock".to_string(), PdfObject::Boolean(false));
 
-        let result = decode_ccitt(&data, Some(&dict));
-        assert!(result.is_ok());
+        assert_eq!(decode_ccitt(&data, Some(&dict)).unwrap(), [0xFF]);
+    }
+
+    #[test]
+    fn test_group3_one_dimensional_white_run_length_eight() {
+        let mut dict = PdfDictionary::new();
+        dict.insert("K".into(), PdfObject::Integer(0));
+        dict.insert("Columns".into(), PdfObject::Integer(8));
+        dict.insert("Rows".into(), PdfObject::Integer(1));
+        dict.insert("EndOfBlock".into(), PdfObject::Boolean(false));
+
+        // T.4 white run length 8 is 10011; the remaining bits pad the byte.
+        let decoded = decode_ccitt(&[0b1001_1000], Some(&dict))
+            .expect("a complete white run must decode as one white row");
+        assert_eq!(decoded, [0xFF]);
     }
 
     #[test]
@@ -923,22 +922,21 @@ mod tests {
 
     #[test]
     fn test_decode_ccitt_group3_2d() {
-        let data = vec![0x00, 0x01, 0xFF, 0xFE];
+        // EOL + 1D tag + white run 8, then EOL + 2D tag + vertical 0.
+        let data = [0b0000_0000, 0b0001_1100, 0b1100_0000, 0b0000_0101];
         let mut dict = PdfDictionary::new();
-        dict.insert("K".to_string(), PdfObject::Integer(1)); // Group 3, 2-D
+        dict.insert("K".to_string(), PdfObject::Integer(2)); // 1D cadence every two rows
         dict.insert("Columns".to_string(), PdfObject::Integer(8));
-        dict.insert("Rows".to_string(), PdfObject::Integer(1));
+        dict.insert("Rows".to_string(), PdfObject::Integer(2));
+        dict.insert("EndOfLine".to_string(), PdfObject::Boolean(true));
+        dict.insert("EndOfBlock".to_string(), PdfObject::Boolean(false));
 
-        let result = decode_ccitt(&data, Some(&dict));
-        assert!(result.is_ok());
+        assert_eq!(decode_ccitt(&data, Some(&dict)).unwrap(), [0xFF; 2]);
     }
 
     #[test]
     fn test_decode_ccitt_empty_data() {
-        let data = vec![];
-        let result = decode_ccitt(&data, None);
-        assert!(result.is_ok());
-        assert!(result.unwrap().is_empty());
+        assert!(decode_ccitt(&[], None).is_err());
     }
 
     #[test]

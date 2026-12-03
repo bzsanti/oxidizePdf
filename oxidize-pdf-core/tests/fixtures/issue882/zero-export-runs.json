@@ -1,0 +1,33 @@
+{
+  "source": "ITU-T T.88 (2018) 6.5.10",
+  "method": "Nine legal zero-length IAEX runs followed by one exporting run",
+  "generator": "scripts/jbig2/generate_context_reuse.py",
+  "oracle": "ITU 2018 MQ encoder calibrated against H.2",
+  "reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0",
+  "codewords": {
+    "IADH": "0001",
+    "IADW": "0001",
+    "IADW_OOB": "1000",
+    "IAEX_0": "0000",
+    "IAEX_1": "0000",
+    "IAEX_2": "0000",
+    "IAEX_3": "0000",
+    "IAEX_4": "0000",
+    "IAEX_5": "0000",
+    "IAEX_6": "0000",
+    "IAEX_7": "0000",
+    "IAEX_8": "0000",
+    "IAEX_9": "0001"
+  },
+  "mq_sha256": "3ea20673babec6232b03cd10dc81c56dca24696bf1dba3b48fcc57d1609ad3f7",
+  "expected_dimensions": [
+    1,
+    1
+  ],
+  "expected_native_hex": "80",
+  "sha256": {
+    "globals": "f1322100099cc54a72cd60c2b96f853980fd142bae1f5669c0473e12c776fd58",
+    "page": "e7f9d3b4f259e232281f6b60bea240ed242c6ffccb89ffa7fa52e043239247d0"
+  },
+  "expected_pdf_hex": "7f"
+}

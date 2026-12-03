@@ -318,7 +318,14 @@ fn caller_limit_cannot_raise_the_absolute_flate_cap() {
             decode_stream(&bytes, &dictionary(), &ParseOptions::strict())
         };
         let error = expect_flate_error(result);
-        assert!(error.contains("limit of 268435456 bytes"), "{error}");
+        // The bounded path also counts filter dispatch against its Work cap.
+        // That cap can fire on the final allowed output byte; both limits
+        // prevent the caller from raising the 256 MiB absolute guard.
+        assert!(
+            error.contains("limit of 268435456 bytes")
+                || (bounded && error.contains("Work limit exceeded (268435456)")),
+            "{error}"
+        );
     }
 }
 
