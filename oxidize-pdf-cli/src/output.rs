@@ -20,7 +20,9 @@ pub fn with_new_output<T>(output: &Path, write: impl FnOnce(&Path) -> Result<T>)
         .with_context(|| format!("cannot prepare output in {}", parent.display()))?
         .into_temp_path();
     let result = write(&temporary)?;
-    fs::File::open(&temporary)
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&temporary)
         .and_then(|file| file.sync_all())
         .with_context(|| format!("cannot sync output for {}", output.display()))?;
     temporary.persist_noclobber(output).with_context(|| {
