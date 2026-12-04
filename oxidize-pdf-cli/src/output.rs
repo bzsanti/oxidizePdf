@@ -77,8 +77,25 @@ fn publish_directory_noclobber(source: &Path, output: &Path) -> std::io::Result<
 
 #[cfg(windows)]
 fn publish_directory_noclobber(source: &Path, output: &Path) -> std::io::Result<()> {
-    // Windows refuses to rename a directory onto an existing destination.
-    fs::rename(source, output)
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+
+    let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+    let output_wide: Vec<u16> = output.as_os_str().encode_wide().chain(Some(0)).collect();
+    // Omit MOVEFILE_REPLACE_EXISTING: an existing destination must fail.
+    // SAFETY: both UTF-16 paths are NUL-terminated and remain alive for the call.
+    let moved = unsafe {
+        MoveFileExW(
+            source_wide.as_ptr(),
+            output_wide.as_ptr(),
+            MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if moved == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(not(any(
