@@ -246,6 +246,21 @@ one-page uncertainty intervals of oxidize-pdf and pdf_oxide overlap. Serializati
 defaults and output sizes differ. See the
 [full comparison and reproducible protocol](docs/reports/2026-09-28-generation-performance.md).
 
+## Command-line tool
+
+The MIT-licensed `oxidize-pdf-cli` workspace crate installs the `oxidizePdf`
+executable. From a repository checkout:
+
+```bash
+cargo install --locked --path oxidize-pdf-cli
+oxidizePdf create --output hello.pdf --text "Hello, PDF"
+oxidizePdf info hello.pdf --json
+```
+
+See the [CLI guide](oxidize-pdf-cli/README.md) for text extraction, merge,
+split, rotation, page selection, and output safety. The CLI is not published
+to crates.io.
+
 ## Testing
 
 7,993 tests across unit, integration, and doc tests. 7-tier corpus (T0-T6) with 9,000+ PDFs.

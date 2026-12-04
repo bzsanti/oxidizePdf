@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "oxidize-pdf-core",
+    "oxidize-pdf-cli",
 ]
 exclude = [
     "lints",  # Dylint lints workspace (requires nightly)
