@@ -1759,6 +1759,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxidize-pdf-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "oxidize-pdf",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "oxidize-webpki"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

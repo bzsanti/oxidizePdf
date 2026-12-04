@@ -1,0 +1,54 @@
+name: CLI
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'oxidize-pdf-cli/**'
+      - 'oxidize-pdf-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/cli.yml'
+  push:
+    branches: [develop]
+    paths:
+      - 'oxidize-pdf-cli/**'
+      - 'oxidize-pdf-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/cli.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cli:
+    name: CLI build and PDF smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Cache compiled dependencies
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Install independent PDF validators
+        run: bash scripts/ci_install_apt.sh qpdf poppler-utils
+      - name: Require independent PDF validators
+        run: |
+          command -v qpdf
+          command -v pdfinfo
+          command -v pdftotext
+      - name: Check CLI formatting
+        run: rustfmt --edition 2021 --check oxidize-pdf-cli/src/*.rs oxidize-pdf-cli/tests/*.rs
+      - name: Check CLI Clippy
+        run: cargo clippy --locked -p oxidize-pdf-cli --all-targets -- -D warnings
+      - name: Build and test CLI
+        run: cargo test --locked -p oxidize-pdf-cli --all-targets
+      - name: Check installable binary name
+        run: |
+          cargo install --locked --path oxidize-pdf-cli --root "$RUNNER_TEMP/oxidize-pdf-cli"
+          "$RUNNER_TEMP/oxidize-pdf-cli/bin/oxidizePdf" --version

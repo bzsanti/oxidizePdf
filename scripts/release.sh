@@ -46,7 +46,7 @@ echo "📑 Verifying examples..."
 
 # Perform the release
 echo "📋 Creating release for $VERSION_BUMP version..."
-cargo release $VERSION_BUMP --execute
+cargo release --package oxidize-pdf "$VERSION_BUMP" --execute
 
 echo "✅ Release complete!"
 echo ""
