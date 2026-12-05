@@ -38,7 +38,7 @@ use crate::error::{PdfError, Result};
 use crate::parser::objects::{PdfDictionary, PdfName, PdfObject, PdfString};
 use crate::parser::PdfReader;
 use crate::text::TextEncoding;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
 use super::incremental_update::{format_real, write_dictionary, write_object};
@@ -64,6 +64,14 @@ impl<'a> IncrementalFormFiller<'a> {
     /// Fill multiple fields in a single incremental update (one parse, one
     /// appended section). Field names are fully qualified
     /// (e.g. `"address.street"`).
+    ///
+    /// # Errors
+    /// Enforces DocMDP and FieldMDP through the shared signature policy checks.
+    /// Returns [`PdfError::PermissionDenied`] when certification or field locks
+    /// forbid filling, or for a field whose effective `/Ff`
+    /// has ReadOnly set (including inherited flags). Malformed flag values or
+    /// inheritance return [`PdfError::InvalidStructure`]. A failed batch returns
+    /// no output; the original bytes are never modified.
     pub fn fill_many(&self, fields: &[(&str, &str)]) -> Result<Vec<u8>> {
         fill_many_impl(self.base_bytes, fields)
     }
@@ -111,9 +119,12 @@ fn resolve_acroform_fields(
         _ => Vec::new(),
     };
 
+    let version = reader
+        .effective_version()
+        .map_err(|e| PdfError::InvalidStructure(format!("read effective PDF version: {e}")))?;
     let mut out = HashMap::new();
     for (n, g) in field_refs {
-        collect_fields(reader, (n, g), "", &mut out, 0)?;
+        collect_fields(reader, (n, g), "", &mut out, 0, &version)?;
     }
     Ok(out)
 }
@@ -127,6 +138,7 @@ fn collect_fields(
     parent_prefix: &str,
     out: &mut HashMap<String, (u32, u16)>,
     depth: u8,
+    version: &crate::parser::header::PdfVersion,
 ) -> Result<()> {
     if depth >= MAX_FIELD_DEPTH {
         return Err(PdfError::InvalidStructure(
@@ -146,7 +158,7 @@ fn collect_fields(
     let partial = node
         .get("T")
         .and_then(|o| o.as_string())
-        .map(|s| s.to_text());
+        .map(|s| s.to_text_with_version(version));
 
     let full_name = match (&partial, parent_prefix.is_empty()) {
         (Some(t), true) => t.clone(),
@@ -181,10 +193,77 @@ fn collect_fields(
         }
     } else {
         for kid in kids {
-            collect_fields(reader, kid, &full_name, out, depth + 1)?;
+            collect_fields(reader, kid, &full_name, out, depth + 1, version)?;
         }
     }
     Ok(())
+}
+
+/// Resolve the nearest non-null /Ff through the field's /Parent chain.
+/// Flags are inherited as a whole integer, not ORed with ancestor flags.
+/// Malformed or cyclic inheritance cannot silently authorize a write.
+fn effective_field_flags(
+    reader: &mut PdfReader<Cursor<&[u8]>>,
+    field: &PdfDictionary,
+) -> Result<u32> {
+    let mut node = field.clone();
+    let mut parents = std::collections::HashSet::new();
+    for _ in 0..MAX_FIELD_DEPTH {
+        let mut flags = node.get("Ff").cloned().unwrap_or(PdfObject::Null);
+        let mut references = std::collections::HashSet::new();
+        while let PdfObject::Reference(n, g) = flags {
+            if references.len() >= usize::from(MAX_FIELD_DEPTH) || !references.insert((n, g)) {
+                return Err(PdfError::InvalidStructure(
+                    "cyclic or excessive /Ff references".into(),
+                ));
+            }
+            flags = reader
+                .get_object(n, g)
+                .map_err(|e| PdfError::InvalidStructure(format!("resolve /Ff: {e}")))?
+                .clone();
+        }
+        match flags {
+            PdfObject::Integer(value) => {
+                return u32::try_from(value).map_err(|_| {
+                    PdfError::InvalidStructure(
+                        "field /Ff must be an unsigned 32-bit integer".into(),
+                    )
+                })
+            }
+            PdfObject::Null => {}
+            _ => {
+                return Err(PdfError::InvalidStructure(
+                    "field /Ff must be an integer".into(),
+                ))
+            }
+        }
+        match node.get("Parent") {
+            None | Some(PdfObject::Null) => return Ok(0),
+            Some(PdfObject::Reference(n, g)) => {
+                if !parents.insert((*n, *g)) {
+                    return Err(PdfError::InvalidStructure(
+                        "cyclic field /Parent chain".into(),
+                    ));
+                }
+                node = reader
+                    .get_object(*n, *g)
+                    .map_err(|e| PdfError::InvalidStructure(format!("resolve field /Parent: {e}")))?
+                    .as_dict()
+                    .cloned()
+                    .ok_or_else(|| {
+                        PdfError::InvalidStructure("field /Parent is not a dictionary".into())
+                    })?;
+            }
+            _ => {
+                return Err(PdfError::InvalidStructure(
+                    "field /Parent must be an indirect reference".into(),
+                ))
+            }
+        }
+    }
+    Err(PdfError::InvalidStructure(
+        "field /Parent chain exceeds maximum depth".into(),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +279,16 @@ fn fill_many_impl(base_bytes: &[u8], fields: &[(&str, &str)]) -> Result<Vec<u8>>
             "incremental form fill is not supported on encrypted PDFs".to_string(),
         ));
     }
+
+    let catalog = reader
+        .catalog()
+        .map_err(|error| PdfError::InvalidStructure(format!("read catalog: {error}")))?
+        .clone();
+    crate::signatures::ensure_modification_allowed(
+        &mut reader,
+        &catalog,
+        crate::signatures::IncrementalModification::FormFill,
+    )?;
 
     // Base trailer facts needed for the appended trailer.
     let base_startxref = reader.trailer().xref_offset;
@@ -219,6 +308,25 @@ fn fill_many_impl(base_bytes: &[u8], fields: &[(&str, &str)]) -> Result<Vec<u8>>
     // Resolve field name -> object id (reusing the open reader, no second parse).
     let field_map = resolve_acroform_fields(&mut reader)?;
 
+    // A malformed field tree can expose one object under multiple names.
+    // Authorize every alias of the objects we will rewrite, not just the name
+    // supplied by the caller, so an alias cannot bypass a FieldMDP lock.
+    let target_objects: HashSet<_> = fields
+        .iter()
+        .map(|(name, _)| {
+            field_map
+                .get(*name)
+                .copied()
+                .ok_or_else(|| PdfError::FieldNotFound((*name).to_string()))
+        })
+        .collect::<Result<_>>()?;
+    let targets: Vec<_> = field_map
+        .iter()
+        .filter(|(_, reference)| target_objects.contains(reference))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    crate::signatures::ensure_field_modifications_allowed(&mut reader, &targets)?;
+
     // Build the set of modified objects. Duplicate field names (or distinct
     // names resolving to the same object id) collapse to a single rewrite
     // with the LAST value, so we never emit two objects for one id.
@@ -236,6 +344,11 @@ fn fill_many_impl(base_bytes: &[u8], fields: &[(&str, &str)]) -> Result<Vec<u8>>
             .ok_or_else(|| {
                 PdfError::InvalidStructure(format!("field {name} is not a dictionary"))
             })?;
+        if effective_field_flags(&mut reader, &field_dict)? & 1 != 0 {
+            return Err(PdfError::PermissionDenied(format!(
+                "field {name} is read-only"
+            )));
+        }
         field_dict.insert(
             "V".to_string(),
             PdfObject::String(PdfString(value.as_bytes().to_vec())),

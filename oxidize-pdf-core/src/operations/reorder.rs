@@ -80,7 +80,8 @@ impl PageMutationBatch {
 /// Objects affected by a planned or completed page-tree mutation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageMutationReport {
-    /// Existing indirect objects that will receive a new definition.
+    /// Existing indirect objects whose definition or cross-reference state changes.
+    /// Retired absent objects are listed using their original source generation.
     pub replaced_objects: Vec<(u32, u16)>,
     /// New indirect objects allocated by the revision.
     pub added_objects: Vec<(u32, u16)>,
@@ -317,6 +318,104 @@ pub fn mutate_pdf_pages_lossless<P: AsRef<Path>, Q: AsRef<Path>>(
     Ok(report)
 }
 
+/// Recover only derived tagged indexes/page keys, keeping the original page tree.
+/// The temporary revision may still lack author metadata and stays internal.
+pub(crate) fn recover_tagged_structure(base: &[u8]) -> Result<Vec<u8>, PdfError> {
+    recover_tagged_structure_with_inventory(base).map(|(bytes, _)| bytes)
+}
+
+pub(crate) fn recover_tagged_structure_with_inventory(
+    base: &[u8],
+) -> Result<(Vec<u8>, Vec<(u32, u16)>), PdfError> {
+    let mut reader = PdfReader::new(Cursor::new(base))?;
+    if reader.is_encrypted() {
+        return Err(PdfError::PermissionDenied(
+            "tagged preparation does not support encrypted PDFs".to_string(),
+        ));
+    }
+    let catalog = reader.catalog()?.clone();
+    ensure_modification_allowed(
+        &mut reader,
+        &catalog,
+        IncrementalModification::TaggedStructure,
+    )?;
+    let page_root = catalog
+        .get("Pages")
+        .and_then(PdfObject::as_reference)
+        .ok_or_else(|| invalid_lossless("catalog /Pages must be indirect"))?;
+    let structure_root = catalog
+        .get("StructTreeRoot")
+        .and_then(PdfObject::as_reference)
+        .ok_or_else(|| invalid_lossless("tagged preparation requires indirect /StructTreeRoot"))?;
+    let original_root = object_dictionary(&mut reader, structure_root, "structure root")?;
+    let index_ids: HashSet<_> = ["ParentTree", "IDTree"]
+        .iter()
+        .filter_map(|key| original_root.get(key).and_then(PdfObject::as_reference))
+        .collect();
+    let mut pages = Vec::new();
+    walk_page_tree(
+        &mut reader,
+        page_root,
+        None,
+        HashMap::new(),
+        &mut HashSet::new(),
+        &mut pages,
+        0,
+    )?;
+    let page_ids: HashSet<_> = pages.iter().map(|page| page.reference).collect();
+    let projection = super::tagged_split::recover(
+        &mut reader,
+        &catalog,
+        pages
+            .into_iter()
+            .map(|page| (page.reference, page.dictionary))
+            .collect(),
+    )?;
+    // Exact root-edge exemptions only: aliases of an absent index elsewhere
+    // must still fail, as must unrelated reachable malformed references.
+    reachable_from_catalog(&mut reader, &catalog, &projection.recovered)?;
+    let retired = unreachable_zero_offset_objects(
+        &mut reader,
+        &projection.recovered,
+        &projection.recovered_ids,
+    )?;
+    let mut update = IncrementalUpdate::from_base(base)?;
+    let mut changed: Vec<_> = projection.replacements.keys().copied().collect();
+    for id in retired {
+        update.retire_unreachable(id.0)?;
+        changed.push(id);
+    }
+    if let Some(xref) = update.pending_xref_stream_id() {
+        changed.push(xref);
+    }
+    changed.sort_unstable();
+    for (id, replacement) in projection.replacements {
+        if !index_ids.contains(&id) {
+            let mut before = object_dictionary(&mut reader, id, "recovery source")?;
+            let mut after = replacement
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| invalid_lossless("recovery replacement must be dictionary"))?;
+            let allowed: &[&str] = if id == structure_root {
+                &["ParentTree", "IDTree", "ParentTreeNextKey"]
+            } else if page_ids.contains(&id) {
+                &["StructParents"]
+            } else {
+                &[]
+            };
+            before.0.retain(|key, _| !allowed.contains(&key.0.as_str()));
+            after.0.retain(|key, _| !allowed.contains(&key.0.as_str()));
+            if before != after {
+                return Err(invalid_lossless(
+                    "tagged preparation would alter authoritative structure/content",
+                ));
+            }
+        }
+        update.replace(id, replacement)?;
+    }
+    Ok((update.finish()?, changed))
+}
+
 fn mutate_pdf_bytes_lossless(
     base: &[u8],
     batch: &PageMutationBatch,
@@ -395,6 +494,10 @@ fn mutate_pdf_bytes_lossless(
             _ => None,
         })
         .collect();
+    let retained_refs: HashSet<_> = retained
+        .iter()
+        .map(|&i| source_pages[i].reference)
+        .collect();
     let deleted_refs: HashSet<_> = source_pages
         .iter()
         .enumerate()
@@ -417,12 +520,7 @@ fn mutate_pdf_bytes_lossless(
                 .iter()
                 .map(|page| (page.reference, page.dictionary.clone()))
                 .collect(),
-            &source_pages
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| retained.contains(i))
-                .map(|(_, p)| p.reference)
-                .collect(),
+            &retained_refs,
         )?
     } else {
         super::tagged_split::Projection::default()
@@ -433,7 +531,7 @@ fn mutate_pdf_bytes_lossless(
     ensure_catalog_does_not_reference_deleted_pages(
         &mut reader,
         &catalog,
-        root_reference,
+        &visited,
         &deleted_refs,
         &projection.replacements,
     )?;
@@ -441,7 +539,7 @@ fn mutate_pdf_bytes_lossless(
         &mut reader,
         &source_pages,
         &retained,
-        root_reference,
+        &visited,
         &deleted_refs,
         &projection.replacements,
     )?;
@@ -458,11 +556,25 @@ fn mutate_pdf_bytes_lossless(
     let mut final_pages = Vec::with_capacity(planned.len());
     let mut validation_pages = Vec::with_capacity(planned.len());
     let mut replacements = HashSet::new();
+    if catalog.contains_key("StructTreeRoot") {
+        for id in unreachable_zero_offset_objects(
+            &mut reader,
+            &projection.recovered,
+            &projection.recovered_ids,
+        )? {
+            update.retire_unreachable(id.0)?;
+            replacements.insert(id);
+        }
+    }
     let mut preserved_source_refs = HashSet::new();
     replacements.insert(root_reference);
     let mut projected_ids: Vec<_> = projection.replacements.keys().copied().collect();
     projected_ids.sort_unstable();
     for id in projected_ids {
+        // Pages are written once below, after tag repair and page-tree edits.
+        if retained_refs.contains(&id) {
+            continue;
+        }
         update.replace(id, projection.replacements[&id].clone())?;
         replacements.insert(id);
     }
@@ -483,9 +595,16 @@ fn mutate_pdf_bytes_lossless(
                 rotation,
             } => {
                 let page = &source_pages[source_index];
-                let mut dictionary = page.dictionary.clone();
-                let mut changed = dictionary.get("Parent").and_then(PdfObject::as_reference)
-                    != Some(root_reference);
+                // Preserve reconstructed tag keys when flattening the page tree
+                // or applying rotation later in the same incremental update.
+                let mut dictionary = match projection.replacements.get(&page.reference) {
+                    Some(PdfObject::Dictionary(dictionary)) => dictionary.clone(),
+                    Some(_) => return Err(invalid_lossless("projected page is not a dictionary")),
+                    None => page.dictionary.clone(),
+                };
+                let mut changed = projection.replacements.contains_key(&page.reference)
+                    || dictionary.get("Parent").and_then(PdfObject::as_reference)
+                        != Some(root_reference);
                 dictionary.insert(
                     "Parent".to_string(),
                     PdfObject::Reference(root_reference.0, root_reference.1),
@@ -1176,6 +1295,49 @@ fn object_from_pending(added: &[((u32, u16), PdfObject)], id: (u32, u16)) -> Pdf
         .expect("new page dictionary was just queued")
 }
 
+/// Retire only unreadable, uncompressed zero-offset entries outside the live
+/// document graph. Walk every trailer value, not only /Root: /Info and custom
+/// references are authoritative too. Recovered index roots are excluded because
+/// the projection replaces their exact-generation definitions instead.
+fn unreachable_zero_offset_objects<R: Read + Seek>(
+    reader: &mut PdfReader<R>,
+    recovered: &HashMap<(u32, u16), PdfObject>,
+    repaired_ids: &HashSet<(u32, u16)>,
+) -> Result<Vec<(u32, u16)>, PdfError> {
+    let candidates: Vec<_> = reader
+        .object_references()
+        .into_iter()
+        .filter(|id| reader.object_storage_offset(id.0) == Some(0))
+        .collect();
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    if candidates.len() > MAX_CLONED_OBJECTS_PER_PAGE {
+        return Err(invalid_lossless("too many zero-offset xref entries"));
+    }
+    let trailer = reader.trailer().dict.clone();
+    let reachable = reachable_from_catalog(reader, &trailer, recovered)?;
+    let mut retired = Vec::new();
+    for id in candidates {
+        if reader.object_is_compressed(id.0) {
+            return Err(invalid_lossless(format!(
+                "cannot recover object {} {} in a missing object stream",
+                id.0, id.1
+            )));
+        }
+        // Root-edge recovery may have hidden this derived index from traversal;
+        // it receives a replacement and must never receive a free entry as well.
+        if repaired_ids.contains(&id)
+            || reachable.contains(&id)
+            || reader.get_object(id.0, id.1).is_ok()
+        {
+            continue;
+        }
+        retired.push(id);
+    }
+    Ok(retired)
+}
+
 fn reachable_from_catalog<R: Read + Seek>(
     reader: &mut PdfReader<R>,
     catalog: &PdfDictionary,
@@ -1306,7 +1468,7 @@ fn prospective_source_references<R: Read + Seek>(
 fn ensure_catalog_does_not_reference_deleted_pages<R: Read + Seek>(
     reader: &mut PdfReader<R>,
     catalog: &PdfDictionary,
-    page_root: (u32, u16),
+    page_tree: &HashSet<(u32, u16)>,
     deleted: &HashSet<(u32, u16)>,
     overrides: &HashMap<(u32, u16), PdfObject>,
 ) -> Result<(), PdfError> {
@@ -1329,15 +1491,32 @@ fn ensure_catalog_does_not_reference_deleted_pages<R: Read + Seek>(
                         "cannot delete page {number} {generation} R because a catalog-level structure references it"
                     )));
                 }
-                if id == page_root || !visited.insert(id) {
+                if !visited.insert(id) {
                     continue;
                 }
-                pending.push(
-                    super::tagged_split::read_object(reader, (number, generation), overrides)
-                        .map_err(|error| {
-                            invalid_lossless(format!("inspect catalog references: {error}"))
-                        })?,
-                );
+                let object =
+                    super::tagged_split::read_object(reader, id, overrides).map_err(|error| {
+                        invalid_lossless(format!("inspect catalog references: {error}"))
+                    })?;
+                // Only identities validated by walk_page_tree may omit their
+                // hierarchy edges. Other entries remain semantic references.
+                if page_tree.contains(&id) {
+                    let dictionary = object.as_dict().ok_or_else(|| {
+                        invalid_lossless("validated page-tree node is not a dictionary")
+                    })?;
+                    pending.extend(
+                        dictionary
+                            .0
+                            .iter()
+                            .filter(|(key, _)| {
+                                key.0 != "Parent"
+                                    && !(dictionary.get_type() == Some("Pages") && key.0 == "Kids")
+                            })
+                            .map(|(_, value)| value.clone()),
+                    );
+                } else {
+                    pending.push(object);
+                }
             }
             PdfObject::Array(array) => pending.extend(array.0),
             PdfObject::Dictionary(dictionary) => pending.extend(dictionary.0.into_values()),
@@ -1352,7 +1531,7 @@ fn ensure_retained_pages_do_not_reference_deleted_pages<R: Read + Seek>(
     reader: &mut PdfReader<R>,
     pages: &[LosslessPage],
     retained: &HashSet<usize>,
-    page_root: (u32, u16),
+    page_tree: &HashSet<(u32, u16)>,
     deleted: &HashSet<(u32, u16)>,
     overrides: &HashMap<(u32, u16), PdfObject>,
 ) -> Result<(), PdfError> {
@@ -1381,15 +1560,32 @@ fn ensure_retained_pages_do_not_reference_deleted_pages<R: Read + Seek>(
                         "cannot delete page {number} {generation} R because a retained page structure references it"
                     )));
                 }
-                if id == page_root || !visited.insert(id) {
+                if !visited.insert(id) {
                     continue;
                 }
-                pending.push(
-                    super::tagged_split::read_object(reader, (number, generation), overrides)
-                        .map_err(|error| {
-                            invalid_lossless(format!("inspect retained page references: {error}"))
-                        })?,
-                );
+                let object =
+                    super::tagged_split::read_object(reader, id, overrides).map_err(|error| {
+                        invalid_lossless(format!("inspect retained page references: {error}"))
+                    })?;
+                // Only identities validated by walk_page_tree may omit their
+                // hierarchy edges. Other entries remain semantic references.
+                if page_tree.contains(&id) {
+                    let dictionary = object.as_dict().ok_or_else(|| {
+                        invalid_lossless("validated page-tree node is not a dictionary")
+                    })?;
+                    pending.extend(
+                        dictionary
+                            .0
+                            .iter()
+                            .filter(|(key, _)| {
+                                key.0 != "Parent"
+                                    && !(dictionary.get_type() == Some("Pages") && key.0 == "Kids")
+                            })
+                            .map(|(_, value)| value.clone()),
+                    );
+                } else {
+                    pending.push(object);
+                }
             }
             PdfObject::Array(array) => pending.extend(array.0),
             PdfObject::Dictionary(dictionary) => pending.extend(dictionary.0.into_values()),

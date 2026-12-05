@@ -46,6 +46,12 @@ pub mod segment_types {
     pub const IMMEDIATE_GENERIC_REGION: u8 = 38;
     /// Immediate lossless generic region segment
     pub const IMMEDIATE_LOSSLESS_GENERIC_REGION: u8 = 39;
+    /// Intermediate generic refinement region segment
+    pub const INTERMEDIATE_GENERIC_REFINEMENT_REGION: u8 = 40;
+    /// Immediate generic refinement region segment
+    pub const IMMEDIATE_GENERIC_REFINEMENT_REGION: u8 = 42;
+    /// Immediate lossless generic refinement region segment
+    pub const IMMEDIATE_LOSSLESS_GENERIC_REFINEMENT_REGION: u8 = 43;
     /// Page information segment
     pub const PAGE_INFORMATION: u8 = 48;
     /// End of page segment
@@ -58,6 +64,8 @@ pub mod segment_types {
     pub const PROFILES: u8 = 52;
     /// Tables segment (user-defined Huffman tables)
     pub const TABLES: u8 = 53;
+    /// Colour palette segment (T.88 Amendment 3)
+    pub const COLOUR_PALETTE: u8 = 54;
     /// Extension segment
     pub const EXTENSION: u8 = 62;
 }
@@ -171,20 +179,17 @@ impl PageInfo {
         let x_resolution = u32::from_be_bytes([data[8], data[9], data[10], data[11]]);
         let y_resolution = u32::from_be_bytes([data[12], data[13], data[14], data[15]]);
 
-        let flags = u16::from_be_bytes([data[16], data[17]]);
-        let default_pixel = ((flags >> 2) & 0x01) as u8;
-        let combo_bits = ((flags >> 3) & 0x03) as u8;
+        let flags = data[16];
+        let stripe_field = u16::from_be_bytes([data[17], data[18]]);
+        let default_pixel = (flags >> 2) & 0x01;
+        let combo_bits = (flags >> 3) & 0x03;
         let is_lossless = (flags & 0x01) != 0;
-        let is_striped = height == 0xFFFFFFFF || (flags & 0x8000) != 0;
+        let is_striped = height == 0xFFFFFFFF || (stripe_field & 0x8000) != 0;
 
         let combination_operator =
             CombinationOperator::from_u8(combo_bits).unwrap_or(CombinationOperator::Or);
 
-        let max_stripe_size = if data.len() >= 20 {
-            u16::from_be_bytes([data[18], data[19]]) as u32
-        } else {
-            data[18] as u32
-        };
+        let max_stripe_size = u32::from(stripe_field & 0x7fff);
 
         Ok(Self {
             width,
@@ -214,13 +219,205 @@ pub struct PageBuffer {
     pub info: PageInfo,
     /// The page bitmap
     pub bitmap: Bitmap,
+    may_contain_color: bool,
+    default_operator_override: bool,
+    may_contain_refinements: bool,
+    may_use_auxiliary_buffers: bool,
     /// Number of stripes processed
     stripe_count: u32,
+    last_stripe_end: Option<u32>,
+    stripe_has_text_region: bool,
+    stripe_has_generic_or_halftone_region: bool,
+    mixed_text_and_other_stripe: bool,
+    current_stripe_region_bottom: Option<u32>,
+    region_after_last_stripe: bool,
+    has_composed_regions: bool,
+    ended: bool,
     /// Current height of the rendered page (may grow for striped pages)
     current_height: u32,
+    output_accounted_height: u32,
 }
 
 impl PageBuffer {
+    pub(crate) fn from_checked_bitmap(
+        info: PageInfo,
+        bitmap: Bitmap,
+        may_contain_color: bool,
+        default_operator_override: bool,
+        may_contain_refinements: bool,
+        may_use_auxiliary_buffers: bool,
+    ) -> Self {
+        let current_height = bitmap.height();
+        Self {
+            current_height,
+            output_accounted_height: if info.height == u32::MAX {
+                0
+            } else {
+                info.height
+            },
+            info,
+            bitmap,
+            may_contain_color,
+            default_operator_override,
+            may_contain_refinements,
+            may_use_auxiliary_buffers,
+            stripe_count: 0,
+            last_stripe_end: None,
+            stripe_has_text_region: false,
+            stripe_has_generic_or_halftone_region: false,
+            mixed_text_and_other_stripe: false,
+            current_stripe_region_bottom: None,
+            region_after_last_stripe: false,
+            has_composed_regions: false,
+            ended: false,
+        }
+    }
+
+    pub(crate) fn grow_checked(
+        &mut self,
+        new_height: u32,
+        budget: &mut super::decode_budget::DecodeBudget,
+    ) -> Result<(), super::jbig2::contracts::DecodeError> {
+        if new_height <= self.current_height {
+            return Ok(());
+        }
+        budget.pixels(self.info.width, self.current_height)?;
+        let mut grown =
+            budget.allocate_bitmap(self.info.width, new_height, self.info.default_pixel)?;
+        grown.combine(&self.bitmap, CombinationOperator::Replace, 0, 0);
+        self.bitmap = grown;
+        self.current_height = new_height;
+        Ok(())
+    }
+
+    pub(crate) fn reserve_output_height(
+        &mut self,
+        height: u32,
+        budget: &mut super::decode_budget::DecodeBudget,
+    ) -> Result<(), super::jbig2::contracts::DecodeError> {
+        if height <= self.output_accounted_height {
+            return Ok(());
+        }
+        let rows = height - self.output_accounted_height;
+        let bytes = if self.may_contain_color {
+            u64::from(self.info.width)
+                .checked_mul(u64::from(rows))
+                .and_then(|pixels| pixels.checked_mul(5))
+                .ok_or_else(|| {
+                    super::jbig2::contracts::DecodeError::InvalidData(
+                        "colour page output size overflows".into(),
+                    )
+                })?
+        } else {
+            u64::from(self.info.width).div_ceil(8) * u64::from(rows)
+        };
+        budget.reserve(&[(super::jbig2::contracts::LimitKind::Output, bytes)])?;
+        self.output_accounted_height = height;
+        Ok(())
+    }
+
+    pub(crate) fn last_stripe_end(&self) -> Option<u32> {
+        self.last_stripe_end
+    }
+
+    pub(crate) fn may_contain_refinements(&self) -> bool {
+        self.may_contain_refinements
+    }
+
+    pub(crate) fn may_contain_color(&self) -> bool {
+        self.may_contain_color
+    }
+
+    pub(crate) fn default_operator_override(&self) -> bool {
+        self.default_operator_override
+    }
+
+    pub(crate) fn may_use_auxiliary_buffers(&self) -> bool {
+        self.may_use_auxiliary_buffers
+    }
+
+    pub(crate) fn record_stripe_end(&mut self, y: u32) {
+        self.stripe_count = self.stripe_count.saturating_add(1);
+        self.last_stripe_end = Some(y);
+        self.stripe_has_text_region = false;
+        self.stripe_has_generic_or_halftone_region = false;
+        self.current_stripe_region_bottom = None;
+        self.region_after_last_stripe = false;
+    }
+
+    pub(crate) fn record_profile_region_kind(&mut self, kind: u8) {
+        match kind {
+            segment_types::IMMEDIATE_TEXT_REGION
+            | segment_types::IMMEDIATE_LOSSLESS_TEXT_REGION => self.stripe_has_text_region = true,
+            segment_types::IMMEDIATE_HALFTONE_REGION
+            | segment_types::IMMEDIATE_LOSSLESS_HALFTONE_REGION
+            | segment_types::IMMEDIATE_GENERIC_REGION
+            | segment_types::IMMEDIATE_LOSSLESS_GENERIC_REGION => {
+                self.stripe_has_generic_or_halftone_region = true;
+            }
+            _ => return,
+        }
+        self.mixed_text_and_other_stripe |=
+            self.stripe_has_text_region && self.stripe_has_generic_or_halftone_region;
+    }
+
+    pub(crate) fn has_mixed_text_and_other_stripe(&self) -> bool {
+        self.mixed_text_and_other_stripe
+    }
+
+    pub(crate) fn record_region_bottom(&mut self, bottom: u32) {
+        self.current_stripe_region_bottom = Some(
+            self.current_stripe_region_bottom
+                .map_or(bottom, |previous| previous.max(bottom)),
+        );
+    }
+
+    pub(crate) fn current_stripe_region_bottom(&self) -> Option<u32> {
+        self.current_stripe_region_bottom
+    }
+
+    pub(crate) fn mark_region_after_stripe(&mut self) {
+        if self.last_stripe_end.is_some() {
+            self.region_after_last_stripe = true;
+        }
+    }
+
+    pub(crate) fn region_after_last_stripe(&self) -> bool {
+        self.region_after_last_stripe
+    }
+
+    pub(crate) fn is_ended(&self) -> bool {
+        self.ended
+    }
+
+    pub(crate) fn mark_ended(&mut self) {
+        self.ended = true;
+    }
+
+    pub(crate) fn trim_checked(
+        &mut self,
+        height: u32,
+        budget: &mut super::decode_budget::DecodeBudget,
+    ) -> Result<(), super::jbig2::contracts::DecodeError> {
+        if height > self.current_height {
+            return Err(super::jbig2::contracts::DecodeError::InvalidData(
+                "striped page final height exceeds rendered buffer".into(),
+            ));
+        }
+        if height == self.current_height {
+            self.info.height = height;
+            return Ok(());
+        }
+        budget.pixels(self.info.width, height)?;
+        let mut trimmed =
+            budget.allocate_bitmap(self.info.width, height, self.info.default_pixel)?;
+        trimmed.combine(&self.bitmap, CombinationOperator::Replace, 0, 0);
+        self.bitmap = trimmed;
+        self.current_height = height;
+        self.info.height = height;
+        Ok(())
+    }
+
     /// Create a new page buffer from page information
     ///
     /// For striped pages with unknown height, starts with the maximum stripe
@@ -238,8 +435,21 @@ impl PageBuffer {
         Ok(Self {
             info,
             bitmap,
+            may_contain_color: false,
+            default_operator_override: false,
+            may_contain_refinements: false,
+            may_use_auxiliary_buffers: false,
             stripe_count: 0,
+            last_stripe_end: None,
+            stripe_has_text_region: false,
+            stripe_has_generic_or_halftone_region: false,
+            mixed_text_and_other_stripe: false,
+            current_stripe_region_bottom: None,
+            region_after_last_stripe: false,
+            has_composed_regions: false,
+            ended: false,
             current_height: initial_height,
+            output_accounted_height: 0,
         })
     }
 
@@ -248,7 +458,18 @@ impl PageBuffer {
     /// The region bitmap is placed at position (x, y) on the page using
     /// the specified combination operator.
     pub fn compose_region(&mut self, region: &Bitmap, x: u32, y: u32, op: CombinationOperator) {
-        self.bitmap.combine(region, op, x as i32, y as i32);
+        if x >= self.bitmap.width() || y >= self.bitmap.height() {
+            return;
+        }
+        let (Ok(x), Ok(y)) = (i32::try_from(x), i32::try_from(y)) else {
+            return;
+        };
+        self.has_composed_regions = true;
+        self.bitmap.combine(region, op, x, y);
+    }
+
+    pub(crate) fn has_composed_regions(&self) -> bool {
+        self.has_composed_regions
     }
 
     /// Handle end-of-stripe marker
@@ -310,16 +531,21 @@ mod tests {
         height: u32,
         x_res: u32,
         y_res: u32,
-        flags: u16,
+        flags: u8,
         stripe_size: u16,
     ) -> Vec<u8> {
+        let stripe_field = if height == u32::MAX {
+            stripe_size | 0x8000
+        } else {
+            stripe_size
+        };
         let mut data = Vec::new();
         data.extend_from_slice(&width.to_be_bytes());
         data.extend_from_slice(&height.to_be_bytes());
         data.extend_from_slice(&x_res.to_be_bytes());
         data.extend_from_slice(&y_res.to_be_bytes());
-        data.extend_from_slice(&flags.to_be_bytes());
-        data.extend_from_slice(&stripe_size.to_be_bytes());
+        data.push(flags);
+        data.extend_from_slice(&stripe_field.to_be_bytes());
         data
     }
 
@@ -361,7 +587,7 @@ mod tests {
         // Combination op at bits 3-4 of flags (2-bit field, values 0-3 only)
         // Per ITU-T T.88 Table 8, page info combination op is 2 bits
         for op_val in 0..4u8 {
-            let flags = (op_val as u16) << 3;
+            let flags = op_val << 3;
             let data = make_page_info_bytes(640, 480, 7200, 7200, flags, 0);
             let info = PageInfo::from_bytes(&data).unwrap();
 
@@ -398,6 +624,72 @@ mod tests {
     }
 
     #[test]
+    fn checked_page_resize_charges_copy_work_before_mutating_buffer() {
+        use crate::parser::filter_impls::decode_budget::{DecodeBudget, DecodeLimits};
+        use crate::parser::filter_impls::jbig2::{DecodeError, LimitKind};
+
+        for (limit, should_succeed) in [(5, false), (6, true)] {
+            let info =
+                PageInfo::from_bytes(&make_page_info_bytes(2, u32::MAX, 0, 0, 0, 1)).unwrap();
+            let mut page = PageBuffer::new(info).unwrap();
+            page.bitmap.set_pixel(1, 0, 1);
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: limit,
+                    ..DecodeLimits::default()
+                },
+                0,
+            )
+            .unwrap();
+            let result = page.grow_checked(2, &mut budget);
+            if should_succeed {
+                result.unwrap();
+                assert_eq!(page.current_height(), 2);
+                assert_eq!(page.bitmap.get_pixel(1, 0), 1);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+                assert_eq!(page.current_height(), 1);
+                assert_eq!(page.bitmap.get_pixel(1, 0), 1);
+            }
+        }
+        for (limit, should_succeed) in [(3, false), (4, true)] {
+            let info = PageInfo::from_bytes(&make_page_info_bytes(2, 2, 0, 0, 0, 0)).unwrap();
+            let mut page = PageBuffer::new(info).unwrap();
+            page.bitmap.set_pixel(1, 0, 1);
+            let mut budget = DecodeBudget::configured(
+                DecodeLimits {
+                    max_work: limit,
+                    ..DecodeLimits::default()
+                },
+                0,
+            )
+            .unwrap();
+            let result = page.trim_checked(1, &mut budget);
+            if should_succeed {
+                result.unwrap();
+                assert_eq!(page.current_height(), 1);
+                assert_eq!(page.bitmap.get_pixel(1, 0), 1);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(DecodeError::ResourceLimit {
+                        resource: LimitKind::Work,
+                        ..
+                    })
+                ));
+                assert_eq!(page.current_height(), 2);
+                assert_eq!(page.bitmap.get_pixel(1, 0), 1);
+            }
+        }
+    }
+
+    #[test]
     fn test_page_buffer_compose_single_region() {
         let data = make_page_info_bytes(16, 16, 7200, 7200, 0, 0);
         let info = PageInfo::from_bytes(&data).unwrap();
@@ -416,6 +708,21 @@ mod tests {
         assert_eq!(buffer.bitmap.get_pixel(0, 0), 1);
         assert_eq!(buffer.bitmap.get_pixel(7, 7), 1);
         assert_eq!(buffer.bitmap.get_pixel(8, 0), 0); // Outside region
+    }
+
+    #[test]
+    fn region_coordinates_outside_page_do_not_wrap_into_visible_pixels() {
+        let data = make_page_info_bytes(8, 8, 7200, 7200, 0, 0);
+        let info = PageInfo::from_bytes(&data).unwrap();
+        let mut buffer = PageBuffer::new(info).unwrap();
+        let mut region = Bitmap::new(2, 2).unwrap();
+        region.set_pixel(1, 1, 1);
+
+        buffer.compose_region(&region, u32::MAX, 0, CombinationOperator::Or);
+        buffer.compose_region(&region, 0, u32::MAX, CombinationOperator::Or);
+        assert_eq!(buffer.bitmap.get_pixel(0, 1), 0);
+        assert_eq!(buffer.bitmap.get_pixel(1, 0), 0);
+        assert_eq!(buffer.bitmap.get_pixel(0, 0), 0);
     }
 
     #[test]

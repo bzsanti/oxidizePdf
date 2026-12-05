@@ -1,5 +1,9 @@
 # Issue #568 — reproducible OmniDocBench gate (TDD plan)
 
+The gate was delivered in PR #569 (`d1a1ab0e`) and is present in `develop`
+and `main`. The two external dataset/baseline checks below remain open; they
+are not evidence against the merged implementation.
+
 This checklist is the implementation trace. A checked item has a corresponding
 automated test or an explicitly recorded external validation requirement.
 

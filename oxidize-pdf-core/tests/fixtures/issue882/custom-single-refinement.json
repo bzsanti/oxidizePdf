@@ -1,0 +1,28 @@
+{
+  "source": "ITU T.88 clauses6.4/6.5/7.4.3.1.6 and AnnexB",
+  "method": "Independently authored bitstrings, no product encoder or decoder used",
+  "oracle": "huffman-refined-symbol",
+  "oracle_samples_sha256": "0ee2adb5e87c6bbee559b3c6ad054fd395a7c4b333562fce4191ca5744680332",
+  "reference_order": [
+    20,
+    16,
+    21,
+    22
+  ],
+  "table_roles": {
+    "20": "DH6",
+    "21": "DW6/OOB",
+    "22": "AGGINST1"
+  },
+  "expected_dimensions": [
+    6,
+    6
+  ],
+  "expected_native_hex": "6c9cfcecf400",
+  "sha256": {
+    "globals": "224e573b6f11ef51d37258983c6e1f0e48897e4b665e1b2ab540113b3d82c1ae",
+    "page": "e2c1d9d87e4eb573aa9feceb764477fff94dc79d17fcd239da4c708da16f3468",
+    "pdf": "b43437dd0f0e3522df9532c32b7d3e9902588f3e24eafcd326d573a901bc1b1c"
+  },
+  "expected_pdf_hex": "936303130bff"
+}

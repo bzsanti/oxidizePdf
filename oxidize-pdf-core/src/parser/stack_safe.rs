@@ -84,8 +84,8 @@ impl StackSafeContext {
                 ),
             });
         }
-        self.depth += 1;
         self.check_timeout()?;
+        self.depth += 1;
         Ok(())
     }
 
@@ -193,6 +193,16 @@ impl<'a> Drop for ReferenceStackGuard<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_timed_out_entry_does_not_leave_recursion_active() {
+        let mut context = StackSafeContext::with_limits(10, 0);
+        context.start_time = std::time::Instant::now() - std::time::Duration::from_secs(1);
+
+        assert!(context.enter().is_err());
+        assert_eq!(context.depth, 0);
+    }
 
     // ==================== StackSafeContext Tests ====================
 

@@ -1,0 +1,32 @@
+{
+  "source": "Annex H Huffman segment4, type39 converted to type38",
+  "method": "Normative framing-only transformation of a pinned Annex H segment",
+  "clauses": [
+    "7.2.7",
+    "7.4.6"
+  ],
+  "coding": "MMR",
+  "declared_rows": 44,
+  "actual_rows": 44,
+  "terminator": "inserted 0000",
+  "following_segments": [
+    5,
+    6,
+    7
+  ],
+  "expected_dimensions": [
+    64,
+    56
+  ],
+  "independent_oracle": {
+    "decoder": "jbig2dec 0.20",
+    "pbm_sha256": "ab2ac5ad36f24cd078eed0de1b3ccd9640430b2959aca96df25ced8ad81cd7b4",
+    "result": "P4 64x56; all 448 PBM pixel bytes equal the bitwise inverse of indeterminate-mmr-samples.bin"
+  },
+  "expected_native_hex": "000000000000000007878f0f0f00000008404880908000000807c88f90000000080848909000000008484f10908000000787c80f8f00000000000800000000000000080000000000000000000000000000000000000000000fffffffffffffc00fffffffffffffc00c000000000000c00c000000000000c00c000000022200c00c00026666ee00c00c000002666600c00c000000000400c00c000000222200c00c0026666eee00c00c000026666700c00c000000004400c00c000002222600c00c006666eeee00c00c000266667f00c00c000000044400c00c000022226600c00c00666eeeee00c00c00266667ff00c00c000000444600c00c000222266600c00c0066eeeeef00c00c0066667fff00c00c000004446600c00c002222666e00c00c006eeeeeff00c00c006667ffff00c00c000044466600c00c00222666ef00c00c00eeeeefff00c00c00667fffff00c00c000444666600c00c0022666eff00c00c00eeeeffff00c00c0067ffffff00c00c004446666700c00c002666efff00c00c00eeefffff00c00c007fffffff00c00c004466667f00c00c000000000000c00c000000000000c00fffffffffffffc00fffffffffffffc00000000000000000",
+  "sha256": {
+    "globals": "eaadd204c505a3f1dc299e08bb694f3b2001efe5dcb014a962ef4bd801b0e443",
+    "page": "fb83e4adfd21b0ae0f4f9b60ef135e8b7c06efa853dc049395759c2caba5f677"
+  },
+  "expected_pdf_hex": "fffffffffffffffff87870f0f0fffffff7bfb77f6f7ffffff7f837706ffffffff7f7b76f6ffffffff7b7b0ef6f7ffffff87837f070fffffffffff7fffffffffffffff7fffffffffffffffffffffffffffffffffffffffffff00000000000003ff00000000000003ff3ffffffffffff3ff3ffffffffffff3ff3fffffffdddff3ff3fffd999911ff3ff3fffffd9999ff3ff3fffffffffbff3ff3ffffffddddff3ff3ffd9999111ff3ff3ffffd99998ff3ff3ffffffffbbff3ff3fffffdddd9ff3ff3ff99991111ff3ff3fffd999980ff3ff3fffffffbbbff3ff3ffffdddd99ff3ff3ff99911111ff3ff3ffd9999800ff3ff3ffffffbbb9ff3ff3fffdddd999ff3ff3ff99111110ff3ff3ff99998000ff3ff3fffffbbb99ff3ff3ffdddd9991ff3ff3ff91111100ff3ff3ff99980000ff3ff3ffffbbb999ff3ff3ffddd99910ff3ff3ff11111000ff3ff3ff99800000ff3ff3fffbbb9999ff3ff3ffdd999100ff3ff3ff11110000ff3ff3ff98000000ff3ff3ffbbb99998ff3ff3ffd9991000ff3ff3ff11100000ff3ff3ff80000000ff3ff3ffbb999980ff3ff3ffffffffffff3ff3ffffffffffff3ff00000000000003ff00000000000003fffffffffffffffff"
+}

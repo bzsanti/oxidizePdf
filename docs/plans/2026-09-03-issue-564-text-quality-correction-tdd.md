@@ -1,5 +1,8 @@
 # Issue #564 — text-quality correction (TDD trace)
 
+Delivered in PR #570, merged into `develop` and `main` as `2fda4e98`.
+The checklist below records the original validation.
+
 ## Red
 
 - [x] Add a focused regression proving that layout-aware plain text follows

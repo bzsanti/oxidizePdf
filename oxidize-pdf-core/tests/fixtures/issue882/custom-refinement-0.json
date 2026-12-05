@@ -1,0 +1,33 @@
+{
+  "source": "ITU T.88 clauses6.4/6.5/7.4.3.1.6 and AnnexB",
+  "method": "Independently authored bitstrings, no product encoder or decoder used",
+  "oracle": "Existing independent Poppler reconstruction refinement-wide-template-0",
+  "oracle_samples_sha256": "8e4ef0b097c0487bb748084ec677ce15535c013cc64fb74d6d219bf85accf5bb",
+  "table_roles": {
+    "20": "RDW6",
+    "21": "RDH6",
+    "22": "RDX-1",
+    "23": "RDY1",
+    "24": "RSIZE8"
+  },
+  "reference_order": [
+    20,
+    16,
+    21,
+    22,
+    23,
+    24
+  ],
+  "template": 0,
+  "expected_dimensions": [
+    12,
+    12
+  ],
+  "expected_native_hex": "6a60fba0aeb0f09057b0feb0dfb0ff3011d021d04c30f750",
+  "sha256": {
+    "globals": "129a10c83280ababe30ac1fefe9fc36b537344aae9470ac837fe82324ed48393",
+    "page": "de8b41a82d8c3f3b253de280449ec1ae5961158bd1aecf26aa55ce3188277ab1",
+    "pdf": "2d95d5aaadfe97ac0d47a8656c6eb7f6aa66f4f610832b1c71ee05bb0903bf41"
+  },
+  "expected_pdf_hex": "959f045f514f0f6fa84f014f204f00cfee2fde2fb3cf08af"
+}

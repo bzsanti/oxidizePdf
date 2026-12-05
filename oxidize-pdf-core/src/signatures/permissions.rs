@@ -5,6 +5,8 @@ use crate::parser::{PdfDictionary, PdfObject, PdfReader};
 use crate::signatures::ByteRange;
 use std::io::{Read, Seek};
 
+mod field_lock;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)] // Additional variants are the shared contract for upcoming editors.
 pub(crate) enum IncrementalModification {
@@ -13,9 +15,11 @@ pub(crate) enum IncrementalModification {
     FormFill,
     FormStructure,
     AddSignature,
+    DocumentTimestamp,
     AddAnnotation,
     OcrTextLayer,
     TaggedStructure,
+    GenericObjects,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,12 +29,23 @@ enum DocMdpPermission {
     FormFillSignAndAnnotate,
 }
 
-/// Enforce the effective certification policy for an incremental edit.
-///
-/// Approval signatures do not establish a DocMDP policy. Certification
-/// metadata is accepted only when the catalog and the signature's transform
-/// reference identify one unambiguous permission level.
+#[derive(Clone, Copy)]
+enum PermissionSource {
+    DocMdp,
+    SignedFieldLock,
+}
+
+/// Enforce certification and signed field-lock permissions for an incremental edit.
+/// Historical signed restrictions remain effective after later field replacements.
 pub(crate) fn ensure_modification_allowed<R: Read + Seek>(
+    reader: &mut PdfReader<R>,
+    catalog: &PdfDictionary,
+    modification: IncrementalModification,
+) -> Result<(), PdfError> {
+    field_lock::enforce_history(reader, catalog, modification)
+}
+
+fn ensure_docmdp_allowed<R: Read + Seek>(
     reader: &mut PdfReader<R>,
     catalog: &PdfDictionary,
     modification: IncrementalModification,
@@ -49,12 +64,33 @@ pub(crate) fn ensure_modification_allowed<R: Read + Seek>(
         }
         let object = reader
             .get_object(reference.0, reference.1)
-            .map_err(|error| invalid_policy(format!("inspect signature object: {error}")))?
+            .map_err(|error| {
+                invalid_policy(format!(
+                    "inspect signature object {} {} R: {error}",
+                    reference.0, reference.1
+                ))
+            })?
             .clone();
         let mut signatures = Vec::new();
         let top_level_signature = signature_dictionary(&object).is_some();
         collect_signature_dictionaries(&object, 0, &mut signatures)?;
         for (index, dictionary) in signatures.into_iter().enumerate() {
+            if modification == IncrementalModification::GenericObjects {
+                if let Some(references) = dictionary.get("Reference") {
+                    for item in resolve_array(reader, references, "signature /Reference")? {
+                        let transform = resolve_dictionary(reader, &item, "signature transform")?;
+                        if transform
+                            .get("TransformMethod")
+                            .and_then(PdfObject::as_name)
+                            .is_some_and(|name| name.0 == "FieldMDP")
+                        {
+                            return Err(PdfError::PermissionDenied(
+                                "generic object edits cannot guarantee FieldMDP field locks".into(),
+                            ));
+                        }
+                    }
+                }
+            }
             if let Some((permission, byte_range)) = parse_docmdp_permission(reader, &dictionary)? {
                 let location = (top_level_signature && index == 0)
                     .then_some(reference)
@@ -78,9 +114,107 @@ pub(crate) fn ensure_modification_allowed<R: Read + Seek>(
                     "catalog /Perms and discovered DocMDP transforms are inconsistent",
                 ));
             }
-            enforce_permission(modification, discovered[0].1)
+            enforce_permission(modification, discovered[0].1, PermissionSource::DocMdp)
         }
     }
+}
+
+/// Enforce FieldMDP locks for a complete batch of fully-qualified field names.
+/// Shared by form filling and signature-field operations; this checks structural
+/// modification policy, not the cryptographic validity of a signature.
+pub(crate) fn ensure_field_modifications_allowed<R: Read + Seek>(
+    reader: &mut PdfReader<R>,
+    targets: &[&str],
+) -> Result<(), PdfError> {
+    let version = reader
+        .effective_version()
+        .map_err(|error| invalid_policy(format!("read field-name encoding: {error}")))?;
+    for reference in reader.object_references() {
+        if reader.object_storage_offset(reference.0) == Some(0) {
+            continue;
+        }
+        let object = reader
+            .get_object(reference.0, reference.1)
+            .map_err(|error| invalid_policy(format!("inspect FieldMDP signature: {error}")))?
+            .clone();
+        let top_level_signature = signature_dictionary(&object).is_some();
+        let mut signatures = Vec::new();
+        collect_signature_dictionaries(&object, 0, &mut signatures)?;
+        for (index, signature) in signatures.into_iter().enumerate() {
+            let Some(references) = signature.get("Reference") else {
+                continue;
+            };
+            for transform in resolve_array(reader, references, "signature /Reference")? {
+                let transform = resolve_dictionary(reader, &transform, "FieldMDP transform")?;
+                if transform
+                    .get("TransformMethod")
+                    .and_then(PdfObject::as_name)
+                    .is_none_or(|method| method.0 != "FieldMDP")
+                {
+                    continue;
+                }
+                if !top_level_signature || index != 0 {
+                    return Err(invalid_policy(
+                        "a FieldMDP signature must be an indirect object",
+                    ));
+                }
+                let range = validate_certification_signature(&signature)?;
+                ensure_definition_is_signed(reader, reference, &range)?;
+                let params = transform
+                    .get("TransformParams")
+                    .ok_or_else(|| invalid_policy("FieldMDP transform has no /TransformParams"))?;
+                let params = resolve_dictionary(reader, params, "FieldMDP /TransformParams")?;
+                let action = params
+                    .get("Action")
+                    .and_then(PdfObject::as_name)
+                    .ok_or_else(|| invalid_policy("FieldMDP /TransformParams requires /Action"))?;
+                let fields = match params.get("Fields") {
+                    None if action.0 == "All" => Vec::new(),
+                    None => {
+                        return Err(invalid_policy(
+                            "FieldMDP /Include and /Exclude require /Fields",
+                        ))
+                    }
+                    Some(value) => resolve_array(reader, value, "FieldMDP /Fields")?
+                        .into_iter()
+                        .map(|field| {
+                            field
+                                .as_string()
+                                .map(|value| value.to_text_with_version(&version))
+                                .ok_or_else(|| {
+                                    invalid_policy("FieldMDP /Fields must contain strings")
+                                })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?,
+                };
+                match action.0.as_str() {
+                    "All" if !fields.is_empty() => {
+                        return Err(invalid_policy("FieldMDP /All must not specify /Fields"))
+                    }
+                    "All" | "Include" | "Exclude" => {}
+                    other => {
+                        return Err(invalid_policy(format!(
+                            "unsupported FieldMDP action /{other}"
+                        )))
+                    }
+                }
+                for target in targets {
+                    let listed = fields.iter().any(|field| field == target);
+                    let locked = match action.0.as_str() {
+                        "Include" => listed,
+                        "Exclude" => !listed,
+                        _ => true,
+                    };
+                    if locked {
+                        return Err(PdfError::PermissionDenied(format!(
+                            "FieldMDP locks field {target:?}"
+                        )));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn catalog_certification_reference<R: Read + Seek>(
@@ -322,7 +456,13 @@ fn resolve_object<R: Read + Seek>(
 fn enforce_permission(
     modification: IncrementalModification,
     permission: DocMdpPermission,
+    source: PermissionSource,
 ) -> Result<(), PdfError> {
+    // ISO 32000-2 erratum #131: only the dedicated invisible timestamp path
+    // qualifies. Generic object edits and approval signatures do not.
+    if modification == IncrementalModification::DocumentTimestamp {
+        return Ok(());
+    }
     let description = match permission {
         DocMdpPermission::NoChanges => "P=1 (no changes)",
         DocMdpPermission::FormFillAndSign => "P=2 (form filling and signing)",
@@ -350,17 +490,26 @@ fn enforce_permission(
         IncrementalModification::FormFill => "form filling",
         IncrementalModification::FormStructure => "changing signature form structure",
         IncrementalModification::AddSignature => "adding signatures",
+        IncrementalModification::DocumentTimestamp => "adding document timestamps",
         IncrementalModification::AddAnnotation => "adding annotations",
         IncrementalModification::OcrTextLayer => "adding an OCR text layer",
+        IncrementalModification::GenericObjects => "editing arbitrary objects or catalog entries",
         IncrementalModification::TaggedStructure => "editing tagged-PDF structure",
     };
+    let policy = match source {
+        PermissionSource::DocMdp => format!("DocMDP {description}"),
+        PermissionSource::SignedFieldLock => format!("signature field /Lock /{description}"),
+    };
     Err(PdfError::PermissionDenied(format!(
-        "DocMDP {description} does not permit {edit}"
+        "{policy} does not permit {edit}"
     )))
 }
 
 fn invalid_policy(message: impl Into<String>) -> PdfError {
-    PdfError::InvalidStructure(format!("invalid DocMDP policy: {}", message.into()))
+    PdfError::InvalidStructure(format!(
+        "invalid DocMDP/FieldMDP policy: {}",
+        message.into()
+    ))
 }
 
 #[cfg(test)]
@@ -371,27 +520,32 @@ mod tests {
     fn permission_levels_classify_reusable_incremental_edits() {
         assert!(enforce_permission(
             IncrementalModification::FormFill,
-            DocMdpPermission::NoChanges
+            DocMdpPermission::NoChanges,
+            PermissionSource::DocMdp,
         )
         .is_err());
         assert!(enforce_permission(
             IncrementalModification::FormFill,
-            DocMdpPermission::FormFillAndSign
+            DocMdpPermission::FormFillAndSign,
+            PermissionSource::DocMdp,
         )
         .is_ok());
         assert!(enforce_permission(
             IncrementalModification::AddSignature,
-            DocMdpPermission::FormFillAndSign
+            DocMdpPermission::FormFillAndSign,
+            PermissionSource::DocMdp,
         )
         .is_ok());
         assert!(enforce_permission(
             IncrementalModification::AddAnnotation,
-            DocMdpPermission::FormFillAndSign
+            DocMdpPermission::FormFillAndSign,
+            PermissionSource::DocMdp,
         )
         .is_err());
         assert!(enforce_permission(
             IncrementalModification::AddAnnotation,
-            DocMdpPermission::FormFillSignAndAnnotate
+            DocMdpPermission::FormFillSignAndAnnotate,
+            PermissionSource::DocMdp,
         )
         .is_ok());
     }
@@ -403,9 +557,12 @@ mod tests {
             DocMdpPermission::FormFillAndSign,
             DocMdpPermission::FormFillSignAndAnnotate,
         ] {
-            assert!(
-                enforce_permission(IncrementalModification::PageTreeReorder, permission).is_err()
-            );
+            assert!(enforce_permission(
+                IncrementalModification::PageTreeReorder,
+                permission,
+                PermissionSource::DocMdp,
+            )
+            .is_err());
         }
     }
 
@@ -416,9 +573,12 @@ mod tests {
             DocMdpPermission::FormFillAndSign,
             DocMdpPermission::FormFillSignAndAnnotate,
         ] {
-            assert!(
-                enforce_permission(IncrementalModification::PageTreeMutation, permission).is_err()
-            );
+            assert!(enforce_permission(
+                IncrementalModification::PageTreeMutation,
+                permission,
+                PermissionSource::DocMdp,
+            )
+            .is_err());
         }
     }
 
@@ -429,7 +589,12 @@ mod tests {
             DocMdpPermission::FormFillAndSign,
             DocMdpPermission::FormFillSignAndAnnotate,
         ] {
-            assert!(enforce_permission(IncrementalModification::OcrTextLayer, permission).is_err());
+            assert!(enforce_permission(
+                IncrementalModification::OcrTextLayer,
+                permission,
+                PermissionSource::DocMdp,
+            )
+            .is_err());
         }
     }
 
@@ -440,9 +605,12 @@ mod tests {
             DocMdpPermission::FormFillAndSign,
             DocMdpPermission::FormFillSignAndAnnotate,
         ] {
-            assert!(
-                enforce_permission(IncrementalModification::TaggedStructure, permission).is_err()
-            );
+            assert!(enforce_permission(
+                IncrementalModification::TaggedStructure,
+                permission,
+                PermissionSource::DocMdp,
+            )
+            .is_err());
         }
     }
 }

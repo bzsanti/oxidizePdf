@@ -1,0 +1,28 @@
+{
+  "source": "Annex H segment11, type39 converted to type38",
+  "method": "Normative framing-only transformation of a pinned Annex H segment",
+  "clauses": [
+    "7.2.7",
+    "7.4.6"
+  ],
+  "coding": "arithmetic",
+  "declared_rows": 44,
+  "actual_rows": 44,
+  "terminator": "existing ffac",
+  "following_segment": "end-of-page",
+  "expected_dimensions": [
+    64,
+    56
+  ],
+  "independent_oracle": {
+    "decoder": "jbig2dec 0.20",
+    "pbm_sha256": "baa8dda5fa5ae1f93d0c89868f9f6a4e2ad2dc247f2fdedaafc289df4564e743",
+    "result": "P4 64x56; all 448 PBM pixel bytes equal the bitwise inverse of indeterminate-arithmetic-samples.bin"
+  },
+  "expected_native_hex": "000000000000000007878f0f0f00000008404880908000000807c88f90000000080848909000000008484f10908000000787c80f8f00000000000800000000000000080000000000000000000000000000000000000000000fffffffffffffc00fffffffffffffc00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00c000000000000c00fffffffffffffc00fffffffffffffc00000000000000000",
+  "sha256": {
+    "globals": "54ddceaeafc868a733bd6249aaab5383f27b0fecc12e299d3460b9835b1bca3a",
+    "page": "cea65e84a90d3f7cfc7d8819539204334857b6be4f2a1214ebefd303d36f105e"
+  },
+  "expected_pdf_hex": "fffffffffffffffff87870f0f0fffffff7bfb77f6f7ffffff7f837706ffffffff7f7b76f6ffffffff7b7b0ef6f7ffffff87837f070fffffffffff7fffffffffffffff7fffffffffffffffffffffffffffffffffffffffffff00000000000003ff00000000000003ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff3ffffffffffff3ff00000000000003ff00000000000003fffffffffffffffff"
+}

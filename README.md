@@ -1,5 +1,7 @@
 # oxidize-pdf
 
+[Documentation](https://oxidize-pdf-for-rust.docs7.io) · [Context7](https://context7.com/llmstxt/oxidize-pdf-for-rust_docs7_io_llms_txt) · [Documentation publishing and indexing](docs/CONTEXT7.md)
+
 [![Crates.io](https://img.shields.io/crates/v/oxidize-pdf.svg)](https://crates.io/crates/oxidize-pdf)
 [![Documentation](https://docs.rs/oxidize-pdf/badge.svg)](https://docs.rs/oxidize-pdf)
 [![Downloads](https://img.shields.io/crates/d/oxidize-pdf)](https://crates.io/crates/oxidize-pdf)
@@ -22,7 +24,7 @@ workflows or continue into structure-aware chunks for AI/RAG applications.
 
 ```toml
 [dependencies]
-oxidize-pdf = "5.1.3"
+oxidize-pdf = "5.6.1"
 ```
 
 Structure-aware RAG remains a first-class workflow:
@@ -68,7 +70,7 @@ See the [protocol, environment and comparison](docs/reports/2026-09-28-generatio
 
 ```toml
 [dependencies]
-oxidize-pdf = "5.1.3"
+oxidize-pdf = "5.6.1"
 ```
 
 ### RAG Pipeline
@@ -187,10 +189,10 @@ long-term validation data where required. Embedding CMS alone does not establish
 profile compliance or certification. See the
 [operation-level signature contract](docs/signatures.md).
 
-Known 5.1.5 limits include simulated success in the unsupported certificate-based
-recipient-encryption handler, malformed Flate/predictor error handling, and a
-non-optional writer build marker. See the [versioned inventory](docs/CLAIMS.md)
-for evidence and follow-up issues before selecting these workflows.
+Version 5.2.0 rejects simulated public-key operations and malformed Flate/predictor
+data, adds explicit recovery diagnostics, and makes build identification optional.
+See the [versioned inventory](docs/CLAIMS.md) and migration guides for the exact
+behavior and remaining limits.
 
 Under review (#642): the optional `recipient-encryption` implementation adds certificate-based
 **recipient encryption** through `RecipientEncryption`, the document writer and
@@ -245,6 +247,21 @@ printpdf. All four have higher median throughput in these workloads, but the
 one-page uncertainty intervals of oxidize-pdf and pdf_oxide overlap. Serialization
 defaults and output sizes differ. See the
 [full comparison and reproducible protocol](docs/reports/2026-09-28-generation-performance.md).
+
+## Command-line tool
+
+The MIT-licensed `oxidize-pdf-cli` workspace crate installs the `oxidizePdf`
+executable. From a repository checkout:
+
+```bash
+cargo install --locked --path oxidize-pdf-cli
+oxidizePdf create --output hello.pdf --text "Hello, PDF"
+oxidizePdf info hello.pdf --json
+```
+
+See the [CLI guide](oxidize-pdf-cli/README.md) for text extraction, merge,
+split, rotation, page selection, and output safety. The CLI is not published
+to crates.io.
 
 ## Testing
 

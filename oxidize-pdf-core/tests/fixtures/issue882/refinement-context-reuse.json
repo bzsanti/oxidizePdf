@@ -1,0 +1,48 @@
+{
+  "source": "ITU-T T.88 (2018) 7.4.2.2, E.3.7, and E.3.8",
+  "method": "Independent decision/context driver over the external ITU 2018 MQ encoder",
+  "generator": "scripts/jbig2/generate_context_reuse.py",
+  "oracle": "ITU 2018 MQ encoder calibrated against H.2",
+  "reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0",
+  "retained_context": {
+    "index": 8,
+    "encoded_state": 129
+  },
+  "integer_and_iaid_contexts": "reset independently for each dictionary",
+  "refinement_contexts": "dictionary 3 initialized from dictionary 2 final state",
+  "first_codewords": {
+    "IADH": "0001",
+    "IADW": "0001",
+    "IAAI": "0001",
+    "IAID": "0",
+    "IARDX": "0000",
+    "IARDY": "0000",
+    "IADW_OOB": "1000",
+    "IAEX_0": "0001",
+    "IAEX_1": "0001"
+  },
+  "second_codewords": {
+    "IADH": "0001",
+    "IADW": "0001",
+    "IAAI": "0001",
+    "IAID": "0",
+    "IARDX": "0000",
+    "IARDY": "0000",
+    "IADW_OOB": "1000",
+    "IAEX_0": "0001",
+    "IAEX_1": "0001"
+  },
+  "first_mq_sha256": "c8134d21c30876dade5df7fa8d61406d60b66807398993deb89a535c6cb700af",
+  "second_mq_sha256": "4a50a22bdb5245d15ccb88598cc121c17ce5d4d9b91d351a6cd562c1a260e549",
+  "mutation": "clear SDCONTEXTUSED in dictionary 3",
+  "expected_dimensions": [
+    1,
+    1
+  ],
+  "expected_native_hex": "80",
+  "sha256": {
+    "globals": "38cbaf93b73af23dc05b3ef8be11116a4ccc31f0be7c4103681f9509c30c91e4",
+    "page": "728199400bc1aab1a999f52eb9eb22d551d5a2216d108a063c40fbcb59f5c594"
+  },
+  "expected_pdf_hex": "7f"
+}

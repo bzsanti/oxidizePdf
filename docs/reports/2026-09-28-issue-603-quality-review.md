@@ -38,8 +38,8 @@ mantienen explícitos y separados del cierre documental.
 
 ## Calidad de Tests (Kripteia)
 
-Ejecución real con el script de la skill; log adjunto:
-[2026-09-28-issue-603-kripteia.log](2026-09-28-issue-603-kripteia.log).
+Ejecución real con el script de la skill; el log original permanece en el
+historial Git.
 86/100 en 13 tests de dos archivos; guard documental 100/100 (dos tests).
 Los avisos de bajo ratio y vecindario similar afectan a pruebas preexistentes
 con fixtures explícitos. La afirmación automática «does not call any production

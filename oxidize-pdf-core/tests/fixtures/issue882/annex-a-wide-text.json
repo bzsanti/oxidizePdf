@@ -1,0 +1,45 @@
+{
+  "oracle": "External ITU 2018 MQ encoder, H.2 calibrated; Annex A field contexts",
+  "framing": "reference FLUSH plus explicit AC selected before product decoding",
+  "fields": [
+    [
+      "IADT",
+      0,
+      0
+    ],
+    [
+      "IADT",
+      0,
+      0
+    ],
+    [
+      "IAFS",
+      512,
+      2147483648
+    ],
+    [
+      "IADS",
+      1024,
+      -2147483648
+    ],
+    [
+      "IADS",
+      1024,
+      null
+    ]
+  ],
+  "symbol": "1x1 black",
+  "region": "1x1 white initial background",
+  "encoded_coordinates": [
+    [
+      2147483648,
+      0
+    ],
+    [
+      0,
+      0
+    ]
+  ],
+  "expected": "reject IAFS=2147483648: DFS is signed 32-bit (T.88 Table 11)",
+  "sha256": "53eb769fbbba5f9abe051fe0998bb14488ced4b62f3a6d072ff45b65d2161f39"
+}

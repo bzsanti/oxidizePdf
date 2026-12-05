@@ -1,0 +1,26 @@
+{
+  "source": "ITU T.88 clauses6.4/6.5/7.4.3.1.6 and AnnexB",
+  "method": "Independently authored bitstrings, no product encoder or decoder used",
+  "table_reference_order": [
+    2,
+    4,
+    3
+  ],
+  "dictionary_reference": 1,
+  "table_roles": {
+    "2": "FS constant0",
+    "4": "DS OOB",
+    "3": "DT constant1"
+  },
+  "expected_dimensions": [
+    1,
+    1
+  ],
+  "expected_native_hex": "80",
+  "sha256": {
+    "globals": "2617fa1499d050f2ce2dd66882f90b307473ff3fc6158a588cad7e09c2426571",
+    "page": "8fb9c9f9d3dc8f47a431e6ebf12a4dc58f5d8f72b36c4beb14fd53a502ce727a",
+    "pdf": "b520595ac3dff4640a905dcba17625e04a75550f95b529912005278cd6a8bc68"
+  },
+  "expected_pdf_hex": "7f"
+}

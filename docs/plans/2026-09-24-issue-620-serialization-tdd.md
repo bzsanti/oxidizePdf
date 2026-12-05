@@ -2,7 +2,9 @@
 
 Issue: #620 — benchmark(quality): define a consistent OmniDocBench text serialization contract — https://github.com/bzsanti/oxidizePdf/issues/620
 
-Estado: implementación y validación local completadas; integración pendiente. Prioridad: P2.
+Estado verificado el 2026-11-21: integración en `develop` y `main` mediante
+PR #628 (`410358d8`). Este plan conserva la secuencia TDD histórica; la
+adopción en oxidize-stats es un seguimiento separado. Prioridad original: P2.
 
 Ejecución: `docs/reports/2026-09-24-issue-620-implementation.md`. Las secciones
 siguientes conservan el plan original; la evidencia final está en ese informe.

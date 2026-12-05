@@ -318,6 +318,12 @@ pub enum PdfObject {
     Reference(u32, u16),
 }
 
+/// Object header parsed without consuming a following stream body.
+pub(crate) enum ReaderObject {
+    Complete(PdfObject),
+    PendingStream(PdfDictionary),
+}
+
 impl PdfObject {
     /// Parse a PDF object from a lexer.
     ///
@@ -366,6 +372,26 @@ impl PdfObject {
     ) -> ParseResult<Self> {
         let token = lexer.next_token()?;
         Self::parse_from_token_with_options(lexer, token, options)
+    }
+
+    pub(crate) fn parse_for_reader<R: Read + std::io::Seek>(
+        lexer: &mut Lexer<R>,
+        options: &super::ParseOptions,
+    ) -> ParseResult<ReaderObject> {
+        if options.lenient_streams {
+            return Self::parse_with_options(lexer, options).map(ReaderObject::Complete);
+        }
+        let token = loop {
+            let token = lexer.next_token()?;
+            if !matches!(token, Token::Comment(_)) {
+                break token;
+            }
+        };
+        if token != Token::DictStart {
+            return Self::parse_from_token_with_options(lexer, token, options)
+                .map(ReaderObject::Complete);
+        }
+        Self::parse_dictionary_or_stream_header(lexer, options)
     }
 
     /// Parse a PDF object starting from a specific token
@@ -441,6 +467,45 @@ impl PdfObject {
         }
     }
 
+    /// Parse a positional array without allocating an object for null padding.
+    /// Keys remain the original array indices, including null entries.
+    pub(crate) fn parse_sparse_array_with_options<R: Read + std::io::Seek>(
+        lexer: &mut Lexer<R>,
+        options: &super::ParseOptions,
+    ) -> ParseResult<HashMap<usize, PdfObject>> {
+        loop {
+            match lexer.next_token()? {
+                Token::Comment(_) => continue,
+                Token::ArrayStart => break,
+                token => {
+                    return Err(ParseError::UnexpectedToken {
+                        expected: "array".to_string(),
+                        found: format!("{token:?}"),
+                    })
+                }
+            }
+        }
+        let mut entries = HashMap::new();
+        let mut index = 0usize;
+        loop {
+            match lexer.next_token()? {
+                Token::ArrayEnd => return Ok(entries),
+                Token::Comment(_) => continue,
+                Token::Null => {}
+                token => {
+                    let object = Self::parse_from_token_with_options(lexer, token, options)?;
+                    entries.insert(index, object);
+                }
+            }
+            index = index
+                .checked_add(1)
+                .ok_or_else(|| ParseError::SyntaxError {
+                    position: 0,
+                    message: "Sparse array index overflow".to_string(),
+                })?;
+        }
+    }
+
     /// Parse a PDF array with custom options
     fn parse_array_with_options<R: Read + std::io::Seek>(
         lexer: &mut Lexer<R>,
@@ -468,38 +533,33 @@ impl PdfObject {
         lexer: &mut Lexer<R>,
         options: &super::ParseOptions,
     ) -> ParseResult<Self> {
-        let dict = Self::parse_dictionary_inner_with_options(lexer, options)?;
+        match Self::parse_dictionary_or_stream_header(lexer, options)? {
+            ReaderObject::Complete(obj) => Ok(obj),
+            ReaderObject::PendingStream(dict) => Self::finish_stream(lexer, dict, options),
+        }
+    }
 
-        // Check if this is followed by a stream
+    fn finish_stream<R: Read + std::io::Seek>(
+        lexer: &mut Lexer<R>,
+        dict: PdfDictionary,
+        options: &super::ParseOptions,
+    ) -> ParseResult<Self> {
+        let data = Self::parse_stream_data_with_options(lexer, &dict, options)?;
+        Ok(Self::Stream(PdfStream { dict, data }))
+    }
+
+    fn parse_dictionary_or_stream_header<R: Read + std::io::Seek>(
+        lexer: &mut Lexer<R>,
+        options: &super::ParseOptions,
+    ) -> ParseResult<ReaderObject> {
+        let dict = Self::parse_dictionary_inner_with_options(lexer, options)?;
         loop {
-            let token = lexer.next_token()?;
-            // Check for stream
-            match token {
-                Token::Stream => {
-                    // Parse stream data
-                    let stream_data = Self::parse_stream_data_with_options(lexer, &dict, options)?;
-                    return Ok(PdfObject::Stream(PdfStream {
-                        dict,
-                        data: stream_data,
-                    }));
-                }
-                Token::Comment(_) => {
-                    // Skip comment and continue checking
-                    continue;
-                }
-                Token::StartXRef => {
-                    // This is the end of the PDF structure, not a stream
-                    // Push the token back for later processing
-                    // Push back StartXRef token
+            match lexer.next_token()? {
+                Token::Stream => return Ok(ReaderObject::PendingStream(dict)),
+                Token::Comment(_) => continue,
+                token => {
                     lexer.push_token(token);
-                    return Ok(PdfObject::Dictionary(dict));
-                }
-                _ => {
-                    // Not a stream, just a dictionary
-                    // Push the token back for later processing
-                    // Push back token
-                    lexer.push_token(token);
-                    return Ok(PdfObject::Dictionary(dict));
+                    return Ok(ReaderObject::Complete(Self::Dictionary(dict)));
                 }
             }
         }
@@ -619,8 +679,31 @@ impl PdfObject {
             }
         };
 
+        Self::parse_stream_data_with_length(lexer, dict, options, length)
+    }
+
+    /// Read a stream using a validated length, preserving its original dictionary.
+    pub(crate) fn parse_stream_data_with_length<R: Read + std::io::Seek>(
+        lexer: &mut Lexer<R>,
+        dict: &PdfDictionary,
+        options: &super::ParseOptions,
+        length: usize,
+    ) -> ParseResult<Vec<u8>> {
         // Skip the newline after 'stream' keyword
         lexer.read_newline()?;
+        // The lexer can start at an object offset in the underlying file;
+        // its logical position is then relative, whereas seeks are absolute.
+        let (reader_position, buffered) = lexer.save_position()?;
+        let stream_start = reader_position - u64::from(buffered.is_some());
+
+        if !options.lenient_streams
+            && (length > isize::MAX as usize || length as u64 > lexer.remaining_bytes()?)
+        {
+            return Err(ParseError::SyntaxError {
+                position: lexer.position(),
+                message: "Stream Length exceeds addressable or remaining file bytes".into(),
+            });
+        }
 
         // Read the actual stream data
         let mut stream_data = if length == usize::MAX || length == usize::MAX - 1 {
@@ -740,6 +823,42 @@ impl PdfObject {
 
         // Check if we have the endstream keyword where expected
         let peek_result = lexer.peek_token();
+
+        // A malformed /Length can stop inside the endstream keyword. Forward
+        // recovery cannot find a marker that has already been partly consumed.
+        // Only inspect that boundary: do not reinterpret arbitrary marker-like
+        // bytes inside an otherwise valid payload or scan previous objects.
+        if options.lenient_streams
+            && length < usize::MAX - 1
+            && !matches!(peek_result, Ok(Token::EndStream))
+        {
+            let saved = lexer.save_position()?;
+            let first = stream_data
+                .len()
+                .saturating_sub(8.min(options.max_recovery_bytes));
+            for offset in first..stream_data.len() {
+                if stream_data[offset] != b'e'
+                    || (offset > 0 && !matches!(stream_data[offset - 1], b'\n' | b'\r'))
+                {
+                    continue;
+                }
+                lexer.restore_position((stream_start + offset as u64, None))?;
+                let marker = lexer.read_bytes(9);
+                if marker.as_deref().ok() != Some(b"endstream".as_slice()) {
+                    continue;
+                }
+                let marker_end = stream_start + offset as u64 + 9;
+                if !matches!(lexer.read_byte(), Ok(b' ' | b'\t' | b'\r' | b'\n'))
+                    || !matches!(lexer.next_token(), Ok(Token::EndObj))
+                {
+                    continue;
+                }
+                lexer.restore_position((marker_end, None))?;
+                stream_data.truncate(offset);
+                return Ok(stream_data);
+            }
+            lexer.restore_position(saved)?;
+        }
 
         match peek_result {
             Ok(Token::EndStream) => {
@@ -1195,13 +1314,12 @@ impl PdfString {
     /// Decode as a PDF *text string* (ISO 32000-1 §7.9.2.2).
     ///
     /// A text string is either UTF-16BE introduced by a `0xFE 0xFF` byte order
-    /// mark, or PDFDocEncoding. Without a BOM this decodes through the WinAnsi
-    /// (Windows-1252) table, which agrees with PDFDocEncoding across the Latin
-    /// letters and diverges only where few real documents go: PDFDocEncoding
-    /// puts typographic punctuation in `0x80..=0x9F` in a different order than
-    /// WinAnsi does, and maps `0xA0` to `€` where WinAnsi has a no-break space.
-    /// Producers that need those characters emit the BOM. Swapping in the full
-    /// PDFDocEncoding table would only change the reading of those slots.
+    /// mark, or PDFDocEncoding (ISO 32000-1 Annex D, Table D.2).
+    /// Undefined PDFDocEncoding bytes and malformed UTF-16 are replaced with
+    /// U+FFFD; valid units are preserved, including after malformed input.
+    /// This infallible conversion is not a Unicode validity check. It applies
+    /// PDF 1.x text-string semantics and does not infer UTF-8 without version
+    /// context.
     ///
     /// Use this for entries a PDF defines as text — `/Title`, `/Author`,
     /// `/ActualText`. Entries that are binary — `/U`, `/O`, `/Perms`, `/ID` —
@@ -1224,6 +1342,16 @@ impl PdfString {
         decode_text_string(&self.0)
     }
 
+    /// Decode a document text string using the effective PDF version.
+    ///
+    /// PDF 2.0 adds UTF-8 identified by EF BB BF. Without that BOM, this uses
+    /// the same PDFDocEncoding/UTF-16BE rules as [`Self::to_text`]. Malformed
+    /// UTF-8 subsequences become U+FFFD; valid suffixes are preserved. This is
+    /// not appropriate for binary strings or font character codes in Tj/TJ.
+    pub fn to_text_with_version(&self, version: &super::header::PdfVersion) -> String {
+        decode_text_string_with_version(&self.0, version)
+    }
+
     /// Get as bytes
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
@@ -1240,12 +1368,48 @@ pub(crate) fn decode_text_string(bytes: &[u8]) -> String {
             .chunks_exact(2)
             .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
             .collect();
-        String::from_utf16_lossy(&code_units)
+        let mut text = String::from_utf16_lossy(&code_units);
+        if (bytes.len() - 2) % 2 != 0 {
+            text.push('\u{fffd}');
+        }
+        text
     } else {
-        bytes
-            .iter()
-            .map(|&byte| crate::text::encoding::winansi_decode_char(byte))
-            .collect()
+        bytes.iter().map(|&byte| pdfdoc_decode_char(byte)).collect()
+    }
+}
+
+pub(crate) fn decode_text_string_with_version(
+    bytes: &[u8],
+    version: &super::header::PdfVersion,
+) -> String {
+    if version.major >= 2 {
+        if let Some(utf8) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
+            return String::from_utf8_lossy(utf8).into_owned();
+        }
+    }
+    decode_text_string(bytes)
+}
+
+/// PDFDocEncoding is a document-string encoding, distinct from WinAnsi font
+/// encoding. Values follow ISO 32000-1:2008 Annex D, Table D.2.
+fn pdfdoc_decode_char(byte: u8) -> char {
+    const ACCENTS: [char; 8] = [
+        '\u{02d8}', '\u{02c7}', '\u{02c6}', '\u{02d9}', '\u{02dd}', '\u{02db}', '\u{02da}',
+        '\u{02dc}',
+    ];
+    const SPECIAL: [char; 31] = [
+        '\u{2022}', '\u{2020}', '\u{2021}', '\u{2026}', '\u{2014}', '\u{2013}', '\u{0192}',
+        '\u{2044}', '\u{2039}', '\u{203a}', '\u{2212}', '\u{2030}', '\u{201e}', '\u{201c}',
+        '\u{201d}', '\u{2018}', '\u{2019}', '\u{201a}', '\u{2122}', '\u{fb01}', '\u{fb02}',
+        '\u{0141}', '\u{0152}', '\u{0160}', '\u{0178}', '\u{017d}', '\u{0131}', '\u{0142}',
+        '\u{0153}', '\u{0161}', '\u{017e}',
+    ];
+    match byte {
+        0x09 | 0x0a | 0x0d | 0x20..=0x7e | 0xa1..=0xac | 0xae..=0xff => char::from(byte),
+        0x18..=0x1f => ACCENTS[usize::from(byte - 0x18)],
+        0x80..=0x9e => SPECIAL[usize::from(byte - 0x80)],
+        0xa0 => '\u{20ac}',
+        _ => '\u{fffd}',
     }
 }
 

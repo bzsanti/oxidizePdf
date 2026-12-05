@@ -8,8 +8,7 @@
 //!
 //! The module uses a layered architecture:
 //! - **PdfDocument**: Main entry point with RefCell-based state management
-//! - **ResourceManager**: Centralized object caching with interior mutability
-//! - **PdfReader**: Low-level file access (wrapped in RefCell)
+//! - **PdfReader**: File access and parsed-object caching (wrapped in RefCell)
 //! - **PageTree**: Lazy-loaded page navigation
 //!
 //! # Key Features
@@ -55,35 +54,29 @@ use super::objects::{PdfDictionary, PdfObject, PdfStream};
 use super::page_tree::{PageTree, ParsedPage};
 use super::reader::PdfReader;
 use super::{ParseError, ParseOptions, ParseResult};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek};
 use std::path::Path;
 
-/// Resource manager for efficient PDF object caching.
+/// Standalone cache of PDF objects keyed by object and generation number.
 ///
-/// The ResourceManager provides centralized caching of PDF objects to avoid
-/// repeated parsing overhead. It is owned exclusively by a `PdfDocument` and uses
-/// `RefCell` for interior mutability, so cache writes can occur through a shared
-/// borrow of the document.
-///
-/// # Caching Strategy
-///
-/// - Objects are cached on first access
-/// - Cache persists for the lifetime of the document
-/// - Manual cache clearing is supported for memory management
+/// Callers explicitly insert objects and may clear the cache to release them.
+/// This public utility is independent of `PdfDocument`, whose parsed objects
+/// are cached by its `PdfReader`.
 ///
 /// # Example
 ///
-/// ```rust,no_run
+/// ```rust
 /// use oxidize_pdf::parser::document::ResourceManager;
+/// use oxidize_pdf::parser::PdfObject;
 ///
 /// let resources = ResourceManager::new();
-///
-/// // Objects are cached automatically when accessed through PdfDocument
-/// // Manual cache management:
-/// resources.clear_cache(); // Free memory when needed
+/// resources.cache_object((1, 0), PdfObject::Integer(42));
+/// assert_eq!(resources.get_cached((1, 0)), Some(PdfObject::Integer(42)));
+/// resources.clear_cache();
+/// assert!(resources.get_cached((1, 0)).is_none());
 /// ```
 pub struct ResourceManager {
     /// Cached objects indexed by (object_number, generation_number)
@@ -216,14 +209,19 @@ impl ResourceManager {
 pub struct PdfDocument<R: Read + Seek> {
     /// The underlying PDF reader wrapped for interior mutability
     reader: RefCell<PdfReader<R>>,
+    parse_scope_active: Cell<bool>,
     /// Page tree navigator (lazily initialized)
     page_tree: RefCell<Option<PageTree>>,
-    /// Resource manager for object caching (owned; interior mutability via RefCell).
-    /// Not shared/cloned, so a plain owned field keeps `PdfDocument<R>: Send` for
-    /// `R: Send` without any locking overhead (issue #369).
-    resources: ResourceManager,
     /// Cached document metadata to avoid repeated parsing
     metadata_cache: RefCell<Option<super::reader::DocumentMetadata>>,
+}
+
+struct ParseScopeGuard<'a>(&'a Cell<bool>);
+
+impl Drop for ParseScopeGuard<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
 }
 
 impl<R: Read + Seek> PdfDocument<R> {
@@ -262,10 +260,48 @@ impl<R: Read + Seek> PdfDocument<R> {
     pub fn new(reader: PdfReader<R>) -> Self {
         Self {
             reader: RefCell::new(reader),
+            parse_scope_active: Cell::new(false),
             page_tree: RefCell::new(None),
-            resources: ResourceManager::new(),
             metadata_cache: RefCell::new(None),
         }
+    }
+
+    /// Run one independent read with a fresh, bounded parsing deadline.
+    ///
+    /// Nested calls to this method share the outer deadline. The document's
+    /// object cache and cross-reference index remain available across scopes.
+    /// The reader's configured timeout and recursion limits are preserved.
+    /// On wasm32, timeout tracking is unavailable; structural limits still apply.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// # use oxidize_pdf::parser::PdfDocument;
+    /// # fn example() -> Result<(), Box<dyn std::error::Error>> {
+    /// let document = PdfDocument::open("document.pdf")?;
+    /// let page = document.with_parse_scope(|document| document.get_page(0))?;
+    /// # let _ = page;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if parsing state is already active when a new scope
+    /// begins, or if the operation exceeds its configured timeout.
+    pub fn with_parse_scope<T>(
+        &self,
+        operation: impl FnOnce(&Self) -> ParseResult<T>,
+    ) -> ParseResult<T> {
+        if self.parse_scope_active.get() {
+            return operation(self);
+        }
+        self.reader.borrow_mut().begin_parse_scope()?;
+        self.parse_scope_active.set(true);
+        let _guard = ParseScopeGuard(&self.parse_scope_active);
+        let result = operation(self)?;
+        self.reader.borrow().finish_parse_scope()?;
+        Ok(result)
     }
 
     /// Get the PDF version of the document.
@@ -288,6 +324,11 @@ impl<R: Read + Seek> PdfDocument<R> {
     /// ```
     pub fn version(&self) -> ParseResult<String> {
         Ok(self.reader.borrow().version().to_string())
+    }
+
+    /// Effective version after applying an optional catalog /Version upgrade.
+    pub fn effective_version(&self) -> ParseResult<super::header::PdfVersion> {
+        self.reader.borrow_mut().effective_version()
     }
 
     /// Return an owned catalog for crate-internal document-level consumers.
@@ -408,6 +449,8 @@ impl<R: Read + Seek> PdfDocument<R> {
     ///
     /// Pages are cached after first access. This method handles page tree
     /// traversal and property inheritance automatically.
+    /// Access uses the same recovered page index as [`Self::page_count`];
+    /// skipped or unreachable objects do not become accessible pages.
     ///
     /// # Arguments
     ///
@@ -454,34 +497,21 @@ impl<R: Read + Seek> PdfDocument<R> {
             }
         }
 
-        // Try flat index O(1) lookup first
-        let (page_ref, has_flat_index) = {
-            let pt_borrow = self.page_tree.borrow();
-            let pt = pt_borrow.as_ref();
-            let ref_val = pt.and_then(|pt| pt.get_page_ref(index));
-            let has_index = pt.map_or(false, |pt| pt.page_count() > 0 || ref_val.is_some());
-            (ref_val, has_index)
+        // Initialization builds the index even when no usable pages are found.
+        let page_ref = {
+            let page_tree = self.page_tree.borrow();
+            let tree = page_tree.as_ref();
+            tree.and_then(|tree| tree.get_page_ref(index))
+                .ok_or_else(|| ParseError::SyntaxError {
+                    position: 0,
+                    message: format!(
+                        "Page index {} out of range (document has {} pages)",
+                        index,
+                        tree.map_or(0, PageTree::page_count)
+                    ),
+                })?
         };
-
-        let page = if let Some(page_ref) = page_ref {
-            self.load_page_by_ref(page_ref)?
-        } else if has_flat_index {
-            // Flat index exists but page not found — index is out of range
-            return Err(ParseError::SyntaxError {
-                position: 0,
-                message: format!(
-                    "Page index {} out of range (document has {} pages)",
-                    index,
-                    self.page_tree
-                        .borrow()
-                        .as_ref()
-                        .map_or(0, |pt| pt.page_count())
-                ),
-            });
-        } else {
-            // No flat index available — fallback to tree traversal
-            self.load_page_at_index(index)?
-        };
+        let page = self.load_page_by_ref(page_ref)?;
 
         // Cache it
         if let Some(page_tree) = self.page_tree.borrow_mut().as_mut() {
@@ -489,17 +519,6 @@ impl<R: Read + Seek> PdfDocument<R> {
         }
 
         Ok(page)
-    }
-
-    /// Load a specific page by index (legacy tree traversal fallback)
-    fn load_page_at_index(&self, index: u32) -> ParseResult<ParsedPage> {
-        // Get the pages root
-        let pages_dict = self.load_pages_dict()?;
-
-        // Navigate to the specific page
-        let page_info = self.find_page_in_tree(&pages_dict, index, 0, None)?;
-
-        Ok(page_info)
     }
 
     /// Load a page directly by its object reference (O(1) via flat index).
@@ -555,233 +574,6 @@ impl<R: Read + Seek> PdfDocument<R> {
         }
 
         inherited
-    }
-
-    /// Find a page in the page tree (iterative implementation for stack safety)
-    fn find_page_in_tree(
-        &self,
-        root_node: &PdfDictionary,
-        target_index: u32,
-        initial_current_index: u32,
-        initial_inherited: Option<&PdfDictionary>,
-    ) -> ParseResult<ParsedPage> {
-        // Work item for the traversal queue
-        #[derive(Debug)]
-        struct WorkItem {
-            node_dict: PdfDictionary,
-            node_ref: Option<(u32, u16)>,
-            current_index: u32,
-            inherited: Option<PdfDictionary>,
-        }
-
-        // Initialize work queue with root node
-        let mut work_queue = Vec::new();
-        work_queue.push(WorkItem {
-            node_dict: root_node.clone(),
-            node_ref: None,
-            current_index: initial_current_index,
-            inherited: initial_inherited.cloned(),
-        });
-
-        // Iterative traversal
-        while let Some(work_item) = work_queue.pop() {
-            let WorkItem {
-                node_dict,
-                node_ref,
-                current_index,
-                inherited,
-            } = work_item;
-
-            let node_type = node_dict
-                .get_type()
-                .or_else(|| {
-                    // If Type is missing, try to infer from content
-                    if node_dict.contains_key("Kids") && node_dict.contains_key("Count") {
-                        Some("Pages")
-                    } else if node_dict.contains_key("Contents")
-                        || node_dict.contains_key("MediaBox")
-                    {
-                        Some("Page")
-                    } else {
-                        None
-                    }
-                })
-                .or_else(|| {
-                    // If Type is missing, try to infer from structure
-                    if node_dict.contains_key("Kids") {
-                        Some("Pages")
-                    } else if node_dict.contains_key("Contents")
-                        || (node_dict.contains_key("MediaBox") && !node_dict.contains_key("Kids"))
-                    {
-                        Some("Page")
-                    } else {
-                        None
-                    }
-                })
-                .ok_or_else(|| ParseError::MissingKey("Type".to_string()))?;
-
-            match node_type {
-                "Pages" => {
-                    // This is a page tree node
-                    let kids = node_dict
-                        .get("Kids")
-                        .and_then(|obj| obj.as_array())
-                        .or_else(|| {
-                            // If Kids is missing, use empty array
-                            tracing::debug!(
-                                "Warning: Missing Kids array in Pages node, using empty array"
-                            );
-                            Some(&super::objects::EMPTY_PDF_ARRAY)
-                        })
-                        .ok_or_else(|| ParseError::MissingKey("Kids".to_string()))?;
-
-                    // Merge inherited attributes
-                    let mut merged_inherited = inherited.unwrap_or_else(PdfDictionary::new);
-
-                    // Inheritable attributes
-                    for key in ["Resources", "MediaBox", "CropBox", "Rotate"] {
-                        if let Some(value) = node_dict.get(key) {
-                            if !merged_inherited.contains_key(key) {
-                                merged_inherited.insert(key.to_string(), value.clone());
-                            }
-                        }
-                    }
-
-                    // Process kids in reverse order (since we're using a stack/Vec::pop())
-                    // This ensures we process them in the correct order
-                    let mut current_idx = current_index;
-                    let mut pending_kids = Vec::new();
-
-                    for kid_ref in &kids.0 {
-                        let kid_ref =
-                            kid_ref
-                                .as_reference()
-                                .ok_or_else(|| ParseError::SyntaxError {
-                                    position: 0,
-                                    message: "Kids array must contain references".to_string(),
-                                })?;
-
-                        // Get the kid object
-                        let kid_obj = self.get_object(kid_ref.0, kid_ref.1)?;
-                        let kid_dict = match kid_obj.as_dict() {
-                            Some(dict) => dict,
-                            None => {
-                                // Skip invalid page tree nodes in lenient mode
-                                tracing::debug!(
-                                    "Warning: Page tree node {} {} R is not a dictionary, skipping",
-                                    kid_ref.0,
-                                    kid_ref.1
-                                );
-                                current_idx += 1; // Count as processed but skip
-                                continue;
-                            }
-                        };
-
-                        let kid_type = kid_dict
-                            .get_type()
-                            .or_else(|| {
-                                // If Type is missing, try to infer from content
-                                if kid_dict.contains_key("Kids") && kid_dict.contains_key("Count") {
-                                    Some("Pages")
-                                } else if kid_dict.contains_key("Contents")
-                                    || kid_dict.contains_key("MediaBox")
-                                {
-                                    Some("Page")
-                                } else {
-                                    None
-                                }
-                            })
-                            .ok_or_else(|| ParseError::MissingKey("Type".to_string()))?;
-
-                        let count = if kid_type == "Pages" {
-                            kid_dict
-                                .get("Count")
-                                .and_then(|obj| obj.as_integer())
-                                .unwrap_or(1) // Fallback to 1 if Count is missing (defensive)
-                                as u32
-                        } else {
-                            1
-                        };
-
-                        if target_index < current_idx + count {
-                            // Found the right subtree/page
-                            if kid_type == "Page" {
-                                // This is the page we want
-                                return self.create_parsed_page(
-                                    kid_ref,
-                                    kid_dict,
-                                    Some(&merged_inherited),
-                                );
-                            } else {
-                                // Need to traverse this subtree - add to queue
-                                pending_kids.push(WorkItem {
-                                    node_dict: kid_dict.clone(),
-                                    node_ref: Some(kid_ref),
-                                    current_index: current_idx,
-                                    inherited: Some(merged_inherited.clone()),
-                                });
-                                break; // Found our target subtree, no need to continue
-                            }
-                        }
-
-                        current_idx += count;
-                    }
-
-                    // Add pending kids to work queue in reverse order for correct processing
-                    work_queue.extend(pending_kids.into_iter().rev());
-                }
-                "Page" => {
-                    // This is a page object
-                    if target_index != current_index {
-                        return Err(ParseError::SyntaxError {
-                            position: 0,
-                            message: "Page index mismatch".to_string(),
-                        });
-                    }
-
-                    // We need the reference for creating the parsed page
-                    if let Some(page_ref) = node_ref {
-                        return self.create_parsed_page(page_ref, &node_dict, inherited.as_ref());
-                    } else {
-                        return Err(ParseError::SyntaxError {
-                            position: 0,
-                            message: "Direct page object without reference".to_string(),
-                        });
-                    }
-                }
-                _ => {
-                    return Err(ParseError::SyntaxError {
-                        position: 0,
-                        message: format!("Invalid page tree node type: {node_type}"),
-                    });
-                }
-            }
-        }
-
-        // Try fallback: search for the page by direct object scanning
-        tracing::debug!(
-            "Warning: Page {} not found in tree, attempting direct lookup",
-            target_index
-        );
-
-        // Scan for Page objects directly (try first few hundred objects)
-        for obj_num in 1..500 {
-            if let Ok(obj) = self.reader.borrow_mut().get_object(obj_num, 0) {
-                if let Some(dict) = obj.as_dict() {
-                    if let Some(obj_type) = dict.get("Type").and_then(|t| t.as_name()) {
-                        if obj_type.0 == "Page" {
-                            // Found a page, check if it's the right index (approximate)
-                            return self.create_parsed_page((obj_num, 0), dict, None);
-                        }
-                    }
-                }
-            }
-        }
-
-        Err(ParseError::SyntaxError {
-            position: 0,
-            message: format!("Page {} not found in tree or document", target_index),
-        })
     }
 
     /// Create a ParsedPage from a page dictionary
@@ -942,21 +734,35 @@ impl<R: Read + Seek> PdfDocument<R> {
     /// # }
     /// ```
     pub fn get_object(&self, obj_num: u32, gen_num: u16) -> ParseResult<PdfObject> {
-        // Check resource cache first
-        if let Some(obj) = self.resources.get_cached((obj_num, gen_num)) {
-            return Ok(obj);
+        // The reader owns the parsed-object cache. Return an independent value
+        // without retaining a second deep copy of every stream in the document.
+        self.reader
+            .borrow_mut()
+            .get_object(obj_num, gen_num)
+            .cloned()
+    }
+
+    /// Resolve structure owners without retaining null-padded arrays.
+    pub(crate) fn sparse_array(
+        &self,
+        object: &PdfObject,
+    ) -> ParseResult<std::collections::HashMap<usize, PdfObject>> {
+        match object {
+            PdfObject::Reference(number, generation) => {
+                self.reader.borrow_mut().sparse_array(*number, *generation)
+            }
+            PdfObject::Array(array) => Ok(array
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(_, value)| !matches!(value, PdfObject::Null))
+                .map(|(index, value)| (index, value.clone()))
+                .collect()),
+            _ => Err(super::ParseError::SyntaxError {
+                position: 0,
+                message: "Structure owners must be an array".to_string(),
+            }),
         }
-
-        // Load from reader
-        let obj = {
-            let mut reader = self.reader.borrow_mut();
-            reader.get_object(obj_num, gen_num)?.clone()
-        };
-
-        // Cache it
-        self.resources.cache_object((obj_num, gen_num), obj.clone());
-
-        Ok(obj)
     }
 
     /// Resolve a reference to get the actual object.
@@ -1000,7 +806,8 @@ impl<R: Read + Seek> PdfDocument<R> {
         }
     }
 
-    /// Decode a stream after resolving document-owned `/DecodeParms` references.
+    /// Decode a stream after resolving document-owned `/Filter` and
+    /// `/DecodeParms` references.
     ///
     /// This is the document-aware counterpart to [`PdfStream::decode`]. Use it
     /// when a stream dictionary may contain indirect filter parameter objects.
@@ -1010,11 +817,11 @@ impl<R: Read + Seek> PdfDocument<R> {
     /// Returns an error when a parameter reference is missing, circular, has an
     /// invalid type, or when the underlying filter decoder fails.
     pub fn decode_stream(&self, stream: &PdfStream) -> ParseResult<Vec<u8>> {
-        let dict = self.stream_dict_with_resolved_decode_parms(&stream.dict)?;
+        let dict = self.stream_dict_with_resolved_filters(&stream.dict)?;
         super::filters::decode_stream(&stream.data, &dict, &self.options())
     }
 
-    /// Decode a stream with resolved `/DecodeParms` and a maximum output size.
+    /// Decode a stream with resolved filter metadata and a maximum output size.
     ///
     /// # Errors
     ///
@@ -1025,11 +832,11 @@ impl<R: Read + Seek> PdfDocument<R> {
         stream: &PdfStream,
         max_bytes: usize,
     ) -> ParseResult<Vec<u8>> {
-        let dict = self.stream_dict_with_resolved_decode_parms(&stream.dict)?;
+        let dict = self.stream_dict_with_resolved_filters(&stream.dict)?;
         super::filters::decode_stream_with_limit(&stream.data, &dict, &self.options(), max_bytes)
     }
 
-    /// Explicit bounded Flate recovery with resolved DecodeParms and diagnostics.
+    /// Explicit bounded Flate recovery with resolved filter metadata and diagnostics.
     /// Unlike byte-only decoding, returned content may be incomplete/unverified.
     pub fn decode_stream_with_recovery(
         &self,
@@ -1037,31 +844,106 @@ impl<R: Read + Seek> PdfDocument<R> {
         max_bytes: usize,
     ) -> Result<super::filters::RecoveredStream, super::filters::StreamRecoveryError> {
         let dict = self
-            .stream_dict_with_resolved_decode_parms(&stream.dict)
+            .stream_dict_with_resolved_filters(&stream.dict)
             .map_err(super::filters::StreamRecoveryError::other)?;
         super::filters::decode_stream_with_recovery(&stream.data, &dict, &self.options(), max_bytes)
     }
 
-    fn stream_dict_with_resolved_decode_parms(
+    fn stream_dict_with_resolved_filters(
         &self,
         dict: &PdfDictionary,
     ) -> ParseResult<PdfDictionary> {
-        let Some(decode_parms) = dict.get("DecodeParms") else {
-            return Ok(dict.clone());
-        };
         let mut resolved_dict = dict.clone();
-        let resolved = match decode_parms {
-            PdfObject::Array(array) => PdfObject::Array(super::objects::PdfArray(
+        if let Some(filter) = dict.get("Filter") {
+            resolved_dict.insert("Filter".into(), self.resolve_filter(filter, false)?);
+        }
+        if let Some(decode_parms) = dict.get("DecodeParms") {
+            let resolved = self.resolve_decode_parms_entry(decode_parms, false)?;
+            resolved_dict.insert("DecodeParms".into(), self.resolve_jbig2_globals(&resolved)?);
+        }
+        Ok(resolved_dict)
+    }
+
+    fn resolve_filter(&self, object: &PdfObject, array_entry: bool) -> ParseResult<PdfObject> {
+        let mut current = object.clone();
+        let mut visited = HashSet::new();
+        while let PdfObject::Reference(number, generation) = current {
+            if !visited.insert((number, generation)) {
+                return Err(ParseError::CircularReference);
+            }
+            if visited.len() > super::stack_safe::MAX_RECURSION_DEPTH {
+                return Err(ParseError::SyntaxError {
+                    position: 0,
+                    message: "Filter reference chain exceeds maximum depth".into(),
+                });
+            }
+            current = self.get_object(number, generation)?;
+        }
+        match current {
+            PdfObject::Name(_) => Ok(current),
+            PdfObject::Array(array) if !array_entry => {
+                Ok(PdfObject::Array(super::objects::PdfArray(
+                    array
+                        .0
+                        .iter()
+                        .map(|entry| self.resolve_filter(entry, true))
+                        .collect::<ParseResult<Vec<_>>>()?,
+                )))
+            }
+            _ => Err(ParseError::SyntaxError {
+                position: 0,
+                message: "Filter must resolve to a name or an array of names".into(),
+            }),
+        }
+    }
+
+    fn resolve_jbig2_globals(&self, object: &PdfObject) -> ParseResult<PdfObject> {
+        match object {
+            PdfObject::Dictionary(dictionary) => {
+                let mut resolved = dictionary.clone();
+                if let Some(globals) = dictionary.get("JBIG2Globals") {
+                    let mut current = globals.clone();
+                    let mut visited = HashSet::new();
+                    while let PdfObject::Reference(number, generation) = current {
+                        if !visited.insert((number, generation)) {
+                            return Err(ParseError::CircularReference);
+                        }
+                        if visited.len() > super::stack_safe::MAX_RECURSION_DEPTH {
+                            return Err(ParseError::SyntaxError {
+                                position: 0,
+                                message: "JBIG2Globals reference chain exceeds maximum depth"
+                                    .into(),
+                            });
+                        }
+                        current = self.get_object(number, generation)?;
+                    }
+                    let PdfObject::Stream(mut stream) = current else {
+                        return Err(ParseError::SyntaxError {
+                            position: 0,
+                            message: "JBIG2Globals must resolve to a stream".into(),
+                        });
+                    };
+                    if let Some(filter) = stream.dict.get("Filter") {
+                        let filter = self.resolve_filter(filter, false)?;
+                        stream.dict.insert("Filter".into(), filter);
+                    }
+                    if let Some(params) = stream.dict.get("DecodeParms") {
+                        let params = self.resolve_decode_parms_entry(params, false)?;
+                        stream.dict.insert("DecodeParms".into(), params);
+                    }
+                    resolved.insert("JBIG2Globals".into(), PdfObject::Stream(stream));
+                }
+                Ok(PdfObject::Dictionary(resolved))
+            }
+            PdfObject::Array(array) => Ok(PdfObject::Array(super::objects::PdfArray(
                 array
                     .0
                     .iter()
-                    .map(|entry| self.resolve_decode_parms_entry(entry, true))
+                    .map(|entry| self.resolve_jbig2_globals(entry))
                     .collect::<ParseResult<Vec<_>>>()?,
-            )),
-            other => self.resolve_decode_parms_entry(other, false)?,
-        };
-        resolved_dict.insert("DecodeParms".into(), resolved);
-        Ok(resolved_dict)
+            ))),
+            other => Ok(other.clone()),
+        }
     }
 
     fn resolve_decode_parms_entry(
@@ -1071,9 +953,7 @@ impl<R: Read + Seek> PdfDocument<R> {
     ) -> ParseResult<PdfObject> {
         let mut current = object.clone();
         let mut visited = HashSet::new();
-        let mut resolved_reference = false;
         while let PdfObject::Reference(object_number, generation) = current {
-            resolved_reference = true;
             if !visited.insert((object_number, generation)) {
                 return Err(ParseError::CircularReference);
             }
@@ -1086,8 +966,29 @@ impl<R: Read + Seek> PdfDocument<R> {
             current = self.get_object(object_number, generation)?;
         }
         match current {
-            PdfObject::Dictionary(_) => Ok(current),
-            PdfObject::Null if !resolved_reference => Ok(current),
+            PdfObject::Dictionary(mut dictionary) => {
+                for key in [
+                    "Predictor",
+                    "Colors",
+                    "BitsPerComponent",
+                    "Columns",
+                    "EarlyChange",
+                    "K",
+                    "EndOfLine",
+                    "EncodedByteAlign",
+                    "Rows",
+                    "EndOfBlock",
+                    "BlackIs1",
+                    "DamagedRowsBeforeError",
+                ] {
+                    if let Some(value) = dictionary.get(key) {
+                        let value = self.resolve_filter_param_scalar(value)?;
+                        dictionary.insert(key.into(), value);
+                    }
+                }
+                Ok(PdfObject::Dictionary(dictionary))
+            }
+            PdfObject::Null => Ok(current),
             PdfObject::Array(array) if !array_entry => {
                 Ok(PdfObject::Array(super::objects::PdfArray(
                     array
@@ -1103,6 +1004,24 @@ impl<R: Read + Seek> PdfDocument<R> {
                     .into(),
             }),
         }
+    }
+
+    fn resolve_filter_param_scalar(&self, object: &PdfObject) -> ParseResult<PdfObject> {
+        let mut current = object.clone();
+        let mut visited = HashSet::new();
+        while let PdfObject::Reference(number, generation) = current {
+            if !visited.insert((number, generation)) {
+                return Err(ParseError::CircularReference);
+            }
+            if visited.len() > super::stack_safe::MAX_RECURSION_DEPTH {
+                return Err(ParseError::SyntaxError {
+                    position: 0,
+                    message: "filter parameter reference chain exceeds maximum depth".into(),
+                });
+            }
+            current = self.get_object(number, generation)?;
+        }
+        Ok(current)
     }
 
     /// Get content streams for a specific page.
@@ -1183,6 +1102,7 @@ impl<R: Read + Seek> PdfDocument<R> {
             let resolved_contents = self.resolve(contents)?;
 
             match &resolved_contents {
+                PdfObject::Null => {}
                 PdfObject::Stream(stream) => {
                     streams.push(self.decode_stream(stream)?);
                 }
@@ -2128,6 +2048,64 @@ mod tests {
         assert!(rm.get_cached((7, 0)).is_none());
     }
 
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn nested_parse_scope_keeps_the_outer_deadline() {
+        use std::time::{Duration, Instant};
+
+        let document = PdfReader::new(Cursor::new(create_minimal_pdf()))
+            .unwrap()
+            .into_document();
+        let result = document.with_parse_scope(|outer| {
+            outer.reader.borrow_mut().parse_context_mut().start_time =
+                Instant::now() - Duration::from_secs(121);
+            outer.with_parse_scope(|inner| inner.get_object(3, 0))
+        });
+        assert!(
+            matches!(result, Err(ParseError::SyntaxError { message, .. }) if message == "Parsing timeout exceeded: 120s"),
+            "nested reads must not renew an expired outer deadline"
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn parse_scope_checks_deadline_after_cached_work() {
+        use std::time::{Duration, Instant};
+
+        let mut reader = PdfReader::new(Cursor::new(create_minimal_pdf())).unwrap();
+        reader.get_object(1, 0).unwrap();
+        let document = reader.into_document();
+        let result = document.with_parse_scope(|document| {
+            let cached = document.get_object(1, 0)?;
+            document.reader.borrow_mut().parse_context_mut().start_time =
+                Instant::now() - Duration::from_secs(121);
+            Ok(cached)
+        });
+        assert!(
+            matches!(result, Err(ParseError::SyntaxError { message, .. }) if message == "Parsing timeout exceeded: 120s"),
+            "a cache-only operation still has a bounded deadline"
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_timed_out_scope_leaves_the_document_reusable() {
+        use std::time::Duration;
+
+        let mut reader = PdfReader::new(Cursor::new(create_minimal_pdf())).unwrap();
+        reader.parse_context_mut().timeout = Duration::ZERO;
+        let document = reader.into_document();
+        assert!(document
+            .with_parse_scope(|document| document.get_object(3, 0))
+            .is_err());
+
+        document.reader.borrow_mut().parse_context_mut().timeout = Duration::from_secs(120);
+        assert!(matches!(
+            document.with_parse_scope(|document| document.get_object(3, 0)),
+            Ok(PdfObject::Dictionary(_))
+        ));
+    }
+
     // Helper function to create a minimal PDF in memory
     fn create_minimal_pdf() -> Vec<u8> {
         let mut pdf = Vec::new();
@@ -2168,6 +2146,48 @@ mod tests {
         pdf.extend_from_slice(format!("{xref_pos}\n").as_bytes());
         pdf.extend_from_slice(b"%%EOF\n");
 
+        pdf
+    }
+
+    fn create_pdf_with_jbig2_globals() -> Vec<u8> {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let objects: [&[u8]; 5] = [
+            b"",
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>",
+            b"<< /Length 0 >>\nstream\n\nendstream",
+        ];
+        let mut offsets = vec![0usize; objects.len()];
+        for (number, object) in objects.iter().enumerate().skip(1) {
+            offsets[number] = pdf.len();
+            pdf.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            pdf.extend_from_slice(object);
+            pdf.extend_from_slice(b"\nendobj\n");
+        }
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"5 0 obj\n<< /JBIG2Globals 4 0 R >>\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"6 0 obj\nnull\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"7 0 obj\n/ASCIIHexDecode\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"8 0 obj\n[7 0 R /RunLengthDecode]\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"9 0 obj\n9 0 R\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"10 0 obj\n8\nendobj\n");
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(b"11 0 obj\nfalse\nendobj\n");
+
+        let xref_offset = pdf.len();
+        pdf.extend_from_slice(b"xref\n0 12\n0000000000 65535 f \n");
+        for offset in offsets.iter().skip(1) {
+            pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(b"trailer\n<< /Size 12 /Root 1 0 R >>\nstartxref\n");
+        pdf.extend_from_slice(format!("{xref_offset}\n").as_bytes());
+        pdf.extend_from_slice(b"%%EOF\n");
         pdf
     }
 
@@ -2370,6 +2390,165 @@ mod tests {
     }
 
     #[test]
+    fn decode_parms_resolves_indirect_jbig2_globals_inside_indirect_dictionary() {
+        let reader = PdfReader::new(Cursor::new(create_pdf_with_jbig2_globals())).unwrap();
+        let document = PdfDocument::new(reader);
+        let mut stream_dict = PdfDictionary::new();
+        stream_dict.insert("DecodeParms".into(), PdfObject::Reference(5, 0));
+
+        let resolved = document
+            .stream_dict_with_resolved_filters(&stream_dict)
+            .unwrap();
+        let Some(PdfObject::Dictionary(params)) = resolved.get("DecodeParms") else {
+            panic!("DecodeParms should resolve to a dictionary");
+        };
+        let Some(PdfObject::Stream(globals)) = params.get("JBIG2Globals") else {
+            panic!("JBIG2Globals should resolve to a stream");
+        };
+        assert!(globals.data.is_empty());
+    }
+
+    #[test]
+    fn decode_parms_accepts_an_indirect_null_like_a_direct_null() {
+        let reader = PdfReader::new(Cursor::new(create_pdf_with_jbig2_globals())).unwrap();
+        let document = PdfDocument::new(reader);
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+        );
+        dict.insert("DecodeParms".into(), PdfObject::Reference(6, 0));
+        let stream = PdfStream {
+            dict,
+            data: b"98>".to_vec(),
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 1).unwrap(),
+            [0x98]
+        );
+
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Array(PdfArray(vec![
+                PdfObject::Name(PdfName("ASCIIHexDecode".into())),
+                PdfObject::Name(PdfName("RunLengthDecode".into())),
+            ])),
+        );
+        dict.insert(
+            "DecodeParms".into(),
+            PdfObject::Array(PdfArray(vec![PdfObject::Reference(6, 0), PdfObject::Null])),
+        );
+        let stream = PdfStream {
+            dict,
+            data: b"009880>".to_vec(),
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 3).unwrap(),
+            [0x98]
+        );
+    }
+
+    #[test]
+    fn ccitt_decode_parms_resolve_indirect_scalar_values() {
+        let reader = PdfReader::new(Cursor::new(create_pdf_with_jbig2_globals())).unwrap();
+        let document = PdfDocument::new(reader);
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("CCITTFaxDecode".into())),
+        );
+        let mut params = PdfDictionary::new();
+        params.insert("K".into(), PdfObject::Integer(0));
+        params.insert("Columns".into(), PdfObject::Reference(10, 0));
+        params.insert("Rows".into(), PdfObject::Integer(1));
+        params.insert("EndOfBlock".into(), PdfObject::Reference(11, 0));
+        dict.insert("DecodeParms".into(), PdfObject::Dictionary(params));
+        let stream = PdfStream {
+            dict,
+            data: vec![0b1001_1000],
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 1).unwrap(),
+            [0xff]
+        );
+        assert!(document.decode_stream_with_limit(&stream, 0).is_err());
+
+        let mut cyclic = stream.clone();
+        let PdfObject::Dictionary(params) = cyclic
+            .dict
+            .0
+            .get_mut(&PdfName("DecodeParms".into()))
+            .expect("DecodeParms must exist")
+        else {
+            panic!("DecodeParms must be a dictionary");
+        };
+        params.insert("Columns".into(), PdfObject::Reference(9, 0));
+        assert!(matches!(
+            document.decode_stream_with_limit(&cyclic, 1),
+            Err(ParseError::CircularReference)
+        ));
+
+        let PdfObject::Dictionary(params) = cyclic
+            .dict
+            .0
+            .get_mut(&PdfName("DecodeParms".into()))
+            .expect("DecodeParms must exist")
+        else {
+            panic!("DecodeParms must be a dictionary");
+        };
+        params.insert("Columns".into(), PdfObject::Reference(7, 0));
+        assert!(document.decode_stream_with_limit(&cyclic, 1).is_err());
+    }
+
+    #[test]
+    fn filter_resolves_indirect_name_and_array_entries() {
+        let reader = PdfReader::new(Cursor::new(create_pdf_with_jbig2_globals())).unwrap();
+        let document = PdfDocument::new(reader);
+        let mut dict = PdfDictionary::new();
+        dict.insert("Filter".into(), PdfObject::Reference(7, 0));
+        let stream = PdfStream {
+            dict,
+            data: b"98>".to_vec(),
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 1).unwrap(),
+            [0x98]
+        );
+
+        let mut dict = PdfDictionary::new();
+        dict.insert("Filter".into(), PdfObject::Reference(8, 0));
+        let stream = PdfStream {
+            dict,
+            data: b"009880>".to_vec(),
+        };
+        assert_eq!(
+            document.decode_stream_with_limit(&stream, 3).unwrap(),
+            [0x98]
+        );
+
+        for invalid_reference in [5, 6] {
+            let mut dict = PdfDictionary::new();
+            dict.insert("Filter".into(), PdfObject::Reference(invalid_reference, 0));
+            let stream = PdfStream {
+                dict,
+                data: b"98>".to_vec(),
+            };
+            assert!(document.decode_stream_with_limit(&stream, 1).is_err());
+        }
+        let mut dict = PdfDictionary::new();
+        dict.insert("Filter".into(), PdfObject::Reference(9, 0));
+        let stream = PdfStream {
+            dict,
+            data: b"98>".to_vec(),
+        };
+        assert!(matches!(
+            document.decode_stream_with_limit(&stream, 1),
+            Err(ParseError::CircularReference)
+        ));
+    }
+
+    #[test]
     fn test_resolve_non_reference() {
         let pdf_data = create_minimal_pdf();
         let cursor = Cursor::new(pdf_data);
@@ -2499,9 +2678,6 @@ mod tests {
 
             // Objects should be identical
             assert_eq!(obj1, obj2);
-
-            // Verify it's cached
-            assert!(document.resources.get_cached((1, 0)).is_some());
         }
 
         #[test]
@@ -2512,14 +2688,14 @@ mod tests {
             let document = PdfDocument::new(reader);
 
             // Get object with generation 0
-            let _obj1 = document.get_object(1, 0).unwrap();
+            let obj1 = document.get_object(1, 0).unwrap();
 
             // Try to get same object with different generation (should fail)
             let result = document.get_object(1, 1);
             assert!(result.is_err());
 
-            // Original should still be cached
-            assert!(document.resources.get_cached((1, 0)).is_some());
+            // A failed generation lookup must not prevent reading the original.
+            assert_eq!(document.get_object(1, 0).unwrap(), obj1);
         }
 
         #[test]
@@ -2873,17 +3049,25 @@ mod tests {
             let reader = PdfReader::new(cursor).unwrap();
             let document = PdfDocument::new(reader);
 
-            // Get object and verify caching
+            // Read through both document and reader interfaces
             let obj1 = document.get_object(1, 0).unwrap();
-            let cached = document.resources.get_cached((1, 0)).unwrap();
+            let cached = document
+                .reader
+                .borrow_mut()
+                .get_object(1, 0)
+                .unwrap()
+                .clone();
 
             assert_eq!(obj1, cached);
 
-            // Clear cache and get object again
-            document.resources.clear_cache();
+            // Mutating a returned copy must not mutate the reader's cache.
+            let mut changed = obj1.clone();
+            if let PdfObject::Dictionary(dict) = &mut changed {
+                dict.insert("LocalMutation".to_string(), PdfObject::Boolean(true));
+            }
             let obj2 = document.get_object(1, 0).unwrap();
 
-            // Should be same content but loaded fresh
+            // The cached source remains unchanged.
             assert_eq!(obj1, obj2);
         }
     }
@@ -3217,8 +3401,7 @@ mod tests {
             let obj = document.get_object(1, 0);
             assert!(obj.is_ok());
 
-            // Object should be cached
-            assert!(document.resources.get_cached((1, 0)).is_some());
+
         }
 
 

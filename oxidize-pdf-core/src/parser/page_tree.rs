@@ -746,51 +746,21 @@ impl ParsedPage {
         let mut streams = Vec::new();
 
         if let Some(contents) = self.dict.get("Contents") {
-            // First resolve contents to check its type
-            let contents_type = match contents {
-                PdfObject::Reference(obj_num, gen_num) => {
-                    let resolved = reader.get_object(*obj_num, *gen_num)?;
-                    match resolved {
-                        PdfObject::Stream(_) => "stream",
-                        PdfObject::Array(_) => "array",
-                        _ => "other",
-                    }
-                }
-                PdfObject::Stream(_) => "stream",
-                PdfObject::Array(_) => "array",
-                _ => "other",
-            };
-
             let options = reader.options().clone();
-            match contents_type {
-                "stream" => {
-                    let resolved = reader.resolve(contents)?;
-                    if let PdfObject::Stream(stream) = resolved {
-                        streams.push(stream.decode(&options)?);
-                    }
+            match reader.resolve(contents)? {
+                PdfObject::Null => {}
+                PdfObject::Stream(stream) => {
+                    streams.push(stream.decode(&options)?);
                 }
-                "array" => {
-                    // Get array references first
-                    let refs: Vec<(u32, u16)> = {
-                        let resolved = reader.resolve(contents)?;
-                        if let PdfObject::Array(array) = resolved {
-                            array
-                                .0
-                                .iter()
-                                .filter_map(|obj| {
-                                    if let PdfObject::Reference(num, gen) = obj {
-                                        Some((*num, *gen))
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .collect()
-                        } else {
-                            Vec::new()
-                        }
-                    };
-
-                    // Now resolve each reference
+                PdfObject::Array(array) => {
+                    let refs: Vec<(u32, u16)> = array
+                        .0
+                        .iter()
+                        .filter_map(|obj| match obj {
+                            PdfObject::Reference(num, gen) => Some((*num, *gen)),
+                            _ => None,
+                        })
+                        .collect();
                     for (obj_num, gen_num) in refs {
                         let obj = reader.get_object(obj_num, gen_num)?;
                         if let PdfObject::Stream(stream) = obj {

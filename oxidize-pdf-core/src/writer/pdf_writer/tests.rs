@@ -4339,3 +4339,151 @@ mod comprehensive_tests {
 mod catalog_entries_tests;
 mod form_filling_tests;
 mod incremental_update_tests;
+
+#[test]
+fn numeric_and_binary_serialization_preserves_legacy_bytes() {
+    // Historical fixed-six-decimal formatting is the compatibility oracle,
+    // including extremes and values close to rounding boundaries.
+    let reals = [
+        0.0,
+        -0.0,
+        0.0000004,
+        -0.0000004,
+        0.0000005,
+        1.2345675,
+        -1.2345675,
+        1e20,
+        f64::MAX,
+        f64::MIN,
+        f64::MIN_POSITIVE,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    let mut cases: Vec<(Object, Vec<u8>)> = reals
+        .into_iter()
+        .map(|f| {
+            (
+                Object::Real(f),
+                format!("{f:.6}")
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .as_bytes()
+                    .to_vec(),
+            )
+        })
+        .collect();
+    for i in [i64::MIN, -1, 0, 1, i64::MAX] {
+        cases.push((Object::Integer(i), i.to_string().into_bytes()));
+    }
+    cases.push((
+        Object::Reference(ObjectId::new(u32::MAX, u16::MAX)),
+        b"4294967295 65535 R".to_vec(),
+    ));
+    let octets: Vec<u8> = (0..=255).collect();
+    let hex = format!(
+        "<{}>",
+        octets
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<String>()
+    );
+    cases.push((Object::ByteString(octets), hex.into_bytes()));
+    for (object, expected) in cases {
+        let mut writer = PdfWriter::new_with_writer(Vec::new());
+        writer.write_object_value(&object).unwrap();
+        assert_eq!(writer.current_position as usize, expected.len());
+        assert_eq!(writer.writer, expected);
+        let mut buffer = Vec::new();
+        writer
+            .write_object_value_to_buffer(&object, &mut buffer)
+            .unwrap();
+        assert_eq!(buffer, expected);
+    }
+}
+
+#[test]
+fn shared_font_metrics_keep_original_glyph_ids_and_full_default_width() {
+    let data =
+        include_bytes!("../../../tests/fixtures/text_contracts/fonts/SourceSans3-Regular.ttf");
+    let parsed = TrueTypeFont::parse(data.to_vec()).unwrap();
+    let cmaps = parsed.parse_cmap().unwrap();
+    let cmap = CmapSubtable::select_best_or_first(&cmaps).unwrap();
+    let widths = parsed.get_glyph_widths(&cmap.mappings).unwrap();
+    let metrics = Some((cmap, &widths));
+    let writer = PdfWriter::new_with_writer(Vec::new());
+    let subset = HashMap::from([(65, 1), (233, 2)]);
+
+    // Independent SFNT fixture values: A/GID2=544, é/GID371=496;
+    // the 63 common Latin characters average to 512 PDF units.
+    assert_eq!(
+        PdfWriter::<Vec<u8>>::default_width_from_widths(Some(&widths)),
+        512
+    );
+    assert_eq!(
+        writer.generate_width_array(metrics, Some(&subset)),
+        vec![
+            Object::Integer(65),
+            Object::Array(vec![Object::Integer(544)]),
+            Object::Integer(233),
+            Object::Array(vec![Object::Integer(496)]),
+        ]
+    );
+}
+
+#[test]
+fn shared_font_metrics_preserve_empty_mapping_and_empty_width_fallbacks() {
+    let data =
+        include_bytes!("../../../tests/fixtures/text_contracts/fonts/SourceSans3-Regular.ttf");
+    let parsed = TrueTypeFont::parse(data.to_vec()).unwrap();
+    let cmaps = parsed.parse_cmap().unwrap();
+    let cmap = CmapSubtable::select_best_or_first(&cmaps).unwrap();
+    let widths = parsed.get_glyph_widths(&cmap.mappings).unwrap();
+    let writer = PdfWriter::new_with_writer(Vec::new());
+    let fallback = writer.generate_width_array(None, None);
+    assert_eq!(
+        &fallback[..5],
+        &[
+            Object::Integer(32),
+            Object::Array(vec![Object::Integer(250)]),
+            Object::Integer(33),
+            Object::Integer(47),
+            Object::Integer(333),
+        ]
+    );
+    assert_eq!(PdfWriter::<Vec<u8>>::default_width_from_widths(None), 500);
+    assert_eq!(
+        writer.generate_width_array(Some((cmap, &widths)), Some(&HashMap::new())),
+        fallback
+    );
+    assert_eq!(
+        writer.generate_width_array(Some((cmap, &widths)), Some(&HashMap::from([(0x10FFFF, 1)]))),
+        fallback
+    );
+    assert_eq!(
+        PdfWriter::<Vec<u8>>::default_width_from_widths(Some(&widths)),
+        512
+    );
+    let empty_cmap = CmapSubtable {
+        platform_id: 3,
+        encoding_id: 1,
+        format: 4,
+        mappings: HashMap::new(),
+    };
+    assert_eq!(
+        writer.generate_width_array(Some((&empty_cmap, &HashMap::new())), None),
+        fallback
+    );
+    let invalid_gid_cmap = CmapSubtable {
+        mappings: HashMap::from([(65, u16::MAX)]),
+        ..empty_cmap
+    };
+    let empty_widths = parsed.get_glyph_widths(&invalid_gid_cmap.mappings).unwrap();
+    assert!(writer
+        .generate_width_array(Some((&invalid_gid_cmap, &empty_widths)), None)
+        .is_empty());
+    assert_eq!(
+        PdfWriter::<Vec<u8>>::default_width_from_widths(Some(&empty_widths)),
+        500
+    );
+}

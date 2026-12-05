@@ -1,5 +1,6 @@
 pub mod cid_to_unicode;
 pub mod cmap;
+mod cmap_collection;
 pub(crate) mod encoding;
 pub(crate) mod encoding_cmap;
 pub mod extraction;
@@ -16,12 +17,17 @@ mod layout;
 mod list;
 pub mod metrics;
 pub mod ocr;
+mod pdf_simple_encodings;
 pub mod plaintext;
 pub mod structured;
 pub mod table;
 pub mod table_detection;
 pub mod text_block;
+pub(crate) mod used_characters;
 pub mod validation;
+#[cfg(feature = "ocr-vlm")]
+pub mod vlm_provider;
+use used_characters::UsedCharacters;
 
 #[cfg(test)]
 mod cmap_tests;
@@ -54,9 +60,9 @@ pub use metrics::{
 };
 pub use ocr::{
     CharacterConfidence, CorrectionCandidate, CorrectionReason, CorrectionSuggestion,
-    CorrectionType, FragmentType, ImagePreprocessing, MockOcrProvider, OcrEngine, OcrError,
-    OcrOptions, OcrPostProcessor, OcrProcessingResult, OcrProvider, OcrRegion, OcrResult,
-    OcrTextFragment, WordConfidence,
+    CorrectionType, FragmentType, ImagePreprocessing, MockOcrProvider, OcrCoordinateSpace,
+    OcrEngine, OcrError, OcrOptions, OcrPostProcessor, OcrProcessingResult, OcrProvider, OcrRegion,
+    OcrResult, OcrTextFragment, WordConfidence,
 };
 pub use plaintext::{LineBreakMode, PlainTextConfig, PlainTextExtractor, PlainTextResult};
 pub use table::{HeaderStyle, Table, TableCell, TableOptions};
@@ -67,6 +73,8 @@ pub use validation::{MatchType, TextMatch, TextValidationResult, TextValidator};
 
 #[cfg(feature = "ocr-tesseract")]
 pub use tesseract_provider::{RustyTesseractConfig, RustyTesseractProvider};
+#[cfg(feature = "ocr-vlm")]
+pub use vlm_provider::{VlmHttpResponse, VlmOcrConfig, VlmOcrProvider, VlmProtocol, VlmTransport};
 
 use crate::error::Result;
 use crate::Color;
@@ -144,30 +152,30 @@ impl TryFrom<i32> for TextRenderingMode {
 /// - Any builtin font → bytes are first WinAnsi-encoded
 ///   ([`TextEncoding::WinAnsiEncoding`]) and then escaped for inclusion
 ///   in a PDF string literal via
-///   [`encoding::escape_show_text_literal_bytes`].
+///   [`encoding::encode_show_text_literal`].
 pub(crate) fn build_show_text_op(text: &str, font: &Font) -> crate::graphics::ops::Op {
     use crate::graphics::ops::Op;
 
     match font {
         Font::Custom(_) => {
-            let utf16_units: Vec<u16> = text.encode_utf16().collect();
-            let mut hex = String::with_capacity(utf16_units.len() * 4);
-            for unit in utf16_units {
-                use std::fmt::Write as _;
-                write!(
-                    &mut hex,
-                    "{:02X}{:02X}",
-                    (unit >> 8) as u8,
-                    (unit & 0xFF) as u8
-                )
-                .expect("write to String never fails");
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            let capacity = text
+                .encode_utf16()
+                .count()
+                .checked_mul(4)
+                .expect("encoded text exceeds addressable capacity");
+            let mut hex = Vec::with_capacity(capacity);
+            for unit in text.encode_utf16() {
+                hex.extend_from_slice(&[
+                    HEX[(unit >> 12) as usize],
+                    HEX[((unit >> 8) & 15) as usize],
+                    HEX[((unit >> 4) & 15) as usize],
+                    HEX[(unit & 15) as usize],
+                ]);
             }
-            Op::ShowTextHex(hex.into_bytes())
+            Op::ShowTextHex(hex)
         }
-        _ => {
-            let encoded = TextEncoding::WinAnsiEncoding.encode(text);
-            Op::ShowText(encoding::escape_show_text_literal_bytes(&encoded))
-        }
+        _ => Op::ShowText(encoding::encode_show_text_literal(text)),
     }
 }
 
@@ -192,10 +200,9 @@ pub struct TextContext {
     // Track used characters per custom-font name (issue #204 — a single
     // global set caused every registered font to be subsetted with the
     // same characters, so two fonts of the same family ended up with
-    // duplicated subsets). Builtin fonts are not tracked because they
-    // don't need subsetting. Extended by `write` whenever the active
-    // font is `Font::Custom`.
-    used_characters_by_font: HashMap<String, HashSet<char>>,
+    // duplicated subsets). Builtin names are also tracked for custom fonts
+    // registered later under the same name. Only repeated ASCII hashing is skipped.
+    used_characters_by_font: HashMap<String, UsedCharacters>,
     /// Per-document font metrics store threaded from `Page` (issue #230).
     /// `None` means the built-in heuristic width tables are used.
     /// Non-test callers arrive in Task 9-11 (Document integration).
@@ -258,14 +265,13 @@ impl TextContext {
     /// are both tracked; the writer later filters to the set of
     /// registered custom fonts when subsetting.
     fn record_used_chars(&mut self, text: &str) {
-        let name = match &self.current_font {
-            Font::Custom(name) => name.clone(),
-            builtin => builtin.pdf_name(),
-        };
-        self.used_characters_by_font
-            .entry(name)
-            .or_default()
-            .extend(text.chars());
+        let name = self.current_font.pdf_name_ref();
+        if let Some(chars) = self.used_characters_by_font.get_mut(name) {
+            chars.extend(text.chars());
+        } else {
+            self.used_characters_by_font
+                .insert(name.to_owned(), UsedCharacters::from_text(text));
+        }
     }
 
     /// Introspection helper for Task 7 tests (issue #230).
@@ -293,8 +299,12 @@ impl TextContext {
     }
 
     /// Get the per-font character map for font subsetting (issue #204).
-    pub(crate) fn get_used_characters_by_font(&self) -> &HashMap<String, HashSet<char>> {
-        &self.used_characters_by_font
+    pub(crate) fn get_used_characters_by_font(
+        &self,
+    ) -> impl Iterator<Item = (&String, &HashSet<char>)> {
+        self.used_characters_by_font
+            .iter()
+            .map(|(name, chars)| (name, chars.as_set()))
     }
 
     pub fn set_font(&mut self, font: Font, size: f64) -> &mut Self {
@@ -357,7 +367,7 @@ impl TextContext {
 
         // Set font
         self.operations.push(Op::SetFont {
-            name: self.current_font.pdf_name(),
+            font: self.current_font.clone(),
             size: self.font_size,
         });
 
@@ -485,12 +495,11 @@ impl TextContext {
         Ok(buf)
     }
 
-    /// Take ownership of the accumulated `Op` buffer, leaving an empty
-    /// `Vec` in its place. Mirror of `GraphicsContext::drain_ops` —
+    /// Move buffered operators, retaining only small buffers for the next context switch. Mirror of `GraphicsContext::append_ops_to` —
     /// used by `Page` to flush the text buffer into a unified content
     /// stream on context switch (issue #227).
-    pub(crate) fn drain_ops(&mut self) -> Vec<crate::graphics::ops::Op> {
-        std::mem::take(&mut self.operations)
+    pub(crate) fn append_ops_to(&mut self, destination: &mut Vec<crate::graphics::ops::Op>) {
+        crate::graphics::ops::append_buffered_ops(destination, &mut self.operations);
     }
 
     /// Read-only access to the operation list.
@@ -1066,5 +1075,39 @@ mod tests {
             1,
             "TextContext must hold a clone that shares the underlying registry"
         );
+    }
+}
+
+mod font_program_names;
+mod intrinsic_encoding;
+
+#[cfg(test)]
+mod performance_encoding_tests {
+    use super::*;
+    use crate::graphics::ops::Op;
+
+    #[test]
+    fn show_text_bytes_match_historical_encoding_for_unicode_and_escapes() {
+        let bmp: String = (0..=0xffff).filter_map(char::from_u32).collect();
+        for text in [
+            "",
+            "ASCII (escaped) \\ test\n\r\t\u{8}\u{c}",
+            "Café € 中文 😀 𝄞\u{10ffff}",
+            &bmp,
+        ] {
+            let expected = encoding::escape_show_text_literal_bytes(
+                &TextEncoding::WinAnsiEncoding.encode(text),
+            );
+            let Op::ShowText(actual) = build_show_text_op(text, &Font::Helvetica) else {
+                panic!("expected literal text")
+            };
+            assert_eq!(actual, expected);
+            let expected: String = text.encode_utf16().map(|u| format!("{u:04X}")).collect();
+            let Op::ShowTextHex(actual) = build_show_text_op(text, &Font::Custom("Test".into()))
+            else {
+                panic!("expected hexadecimal text")
+            };
+            assert_eq!(actual, expected.as_bytes());
+        }
     }
 }

@@ -8,6 +8,389 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+## [5.6.1] - 2026-11-16
+
+### Fixed
+
+- Resolve indirect stream lengths through the public strict reader, preserving
+  exact stream bytes and rejecting invalid references and cycles. Bound nested
+  stream reads before allocation (#875).
+- Allocate compressed object-stream IDs from the document object namespace
+  instead of a fixed high-number range, avoiding sparse IDs rejected by external
+  validators (#880).
+
+### Tests and CI
+
+- Supply required page resources in independent annotation and signature
+  fixtures; regenerate the DocMDP fixture while preserving a verifiable CMS
+  signature (#878).
+- Pin checksum-verified qpdf 12.4.2 for coverage and interoperability. Validate
+  zero-page output through separate structural controls and corrupted-xref
+  negatives; nonempty documents still require a clean conformance check (#881).
+
+## [5.6.0] - 2026-11-13
+
+### Fixed
+
+- Preserve word spaces between separate text-show operators using available
+  font metrics, including a bounded width-derived fallback for simple fonts
+  without a space-glyph width (#869).
+- Keep closely spaced form rows separate when text resets horizontally in
+  layout and column extraction (#868).
+
+- Read a cross-reference table whose CR LF line end is split across two
+  buffer fills: the LF no longer comes back as an empty line, which ended the
+  subsection one entry early and failed the table with `InvalidXRef` (strict
+  parsing) or sent it to recovery. A table of one subsection was affected
+  when it had 10,000 to 99,999 entries ending in CR LF while its other lines
+  ended in LF, or 410 to 999 entries with CR LF throughout (#863).
+- Preserve word boundaries in tightly justified `TJ` text by lowering the default
+  gap threshold from 0.2 to 0.17 em. Explicit thresholds remain supported; callers
+  can retain the previous sensitivity with `tj_space_threshold: 0.2` (#864).
+  Account for compensating negative character spacing when inferring flat-text
+  gaps, including consecutive TJ adjustments and text-show boundaries.
+- Make optional `HighPerformanceDocument::save` write a real PDF in both output
+  modes, preserving existing files on serialization or output failure (#858).
+- Bound memory-pool retained capacity by its configured budget (#858).
+- Stop text extraction from emitting a double space when a fragment already
+  ends in a space glyph and the next fragment starts after a small positional
+  gap. The inferred separator is now skipped when either side already carries
+  whitespace, on both the flat and layout-preserving paths (#859).
+
+### Added
+
+- `TextExtractor::with_visual_line_order(true)` orders horizontal single-column
+  text by baseline and x position while preserving the default stream order.
+  Hebrew and Arabic lines retain source run order; this is not bidi conversion
+  or multi-column analysis (#868).
+- `TextExtractor::with_incomplete_tounicode_encoding_fallback(true)` recovers
+  missing ToUnicode entries using a supported explicitly declared simple-font
+  encoding and its Differences. Existing mappings take precedence; default
+  extraction remains strict (#870).
+
+- Opt-in extraction of text drawn by annotation appearance streams, such as
+  signature widgets, filled form fields and free-text notes, via
+  `TextExtractor::with_annotation_appearance_extraction`. Each annotation's
+  normal appearance (`/AP /N`, or its `/AS` state) is placed at the annotation
+  `/Rect` and finalized independently before appending after the page text in
+  `/Annots` order, including in layout mode. Direct and indirect appearance-state
+  dictionaries are supported. `/Link`, `/Popup` and `Hidden` annotations are
+  skipped; `NoView` is included independently of `Print`. Invalid appearance
+  entries are ignored; stream decoding errors follow the selected strict or
+  explicit recovery API, preserving resource-limit errors. Font resources and
+  spacing state are isolated between appearances. Disabled by default (#861).
+- Generate owned core pages through ordered serial or Rayon callbacks, preserving
+  page content, images and registered fonts. Unsupported generation controls
+  return explicit errors; no throughput improvement is claimed (#858).
+
+See [5.6.0 release notes](docs/releases/5.6.0.md) for compatibility and scope.
+
+## [5.5.7] - 2026-11-06
+
+### Fixed
+
+- Decode explicit `/ToUnicode /Identity-H` and `/Identity-V` names in Type0
+  fonts, including indirect references and UTF-16 surrogate pairs. Preserve
+  glyph identities and advances; `/Encoding /Identity-H` alone does not imply
+  a Unicode map (#851).
+
+### Performance
+
+- Share immutable parsed font maps and metrics across pages and Form XObjects
+  during text extraction (#854).
+- Reuse small operator buffers during text/graphics switches and release large
+  buffers, preserving painting order and repeatable serialization (#854).
+- Remove duplicate parsed-object storage from `PdfDocument`; `PdfReader`
+  remains the cache owner and returned objects retain independent ownership.
+  The measured 256-page stream workload uses 46.6% less peak memory with a
+  4.5% increase in traversal time (#854).
+
+See [5.5.7 release notes](docs/releases/5.5.7.md) for compatibility, measurement
+scope and the memory/time tradeoff.
+
+
+## [5.5.6] - 2026-11-02
+
+### Fixed
+
+- Enforce signed field Lock/P permissions across incremental revisions, including
+  inherited and indirect field definitions. Later revisions cannot relax an
+  earlier signed restriction. The dedicated invisible document-timestamp path
+  now permits timestamps under P1; ordinary signatures remain restricted (#843).
+- Measure semantic chunk joins and overlap with the selected token counter.
+  Overlap must fit both its own budget and the next chunk; oversized flags reflect
+  the final text. Indivisible sentences and structures can still exceed the
+  configured limit and are marked accordingly (#847).
+
+### Documentation
+
+- Add the Rust Docs7 site, quickstart and Context7 library configuration (#845).
+  These introductory guides do not provide a complete API reference.
+
+See [5.5.6 release notes](docs/releases/5.5.6.md) for compatibility and binding scope.
+
+## [5.5.5] - 2026-10-30
+
+### Security
+
+- Require rustls-webpki 0.103.16 and webpki-roots 1.0.10 or later in their
+  compatible series, addressing RUSTSEC-2026-0381 and RUSTSEC-2026-0382.
+  Existing consumer lockfiles cannot retain versions below these minimums (#831).
+
+### Fixed
+
+- Avoid decrypting strings inside object streams a second time, preserving
+  extraction of encrypted PDFs while retaining password and ciphertext checks (#832).
+- Preserve nonzero Pages object generations when resolving the page tree,
+  including incremental signature and document-timestamp preparation (#836).
+- Defer spaces inferred from trailing TJ adjustments until another glyph uses
+  the resulting position. Repositioned letters and digits remain joined, while
+  consumed word gaps and ActualText fragment ownership are preserved (#833).
+- Separate compact year headings from indented table labels using font-relative
+  geometry, preserving legitimate adjacent words and numbers (#834).
+
+Public APIs and Rust 1.88 remain unchanged. See [5.5.5 release notes](docs/releases/5.5.5.md)
+for validation scope and binding adoption.
+
+## [5.5.4] - 2026-10-28
+
+### Security
+
+- Update ECDSA, P-256, P-384 and oxidize-webpki dependencies to remove
+  crypto-bigint versions affected by RUSTSEC-2026-0387. Require a patched
+  minimum for consumers with existing lockfiles (#828).
+- Preserve signature algorithms, public APIs and the Rust 1.88 minimum.
+
+See [5.5.4 security notes](docs/releases/5.5.4.md) for scope and compatibility.
+
+## [5.5.3] - 2026-10-28
+
+### Fixed
+
+- Keep indexed page access consistent with the recovered page count. An empty
+  page tree no longer exposes unrelated page objects through a fallback scan
+  (#709).
+
+- Preserve OCR Unicode text and measured word geometry, fit searchable text
+  to its region across page rotations, and follow painted image placements.
+  Unsupported visibility/compositing states fail explicitly (#708).
+
+### Performance
+
+- Avoid allocating standard font names per text operation and limit initial
+  character-set reservation for ASCII input (#822).
+- Remove a redundant Unicode font clone and share parsed font metrics between
+  default and per-character widths, including repeated serialization (#822).
+
+### Development
+
+- Add official OmniDocBench table/layout evaluation adapters and recorded
+  results; formula recognition remains unsupported (#581).
+- Partition optimized CI validation and cache compiled dependencies (#818).
+
+See [5.5.3 compatibility and performance notes](docs/releases/5.5.3.md) for
+measurement scope, OCR limitations and validation evidence.
+
+## [5.5.2] - 2026-10-24
+
+### Added
+
+- Add fallible page-label formatting and Document getters with configurable
+  byte budgets; legacy signatures remain available with documented panics for
+  invalid or oversized labels (#812).
+- Export `PolygonBorderStyle`, `PolygonBorderStyleType` and
+  `PolylineLineEndingStyle` so external callers can configure polygon/polyline
+  borders and line endings without inaccessible private-module types (#795).
+
+### Fixed
+
+- Use PDF repeated-letter page labels, encode mailto subjects as UTF-8, and
+  filter generic TrueType cmap entries against maxp numGlyphs (#743–745).
+- Validate label numeric fields and arithmetic before formatting, and serialize
+  Unicode prefixes as UTF-16BE PDF text strings (#812).
+- Reject invalid subset GIDs and filter the parallel font parser's mappings;
+  mapping extraction rejects a missing or truncated maxp inventory. Escape raw
+  mailto recipient delimiters and validate polygon/polyline geometry and styles.
+  Stroke width setters also update PDF border width (#812).
+- Execute batch rotation through the core rotation engine, honoring page
+  selection and composed angles, with atomic output replacement that preserves
+  ordinary permissions and existing symlinks; dangling links fail unchanged.
+  Rotation reconstructs the PDF and is not a signature-preserving incremental
+  edit. Compression reports an explicit unsupported-operation failure without
+  touching files instead of returning success for an unchanged copy (#797).
+
+See [5.5.2 migration and validation notes](docs/releases/5.5.2.md) for changed
+validation, label budgets and batch publication behavior.
+
+## [5.5.1] - 2026-10-20
+
+### Fixed
+
+- Reject irreversible-redaction success when retained font dictionaries or font
+  identifiers can expose target text. Unsupported font fields are rejected before
+  output, including unused fonts and pages without selected entities (#792).
+- Consume finite Custom layout capacity and return consistent top anchors across
+  coordinate systems. Support axis-aligned scales, translations and reflections;
+  reject unsupported geometry explicitly with `LayoutManager::try_new` (#793).
+- Enforce shared DocMDP and FieldMDP policy before incremental form filling,
+  including field aliases and mixed batches; preserve permitted updates and
+  existing ReadOnly checks (#794).
+- Initialize veraPDF configuration before parallel external-validator tests and
+  retain aggregate failure diagnostics. Remove two semantic-example Clippy
+  warnings without changing its output (#800).
+
+- Recover a partially consumed `endstream` marker when a malformed stream
+  length overshoots it, using bounded tolerant parsing and validated object
+  termination. Preserve strict rejection and valid stream payloads (#803).
+
+### CI
+
+- Reuse validation only for identical resolved inputs and trusted successful
+  producers. Require complete current-main coverage before tag publication and
+  verify the published package checksum before creating the GitHub release (#790).
+- Require T2/T3 and differential corpus gates for releases, reject failed or pending
+  scheduled/manual checks on the candidate, and recheck CI before publication (#803).
+
+See [5.5.1 migration and validation notes](docs/releases/5.5.1.md) for changed
+layout anchors, redaction restrictions and bridge adoption requirements.
+
+## [5.5.0] - 2026-10-18
+
+### Added
+
+- Expose generic incremental object/catalog edits and external document timestamp
+  preparation (#714).
+- Expose typed form/calculation results and recalculate transitive dependencies
+  with cycle detection and rollback on failure (#771).
+- Expose requested/effective memory and streaming configuration, unsupported
+  options and retained-page counts; apply lazy/eager loading and reader buffer
+  settings (#758). See [memory contracts](docs/MEMORY_OPTIONS.md).
+- Add fallible cryptographically secure AES IV generation on native and WASM,
+  retaining the existing compatibility wrapper (#711).
+
+### Fixed
+
+- Enforce inherited AcroForm ReadOnly flags and DocMDP permissions for incremental
+  notes and highlights; serialize file attachment payloads as EmbeddedFile streams
+  with Unicode filenames (#770, #712, #774).
+- Recover parser objects from actual input, preserve reference policies and page
+  identity, and support opt-in symbolic TrueType decoding (#720, #715).
+- Share simple-font encoding mappings; decode packed grayscale, distinguish CMYK
+  from alpha, parse inline-image grammar, validate raw dimensions and preserve
+  16-bit PNG image/alpha samples (#731–#736).
+- Load real pages/objects in lazy and streaming adapters, preserve chunk boundaries
+  and source spans, bound retained chunks and emit complete streaming PDF objects
+  and cross-reference tables (#724–#726, #728, #739, #740).
+- Parse PDF/A identifiers by XML namespace; preserve and escape XMP properties
+  and validate metadata dates (#741, #763).
+- Preserve ordered tagged mutations and bound sparse structure-owner allocation
+  during extraction (#757, #762).
+- Reject unsupported dashboard pivots, implicit overflow, out-of-page redaction
+  masks and redaction targets split across text operators (#727, #738, #737).
+- Validate PDF structure and external validator output; report unavailable
+  verification as unverified and reject unsupported legacy signing/verification
+  instead of claiming success (#721–#723, #729).
+- Enforce batch elapsed-time checks, stop-on-error and complete outcome reporting;
+  reject unsupported worker-memory limits explicitly (#776).
+
+### Migration and limitations
+
+- `BatchOptions::memory_limit_per_worker` now defaults to `0` (no cap); nonzero
+  limits return an unsupported-operation error. Timeouts are checked after jobs
+  return and do not interrupt execution or roll back side effects.
+- Unsupported memory mapping/streaming requests in `LazyDocument` remain visible
+  through effective configuration; they do not enable those capabilities.
+- This core release does not establish complete Python/.NET parity. Binding
+  adoption and acceptance tests, OCR fixes (#708) and certificate-based recipient
+  encryption (#642) remain separate work. See the
+  [release and bridge migration notes](docs/releases/5.5.0.md).
+
+
+## [5.4.2] - 2026-10-10
+
+### Performance
+
+- Borrow or share font metrics during width queries instead of cloning complete
+  tables; retain per-document precedence and visibility of replacements (#700).
+- Encode show-text payloads directly and skip repeated ASCII character hashing,
+  preserving Unicode usage, late font registration and serialized text (#701,
+  #702).
+- Add bounded integer fast paths for numeric content operators while retaining
+  historical fractional formatting, negative zero and non-finite handling
+  (#703). The [performance report](docs/reports/2026-10-09-performance-review.md)
+  records workload-specific gains. Fractional-only uncompressed graphics took
+  3.6% more time in the measured workload; no universal speedup is claimed.
+
+## [5.4.1] - 2026-10-08
+
+### Fixed
+
+- Retire unreachable, unreadable zero-offset xref entries when preparing or
+  splitting tagged PDFs, so recovered output passes qpdf validation without
+  warnings. Preserve existing free-list links and recovered derived indexes;
+  reject corruption reachable through trailer references or object streams
+  (#690, #696).
+
+## [5.4.0] - 2026-10-07
+
+### Added
+
+- Extend `IncrementalTaggedPdfEditor` with preflight, unambiguous derived-index
+  recovery, explicit document language and a preparation object inventory.
+  Author metadata uses the existing editor mutations; preparation validates the
+  complete result before returning bytes (#690, #692).
+
+### Fixed
+
+- Normalize non-breaking spaces in ordinary extracted text while preserving
+  opt-in ActualText behavior (#687, #688).
+- Split nested tagged page trees without treating their hierarchy links as
+  deleted semantic references. Report all missing author metadata before output,
+  preserve empty structure groups during recovery, and restore existing outputs
+  when split publication fails (#690, #691, #692).
+
+### Performance
+
+- Share page font resources within generated multipage documents and preallocate
+  font dictionaries, reducing repeated allocation and serialization. Preserve Raw
+  font names, custom-font precedence and imported-page resource isolation (#661).
+- Reduce character-usage aggregation, page/stream copies and numeric formatting
+  allocations; reuse page compression state conservatively for longer multipage
+  content, preserving compression defaults and independently decodable streams.
+  Workload-specific measurements and empty-page tradeoffs are recorded in #661.
+
+## [5.3.0] - 2026-10-06
+
+### Added
+
+- Expose effective PDF version and version-aware document string decoding APIs
+  (`effective_version`, `PdfString::to_text_with_version`) (#667).
+- Extend independently checked text contracts for simple, composite and embedded
+  fonts, CJK mappings, Unicode, vertical metrics and malformed inputs (#666).
+
+### Fixed
+
+- Decode complete MacRoman, PDF Standard, WinAnsi and MacExpert tables; select
+  built-in Symbol/ZapfDingbats encodings while preserving Differences/ToUnicode
+  precedence and font widths (#662, #668).
+- Decode PDFDocEncoding document strings and recognize UTF-8 BOMs under the
+  effective PDF 2.0 version, including metadata, ActualText, outlines, form names
+  and signature text fields (#667).
+- Correct font/CMap selection, embedded font mappings, Unicode sequences and
+  text geometry across the font extraction contract matrix (#666).
+- Recover TJ tracking only in lenient mode when Type0 descendant fonts cannot
+  be resolved; preserve strict rejection and ordinary spacing otherwise (#663).
+- Rebuild absent page StructParents keys during tagged splits from unambiguous
+  structure ownership without colliding with page or annotation keys; preserve
+  content and ActualText and reject invalid ownership before publishing (#677).
+
+### Documentation
+
+- Explain opt-in Flate recovery with omission diagnostics and independent
+  stream/text limits; add page/Form recovery and allocation regressions (#680).
+
+## [5.2.0] - 2026-09-29
+
 ### Added
 
 - Experimental `recipient-encryption` candidate (security acceptance pending
@@ -31,7 +414,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   APIs, render handwritten strokes and optional certificate labels, and pass the
   prepared appearance to existing detached signing APIs. Handwritten completion
   remains distinct from a cryptographic signature; DocMDP/FieldMDP restrictions
-  apply. Required for the next release (#646).
+  apply. Available in 5.2.0 (#646).
 
 ### Documentation
 
@@ -84,9 +467,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when splitting tagged PDFs; identify reachable zero-offset references and
   reject unsafe repairs without publishing partial outputs (#621).
 
-- Replace native certificate-verification cryptography with Rust primitives,
-  preserving certificate chains, supported algorithms and CRL checks; add
-  dependency gates for supported product and binding configurations (#627).
+## [5.1.5] - 2026-09-26
+
+### Fixed
+
+- Remove native cryptography from certificate verification by consuming
+  `oxidize-webpki 0.1.0` from crates.io. Preserve WebPKI certificate chains,
+  trust, validity, key usage and CRL checks, with supported RSA, ECDSA and
+  Ed25519 algorithms unchanged (#627).
+- Preserve signed fixture bytes on Windows checkouts, preventing CRLF changes
+  from invalidating reference message digests (#627).
+
+### Changed
+
+- Gate supported product and binding dependency graphs against native code,
+  and validate an external certificate consumer with C/C++ compilers disabled.
+
+## [5.1.4] - 2026-09-25
+
+### Fixed
 
 - Deliver streaming text callbacks incrementally, retaining operand state and
   allowing cancellation before parsing the remaining page (#618).
@@ -99,6 +498,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Preserve generated footers after imported content without a final newline,
   including trailing comments (#616).
+
+- Strip escaped LF, CR and CRLF continuations from PDF literal strings (#609).
+- Avoid synthetic spaces before punctuation in fragmented text runs (#610).
+- Preserve operands across page content streams according to PDF concatenation
+  semantics, with valid fixtures covering multi-stream text arrays (#613, #619).
+
+### Changed
+
+- Give OmniDocBench text serialization an explicit, verified contract; bind
+  predictions, evaluator inputs and scores through provenance manifests (#620).
+
+### Known limitations
+
+- Signature verification still uses the C-backed `ring` dependency through
+  `rustls-webpki`. Removing C from supported configurations and bindings remains
+  mandatory follow-up #627; this maintenance release does not resolve it.
 
 ## [5.1.3] - 2026-09-19
 

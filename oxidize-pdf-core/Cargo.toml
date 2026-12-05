@@ -14,10 +14,14 @@ categories = ["parser-implementations", "text-processing", "graphics", "encoding
 readme = "../README.md"
 exclude = [
     "tests/fixtures/*.pdf",
+    # Synthetic fixtures embedded by library unit tests must ship with the source.
+    "!tests/fixtures/issue690-unused-xref.pdf",
+    "!tests/fixtures/issue_722_tiny.pdf",
     "tests/fixtures/*.sh",
 ]
 
 [dependencies]
+fax = { version = "0.3.0", default-features = false }
 # Error handling
 thiserror = { workspace = true }
 
@@ -27,6 +31,7 @@ lazy_static = { workspace = true }
 
 # Compression (optional)
 flate2 = { workspace = true, optional = true }
+miniz_oxide = { version = "=0.8.9", optional = true }
 
 # Serialization
 serde = { workspace = true, features = ["derive"] }
@@ -55,12 +60,13 @@ const-oid = { version = "0.9", optional = true }     # OID constants
 der = { version = "0.7", optional = true }           # DER encoding/decoding
 spki = { version = "0.7", optional = true }          # SubjectPublicKeyInfo parsing
 rsa = { version = "0.9", optional = true }           # RSA signature verification
-ecdsa = { version = "0.16", optional = true }        # ECDSA signature verification
-p256 = { version = "0.13", optional = true }         # NIST P-256 curve
-p384 = { version = "0.13", optional = true }         # NIST P-384 curve
-webpki-roots = { version = "1.0", optional = true }  # Mozilla CA bundle for certificate validation
-rustls-webpki = { version = "0.103", default-features = false, features = ["std"], optional = true }
-oxidize-webpki = { version = "0.1.0", optional = true }
+crypto-bigint = { version = "0.7.10", optional = true } # RUSTSEC-2026-0387 security floor
+ecdsa = { version = "0.17", optional = true }        # ECDSA signature verification
+p256 = { version = "0.14", optional = true }         # NIST P-256 curve
+p384 = { version = "0.14", optional = true }         # NIST P-384 curve
+webpki-roots = { version = "1.0.10", optional = true }  # Mozilla CA bundle for certificate validation
+rustls-webpki = { version = "0.103.16", default-features = false, features = ["std"], optional = true }
+oxidize-webpki = { version = "0.1.1", optional = true }
 rustls-pki-types = { version = "1.0", optional = true }
 time = { version = "0.3", optional = true }          # Date/time for certificate validity checks
 
@@ -75,6 +81,8 @@ regex = "1.10"
 memchr = "2.7"
 
 # XML parsing for XMP metadata
+# XML parsing for XMP metadata
+roxmltree = "0.21.1"
 quick-xml = { workspace = true }
 
 # Random number generation
@@ -97,6 +105,8 @@ toml = "0.9.11"
 tempfile = "3.8"
 rusty-tesseract = { version = "1.1.10", optional = true }
 image = { workspace = true, features = ["png", "jpeg"], optional = true }
+base64 = { version = "0.22", optional = true }
+url = { version = "2.5", optional = true }
 tiktoken-rs = { version = "0.12.0", optional = true }
 
 # Platform-specific
@@ -434,7 +444,7 @@ path = "examples/line_chart_dashboard_test.rs"
 default = ["compression", "external-images"]
 
 # Basic features
-compression = ["dep:flate2"]
+compression = ["dep:flate2", "dep:miniz_oxide"]
 
 # Debug features
 verbose-debug = []  # Enable verbose debug logging (disabled by default for zero runtime cost)
@@ -444,7 +454,8 @@ external-images = ["dep:image"]
 
 # OCR features (opt-in: pulls `rusty-tesseract`, which requires the C `tesseract` binary on PATH)
 ocr-tesseract = ["dep:rusty-tesseract", "external-images"]
-ocr-full = ["ocr-tesseract"]
+ocr-vlm = ["dep:base64", "dep:serde_json", "dep:url", "external-images"]
+ocr-full = ["ocr-tesseract", "ocr-vlm"]
 
 # Performance features
 performance = ["dep:rayon", "compression"]
@@ -465,6 +476,7 @@ signatures = [
     "dep:spki",
     "dep:rsa",
     "dep:ecdsa",
+    "dep:crypto-bigint",
     "dep:p256",
     "dep:p384",
     "dep:oxidize-webpki",

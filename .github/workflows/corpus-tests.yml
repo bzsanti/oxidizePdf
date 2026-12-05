@@ -5,12 +5,21 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+  workflow_dispatch:
   schedule:
     - cron: '0 3 * * *'      # Nightly at 03:00 UTC (T2 + T3)
     - cron: '0 5 * * 0'      # Weekly on Sunday at 05:00 UTC (T4 + T5 + T6)
 
 env:
   CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ═══════════════════════════════════════════════════════════════
@@ -21,14 +30,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           lfs: true
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
 
       - name: Cache cargo
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             ~/.cargo/registry
@@ -37,7 +46,7 @@ jobs:
           key: ${{ runner.os }}-cargo-corpus-${{ hashFiles('**/Cargo.toml') }}
 
       - name: Cache T1 corpus
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: test-corpus/t1-spec
           key: corpus-t1-v1
@@ -56,7 +65,7 @@ jobs:
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: results-commit-${{ github.sha }}
           path: test-corpus/results/
@@ -67,21 +76,21 @@ jobs:
   # ═══════════════════════════════════════════════════════════════
   tier-nightly:
     name: "T2 + T3: Real-World & Stress"
-    if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
+    if: github.base_ref == 'main' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '0 3 * * *')
     runs-on: ubuntu-latest
     # T2 + T3 ~35 min; + two differential gates, each a full extract-and-compare
     # pass with poppler over ~1800 PDFs (per-file timeouts capped at 15 s).
     # Headroom for slower CI.
     timeout-minutes: 105
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           lfs: true
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
 
       - name: Cache cargo
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             ~/.cargo/registry
@@ -90,13 +99,13 @@ jobs:
           key: ${{ runner.os }}-cargo-corpus-${{ hashFiles('**/Cargo.toml') }}
 
       - name: Cache T2 corpus
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: test-corpus/t2-realworld
           key: corpus-t2-v1
 
       - name: Cache T3 corpus
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: test-corpus/t3-stress
           key: corpus-t3-v1
@@ -107,28 +116,38 @@ jobs:
       - name: Download T3 corpus
         run: bash test-corpus/t3-stress/download.sh || echo "T3 download skipped"
 
+      - name: Require T2 and T3 corpus inputs
+        run: |
+          for corpus in test-corpus/t2-realworld test-corpus/t3-stress; do
+            if [ -z "$(find "$corpus" -type f -name '*.pdf' -print -quit)" ]; then
+              echo "Required corpus is missing or empty: $corpus" >&2
+              exit 1
+            fi
+          done
+
       - name: Run T2 — Real-World
-        run: cargo test --test t2_realworld -- --nocapture
+        run: cargo test --locked --test t2_realworld -- --nocapture
 
       - name: Run T3 — Stress
-        run: cargo test --test t3_stress -- --nocapture
+        run: cargo test --locked --test t3_stress -- --nocapture
 
       # Differential word-fusion gate: our flat extractor vs poppler pdftotext
       # over the T3 stress corpus. Reality-derived oracle for the separator
       # class (issues #390/#441/#443/#447). Ratchets against a committed
       # baseline; see differential_fusion_test.rs. Skips if poppler absent.
       - name: Install poppler (pdftotext) for differential gate
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+        timeout-minutes: 5
+        run: bash scripts/ci_install_apt.sh poppler-utils
 
       # OXIDIZE_DIFF_REQUIRE_CORPUS turns the gates' skip paths into failures.
       # They skip by design when poppler or the corpus is missing, which keeps
-      # them inert on PRs — but here the corpus download is best-effort, so
+      # them inert in local runs — but here the corpus download is best-effort, so
       # without this a failed download would leave the job green having
       # measured nothing.
       - name: Run differential word-fusion gate (T3 vs poppler)
         env:
           OXIDIZE_DIFF_REQUIRE_CORPUS: "1"
-        run: cargo test --test differential_fusion_test -- --nocapture
+        run: cargo test --locked --test differential_fusion_test -- --nocapture
 
       # Reading-ORDER gate: the fusion gate above is structurally blind to
       # order (interleaved columns and out-of-order blocks all score zero
@@ -137,11 +156,22 @@ jobs:
       - name: Run differential reading-order gate (T3 vs poppler)
         env:
           OXIDIZE_DIFF_REQUIRE_CORPUS: "1"
-        run: cargo test --test differential_order_test -- --nocapture
+        run: cargo test --locked --test differential_order_test -- --nocapture
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Measure substitutions and content disagreements
+        run: |
+          mkdir -p test-corpus/results/text-content
+          cargo build --locked -p oxidize-pdf --example text_content_probe
+          python tools/text_contracts/content_differential.py freeze test-corpus/t3-stress --manifest test-corpus/results/text-content/population.json
+          python tools/text_contracts/content_differential.py run test-corpus/t3-stress --manifest test-corpus/results/text-content/population.json --probe target/debug/examples/text_content_probe --output test-corpus/results/text-content/pages.jsonl --work target/text-content-work --jobs 4
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: results-nightly-${{ github.run_id }}
           path: test-corpus/results/
@@ -156,14 +186,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           lfs: true
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
 
       - name: Cache cargo
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             ~/.cargo/registry
@@ -172,7 +202,7 @@ jobs:
           key: ${{ runner.os }}-cargo-corpus-${{ hashFiles('**/Cargo.toml') }}
 
       - name: Cache weekly corpora
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             test-corpus/t4-ai-target
@@ -200,7 +230,7 @@ jobs:
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: results-weekly-${{ github.run_id }}
           path: test-corpus/results/

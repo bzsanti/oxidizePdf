@@ -1,3 +1,4 @@
+use crate::text::used_characters::UsedCharacters;
 pub mod calibrated_color;
 pub mod clipping;
 pub(crate) mod color;
@@ -163,7 +164,7 @@ pub struct GraphicsContext {
     // subsetting; a single global set across all fonts caused every font's
     // subset to include chars drawn with a different font, doubling emitted
     // size when two fonts in the same family were registered).
-    used_characters_by_font: HashMap<String, HashSet<char>>,
+    used_characters_by_font: HashMap<String, UsedCharacters>,
     // Glyph mapping for Unicode fonts (Unicode code point -> Glyph ID)
     glyph_mapping: Option<HashMap<u32, u16>>,
     // Transparency group stack for nested groups
@@ -799,14 +800,15 @@ impl GraphicsContext {
             .push(ops::Op::SetFillColor(self.current_color));
     }
 
+    #[cfg(test)]
     pub(crate) fn generate_operations(&self) -> Result<Vec<u8>> {
         let mut buf = Vec::new();
         ops::serialize_ops(&mut buf, &self.operations);
         Ok(buf)
     }
 
-    /// Take ownership of the accumulated `Op` buffer, leaving an empty
-    /// `Vec` in its place. Used by `Page` to flush the graphics buffer
+    /// Move buffered operators, retaining only small buffers for the next context switch.
+    /// Used by `Page` to flush the graphics buffer
     /// into a unified content stream when the caller switches contexts
     /// (issue #227 — preserves PDF painter-model call order across
     /// `Page::graphics()` / `Page::text()` switches).
@@ -814,8 +816,8 @@ impl GraphicsContext {
     /// State fields (`current_color`, `line_width`, …) are unaffected so
     /// the next chain of calls on this context resumes with the same
     /// graphics state.
-    pub(crate) fn drain_ops(&mut self) -> Vec<ops::Op> {
-        std::mem::take(&mut self.operations)
+    pub(crate) fn append_ops_to(&mut self, destination: &mut Vec<ops::Op>) {
+        ops::append_buffered_ops(destination, &mut self.operations);
     }
 
     /// Read-only access to the operation list (used by `Page` to peek
@@ -912,7 +914,7 @@ impl GraphicsContext {
     /// Set font and size
     pub fn set_font(&mut self, font: Font, size: f64) -> &mut Self {
         self.operations.push(ops::Op::SetFont {
-            name: font.pdf_name(),
+            font: font.clone(),
             size,
         });
 
@@ -947,8 +949,8 @@ impl GraphicsContext {
     /// For standard fonts, text is encoded as literal PDF strings.
     pub fn show_text(&mut self, text: &str) -> Result<&mut Self> {
         // Track used characters for font subsetting, bucketed by font name
-        // (issue #204). Builtin fonts skip tracking — subsetting only
-        // applies to custom Type0/CID fonts.
+        // (issue #204). Builtin names are retained as well because a
+        // custom Type0/CID font can be registered under the same name.
         self.record_used_chars(text);
 
         if self.is_custom_font {
@@ -1345,7 +1347,7 @@ impl GraphicsContext {
     pub fn set_custom_font(&mut self, font_name: &str, size: f64) -> &mut Self {
         // Emit Tf operator to the content stream (consistent with set_font)
         self.operations.push(ops::Op::SetFont {
-            name: font_name.to_string(),
+            font: Font::Custom(font_name.to_string()),
             size,
         });
 
@@ -1457,7 +1459,7 @@ impl GraphicsContext {
             .unwrap_or("Helvetica")
             .to_string();
         self.operations.push(ops::Op::SetFont {
-            name,
+            font: Font::Custom(name),
             size: self.current_font_size,
         });
     }
@@ -1605,11 +1607,13 @@ impl GraphicsContext {
     /// the writer but keeps the merged [`Self::get_used_characters`]
     /// accessor lossless for diagnostic callers.
     fn record_used_chars(&mut self, text: &str) {
-        let bucket = self.current_font_name.as_deref().unwrap_or("").to_string();
-        self.used_characters_by_font
-            .entry(bucket)
-            .or_default()
-            .extend(text.chars());
+        let bucket = self.current_font_name.as_deref().unwrap_or("");
+        if let Some(chars) = self.used_characters_by_font.get_mut(bucket) {
+            chars.extend(text.chars());
+        } else {
+            self.used_characters_by_font
+                .insert(bucket.to_owned(), UsedCharacters::from_text(text));
+        }
     }
 
     /// Get the characters used in this graphics context, merged across
@@ -1634,12 +1638,16 @@ impl GraphicsContext {
     /// Get the per-font character map for font subsetting (issue #204).
     ///
     /// Keys are the registered custom-font names exactly as passed to
-    /// `Document::add_font_from_bytes`. Builtin fonts never appear as
-    /// keys because they don't need subsetting. A font name missing
+    /// `Document::add_font_from_bytes`. Builtin names are retained too, to
+    /// preserve late custom registration. A font name missing
     /// from the map means no content stream in this context drew any
     /// character with that font.
-    pub(crate) fn get_used_characters_by_font(&self) -> &HashMap<String, HashSet<char>> {
-        &self.used_characters_by_font
+    pub(crate) fn get_used_characters_by_font(
+        &self,
+    ) -> impl Iterator<Item = (&String, &HashSet<char>)> {
+        self.used_characters_by_font
+            .iter()
+            .map(|(name, chars)| (name, chars.as_set()))
     }
 
     /// Merge a per-font char map produced by an external content-stream
@@ -1647,12 +1655,15 @@ impl GraphicsContext {
     /// into this graphics context's accumulator. Issue #204 — callers
     /// of [`crate::Page::append_raw_content`] MUST report what they
     /// drew so the writer can subset each custom font correctly.
-    pub(crate) fn merge_font_usage(&mut self, usage: &HashMap<String, HashSet<char>>) {
+    pub(crate) fn merge_font_usage<'a>(
+        &mut self,
+        usage: impl IntoIterator<Item = (&'a String, &'a HashSet<char>)>,
+    ) {
         for (name, chars) in usage {
             self.used_characters_by_font
                 .entry(name.clone())
                 .or_default()
-                .extend(chars);
+                .extend(chars.iter().copied());
         }
     }
 }

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "oxidize-pdf-core",
+    "oxidize-pdf-cli",
 ]
 exclude = [
     "lints",  # Dylint lints workspace (requires nightly)
@@ -11,7 +12,7 @@ exclude = [
 resolver = "2"
 
 [workspace.package]
-version = "5.1.3"
+version = "5.6.1"
 edition = "2021"
 rust-version = "1.88"  # MSRV - dependency floor: subprocess (let-chains), image 0.25.10, time 0.3.47 all require 1.88
 authors = ["Santiago Fernández Muñoz"]

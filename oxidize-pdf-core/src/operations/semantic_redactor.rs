@@ -204,6 +204,13 @@ impl SemanticRedactor {
     /// # Returns
     ///
     /// A tuple of (modified PDF bytes, redaction report).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SemanticRedactorError::PageReconstructionFailed`] without output
+    /// if any selected entity's 1-indexed page is zero or exceeds the document's
+    /// page count. Entities of unselected types are ignored, including their pages.
+    /// Parsing, page reconstruction, and output writing failures are also returned.
     pub fn redact(
         pdf_bytes: &[u8],
         entities: &[SemanticEntity],
@@ -246,6 +253,17 @@ impl SemanticRedactor {
         let page_count = document
             .page_count()
             .map_err(|e| SemanticRedactorError::PageReconstructionFailed(e.to_string()))?;
+
+        // Check every selected entity before constructing any output. Iterating
+        // only existing pages would silently omit out-of-range requests.
+        for entity in &to_redact {
+            let page = entity.bounds.page;
+            if page == 0 || page > page_count {
+                return Err(SemanticRedactorError::PageReconstructionFailed(format!(
+                    "selected entity page {page} is out of range for a document with {page_count} pages (1-indexed)"
+                )));
+            }
+        }
 
         let mut output_doc = crate::document::Document::new();
         let mut report_entries = Vec::new();
@@ -322,8 +340,21 @@ impl SemanticRedactor {
     /// replaces glyph data with a numeric adjustment that preserves the original advance,
     /// including AFM widths, kerning, character spacing, and word spacing. It
     /// rebuilds the document, dropping prior revisions and document-level
-    /// auxiliary data, and verifies that no target remains in any output page text
-    /// operation. Annotations, XObjects, inline images, abbreviated text-showing
+    /// auxiliary data, and verifies that no target remains in the concatenated
+    /// text operands of each output page. This check is conservative: operator,
+    /// stream, positioning, and text-state boundaries do not establish that
+    /// fragments are safe to retain. It may refuse separated runs that together
+    /// spell a target, rather than claim irreversible success. Recovered text
+    /// is bounded by the secure per-page content limit.
+    /// Retained fonts must be Standard-14 Type1 dictionaries containing only
+    /// `/Type /Font`, `/Subtype`, `/BaseFont`, and an optional audited name
+    /// `/Encoding`. Additional fields (including private data, descriptors,
+    /// embedded font programs, and ToUnicode maps) are rejected, even on unused
+    /// fonts or pages without a selected entity. They are not silently stripped:
+    /// their effect on rendering and recoverable data has not been audited.
+    /// Retained font names and identifiers are also checked for target text,
+    /// both before reconstruction and in the serialized output.
+    /// Annotations, XObjects, inline images, abbreviated text-showing
     /// operators, marked content, ambiguous matches, and malformed streams are
     /// rejected.
     pub fn redact_irreversible(
@@ -438,7 +469,8 @@ impl SemanticRedactor {
                 content.extend_from_slice(&stream);
                 content.push(b'\n');
             }
-            let verified_fonts = verified_ascii_fonts(&parsed_page, &document, page_idx + 1)?;
+            let verified_fonts =
+                verified_ascii_fonts(&parsed_page, &document, page_idx + 1, &to_redact)?;
 
             if let Some(page_entities) = by_page.get(&(page_idx + 1)) {
                 for entity in page_entities {
@@ -540,6 +572,7 @@ fn verified_ascii_fonts<R: Read + Seek>(
     page: &crate::parser::page_tree::ParsedPage,
     document: &crate::parser::document::PdfDocument<R>,
     page_number: u32,
+    entities: &[&SemanticEntity],
 ) -> SemanticRedactorResult<HashMap<String, VerifiedTextFont>> {
     let Some(resources) = page.get_resources() else {
         return Ok(HashMap::new());
@@ -576,6 +609,30 @@ fn verified_ascii_fonts<R: Read + Seek>(
                 resource_name.0
             ));
         };
+        // Page reconstruction preserves the entire dictionary. Validating only
+        // BaseFont/Encoding would let arbitrary retained data bypass the text
+        // verification. Close the dictionary before copying any of its values.
+        for (field, _) in &font.0 {
+            if !matches!(
+                field.0.as_str(),
+                "Type" | "Subtype" | "BaseFont" | "Encoding"
+            ) {
+                return secure_unsupported(format!(
+                    "page {page_number} font /{} contains unsupported font field /{}",
+                    resource_name.0, field.0
+                ));
+            }
+        }
+        if !font
+            .get("Type")
+            .and_then(PdfObject::as_name)
+            .is_some_and(|name| name.0 == "Font")
+        {
+            return secure_unsupported(format!(
+                "page {page_number} font /{} has invalid /Type (expected /Font)",
+                resource_name.0
+            ));
+        }
         let subtype_is_type1 = font
             .get("Subtype")
             .and_then(PdfObject::as_name)
@@ -603,6 +660,24 @@ fn verified_ascii_fonts<R: Read + Seek>(
                 "page {page_number} font /{} uses an unsupported encoding",
                 resource_name.0
             ));
+        }
+        // All retained values are now audited names, so no recursive resource
+        // traversal is needed. Check identifiers too: /SECRET can disclose the
+        // target just as a string payload can. This also runs on serialized
+        // output, including any Standard-14 fonts inserted by the writer.
+        for entity in entities {
+            let target = entity.content.as_str();
+            if resource_name.0.contains(target)
+                || font.0.iter().any(|(field, value)| {
+                    field.0.contains(target)
+                        || value.as_name().is_some_and(|name| name.0.contains(target))
+                })
+            {
+                return secure_unsupported(format!(
+                    "forensic verification recovered entity '{}' in font resources on page {page_number}",
+                    entity.id
+                ));
+            }
         }
         if let Some(verified_font) = verified_ascii_standard14_font(&font) {
             verified.insert(resource_name.0.clone(), verified_font);
@@ -1276,7 +1351,11 @@ fn verify_targets_absent(
                 page_idx + 1
             ));
         }
-        verified_ascii_fonts(&page, &document, page_idx + 1)?;
+        verified_ascii_fonts(&page, &document, page_idx + 1, entities)?;
+        // Text can remain recoverable across Tj/TJ, BT/ET, positioning and
+        // content-stream boundaries. None of those is a safe match boundary.
+        // Keep one bounded sequence for the whole page, not one per operator.
+        let mut page_text = Vec::new();
         for stream in page
             .content_streams_with_document(&document)
             .map_err(|error| SemanticRedactorError::WriteFailed(error.to_string()))?
@@ -1303,18 +1382,26 @@ fn verify_targets_absent(
                     _ => None,
                 };
                 if let Some(recovered) = recovered {
-                    for entity in entities {
-                        if recovered
-                            .windows(entity.content.len())
-                            .any(|part| part == entity.content.as_bytes())
-                        {
-                            return secure_unsupported(format!(
-                                "forensic verification recovered entity '{}'",
-                                entity.id
-                            ));
-                        }
+                    if page_text.len().saturating_add(recovered.len()) > SECURE_PAGE_CONTENT_LIMIT {
+                        return secure_unsupported(format!(
+                            "forensic text on page {} exceeds the secure byte limit",
+                            page_idx + 1
+                        ));
                     }
+                    page_text.extend_from_slice(&recovered);
                 }
+            }
+        }
+        for entity in entities {
+            // redact_irreversible has already rejected empty targets.
+            if page_text
+                .windows(entity.content.len())
+                .any(|part| part == entity.content.as_bytes())
+            {
+                return secure_unsupported(format!(
+                    "forensic verification recovered entity '{}'",
+                    entity.id
+                ));
             }
         }
     }

@@ -1,0 +1,66 @@
+{
+  "oracle": "External ITU 2018 MQ encoder; Annex H.2 calibration; Annex A.3 context decisions",
+  "framing": "reference FLUSH plus explicit AC marker chosen before product decoding",
+  "cases": [
+    {
+      "file": "annex-a-iaid-1.bin",
+      "width": 1,
+      "expected": [
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+      ],
+      "sha256": "39ef01b86bcb5ff3a3a314345f375d0a58f86ebe5bc6ca74c5d42ded91b557f2"
+    },
+    {
+      "file": "annex-a-iaid-3.bin",
+      "width": 3,
+      "expected": [
+        0,
+        7,
+        1,
+        6,
+        2,
+        0,
+        7,
+        1
+      ],
+      "sha256": "246ba99dd7fbeed43e9e1174593cee4af291fe1177e94aa94d58a194f79868de"
+    },
+    {
+      "file": "annex-a-iaid-9.bin",
+      "width": 9,
+      "expected": [
+        0,
+        511,
+        1,
+        510,
+        170,
+        0,
+        511,
+        1
+      ],
+      "sha256": "69e805048d490625f105e99c1e6e39680c4c8c8086c97777cefb96f1f3b07369"
+    },
+    {
+      "file": "annex-a-iaid-25.bin",
+      "width": 25,
+      "expected": [
+        0,
+        33554431,
+        1,
+        33554430,
+        11184810,
+        0,
+        33554431,
+        1
+      ],
+      "sha256": "1e282467167c0252cfa4fc35ff66f599dbf3aa63abfcae1caac68a4230f698c7"
+    }
+  ]
+}

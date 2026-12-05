@@ -8,6 +8,32 @@ below resolve under `oxidize-pdf-core/`; source and tests establish only the
 stated operation, not an entire standard, service or audited security guarantee.
 This is a bounded claims inventory, not an exhaustive codebase audit.
 
+The **5.3.0 release candidate** adds version-aware document strings (#667),
+complete simple-font encodings (#662/#668), expanded font/Unicode/geometry
+contracts (#666), bounded lenient Type0 tracking recovery (#663), and recovery
+of missing tagged-page StructParents keys (#677). Explicit Flate recovery keeps
+its opt-in diagnostics and limits; #680 adds documentation and regressions.
+See the [5.3.0 changelog](../CHANGELOG.md) and the
+[release review](reports/2026-10-06-release-5.3.0-review.md).
+These changes do not establish new benchmark results or broader standards
+certification. Certificate-recipient encryption #642 / PR #658 remains excluded.
+
+The **5.2.0 release** adds the following verified changes to that
+historical inventory. Measurements and 5.1.5 reproductions below keep their
+original version and date; they are not new measurements of 5.2.0.
+
+| 5.2.0 change | Evidence | Limits / migration |
+|---|---|---|
+| Strict Flate/predictor errors and explicit bounded recovery (#637/#638) | `issue_637_flate_errors_test.rs`, `issue_637_recovery_test.rs`, `issue_638_predictor_errors_test.rs`; [Flate guide](flate-decoding.md), [predictor guide](predictor-decoding.md) | Strict APIs now reject malformed input; recovery is opt-in and returns diagnostics/incompleteness, not verified success. TIFF predictor 2 remains unsupported. |
+| Optional build identification and incremental metadata preservation (#639/#653/#654/#655) | `issue_639_build_identification_test.rs`; [review](reports/2026-09-29-issue-639-final-review.md) | Build fields remain enabled by default; opt-out does not sanitize Producer/Creator or existing PDFs. Encrypted incremental input is rejected. |
+| Participant signature preparation (#646) | `signature_preparation_test.rs`; [contract](signatures.md) | Handwritten appearances are not cryptographic signatures; external CMS and detailed verification remain separate steps. |
+| Tagged split, outline links and reconstructive metadata (#621/#633/#634) | Public regression tests for those issues | Preservation remains operation-specific; no arbitrary lossless-editing claim. |
+| TJ baseline/tracking spacing (#648/#649) | `issue_648_tj_boundary_baseline_shift_test.rs`, `issue_649_tj_zero_width_kerning_test.rs` | Verified zero-width glyph advances only; ambiguous inputs retain ordinary spacing. |
+
+Certificate-recipient implementation #642 / draft PR #658 is excluded from
+5.2.0. Its green functional CI does not resolve its RSA security acceptance.
+PAdES remains outside the library scope as documented under #641.
+
 | Claim / classification | Public source | Checked at | Version / source revision | Verification evidence | Limit |
 |---|---|---|---|---|---|
 | Candidate certificate recipient encryption implements a bounded Adobe.PubSec profile; security acceptance is pending. | [Profile](recipient-encryption.md); `RecipientEncryption`; writer/reader | 2026-09-29 | Unmerged candidate #642 | `recipient_encryption_test.rs`; external Rust consumer; pyHanko 0.29.1 bidirectional fixtures/oracle; focused review | RSA-OAEP SHA-256, AES-256-CBC, encrypted metadata. Blocked by RUSTSEC-2023-0071 (`rsa 0.9.10`); not approved for supported use. No MAC/authenticated integrity, mixed crypt filters, ECC, legacy RSA transport or incremental encryption. Legacy handler stays unsupported (#640). |

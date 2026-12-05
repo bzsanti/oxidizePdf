@@ -35,7 +35,7 @@ pub(crate) mod recipient;
 pub use recipient::RecipientEncryption;
 mod standard_security;
 
-pub use aes::{generate_iv, Aes, AesError, AesKey, AesKeySize};
+pub use aes::{generate_iv, try_generate_iv, Aes, AesError, AesKey, AesKeySize};
 pub use crypt_filters::{AuthEvent, CryptFilterManager, FunctionalCryptFilter, SecurityHandler};
 pub use embedded_files::{EmbeddedFileEncryption, ExtendedEncryptionDict};
 pub use encryption_dict::{

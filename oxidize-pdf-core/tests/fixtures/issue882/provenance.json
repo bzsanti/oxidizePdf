@@ -1,0 +1,934 @@
+{
+  "source": "https://raw.githubusercontent.com/ArtifexSoftware/jbig2dec/master/annex-h.jbig2",
+  "source_sha256": "72f995d9ca340913d0558ce49ea61226c6c6e423b28a63111d537455e944fdcb",
+  "fixtures": {
+    "colour-composite-page": {
+      "origin": "Project-generated six-region T.45 page built from custom-text-page.jb2 and custom-text-globals.jb2; five coloured one-symbol text regions and one bilevel text region, with overlapping foreground, a transparent REPLACE pixel, and a transparent page pixel",
+      "license": "MIT (project generator and source fixtures)",
+      "generator": "generate_jbig2_colour_composite_oracle.py",
+      "generator_sha256": "c32239196248e442d579f5210e0cba097efd88f208992688ca509e22a8061a97",
+      "source_page_sha256": "8d97a123a69d114147383665aba037feb6c743a6a60761ccd7025a584f7608f1",
+      "source_globals_sha256": "2617fa1499d050f2ce2dd66882f90b307473ff3fc6158a588cad7e09c2426571",
+      "page_stream_sha256": "4462411fbaeed79f688e4ece39955ca638270ef17115cc71b43df7c0791f46fc",
+      "oracle_rgba_sha256": "2b5bb8174a96cd18261eebefe2f1b5f1dbe332b7ac627e07210f27c137a8cd07",
+      "dimensions": [3, 2],
+      "oracles": "jbig2dec 0.20 -e decodes each colour-free one-region stream independently with no diagnostics; the six P4 masks are checked against the declared 3x2 positions. A separate Python T.45 parser reads each one-byte ID and composes Table AMD3-3 RGB values with external REPLACE, including transparent background and bilevel black. The public Rust contract compares every decoded RGBA pixel."
+    },
+    "arithmetic-profile6-multiple-aggregation": {
+      "origin": "Annex H global symbol and page/text framing, with arithmetic IADH/IADW/IAAI=2 and a two-instance text aggregate encoded by the official ITU-T T.88 (2018) Annex K sample MQ implementation; the second arithmetic text segment renders the exported 12x6 aggregate",
+      "sample_software_source": "https://www.itu.int/rec/T-REC-T.88-201808-I/en",
+      "sample_software_zip_sha256": "c9e7fc74d4792653de258be4f77c05d639ced4518dd57cc5a6ddfda541e2d181",
+      "encoder": "encode_arithmetic_profile6_aggregate.cpp",
+      "generator": "generate_arithmetic_profile6_aggregate.py",
+      "reference_decoder": "jbig2dec 0.20 -e -t pbm, no diagnostics; P4 12x6 raster compared byte for byte in the public decoder test",
+      "page_sha256": "a7da539bdbaa99af3bb216d94ec7ac3c4a7e6d7fb396a5eb82d0dcef2ad9588d",
+      "native_raster_sha256": "4ac0a71d1086cabbdc1e6863c513e285f3e4f073475ac149a296c5ab12e8ec4d",
+      "oracle_scope": "Profile 1 accepts the full encoded dictionary and renders its exported aggregated symbol. Profile 6 rejects both early and late declarations specifically because IAAI=2 after the permitted ten-pixel refinement template; the profile error is the public contract under test."
+    },
+    "itu-generic-extended-at": {
+      "origin": "ITU-T T.88 (08/2018) Annex K sample software, source/jbig2 built from JBIG2_SampleSoftware-A20180829; generic-only parameters are the -Gen lines of test/jbig2_Param7.ini with segment number changed from 3 to 1; input test/codeStreamTest1.bmp",
+      "source": "https://www.itu.int/ITU-T/recommendations/rec.aspx?id=13688",
+      "generator_command": "jbig2 -i codeStreamTest1 -f bmp -o generic-extended -F jb2 -ini generic-only.ini",
+      "reference_decoder_command": "jbig2 -i generic-extended -f jb2 -o generic-decoded -F bmp",
+      "source_bmp_sha256": "5c5b7942f62f400ec7a87632ceed2cb40da1e8b909fb4cd175f8f7470fbd575e",
+      "parameter_file_sha256": "e99b3c1d7bebdcdec5deda69ab2a1303da52072495b81cf81e38f900a7e5ec5a",
+      "mq_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0",
+      "generic_source_sha256": "353a5735fba638a1216f090448c52529b8ab4bc75da544ef91ee541e40553a9f",
+      "encoded_sha256": "57658e6aaabbd3f7db82a89af5bc7fbcae6b6f8766542edefc6adeddf34e0ecd",
+      "dimensions": [64, 56],
+      "source_native_raster_sha256": "975e63be32f6dd9c4367dd25ae268cd5701b888717656236c98c31ee8bb35db4",
+      "oracle_scope": "The ITU encoder emits one EXTTEMPLATE generic region with 12 configured AT pairs and no text/symbol segments; the ITU decoder reproduces the input BMP exactly. The public Rust test compares its native 448-byte raster with the source BMP hash. The sample encoder omits the file EXTTEMPLATE capability and EOF segment and does not permit its region operator override; the test repairs these three header/framing fields in memory, without touching the compressed generic payload."
+    },
+    "power-jbig2-generic-templates": {
+      "origin": "Power JBIG-2 Encoder test bitstreams, 21 March 1999, https://nico.github.io/power-jbig2-tests/; 042_1, 042_3, 042_4, 042_5, 042_6, 042_7 and 042_8 encode the same 042.bmp source raster",
+      "use_notice": "The source page offers these bitstreams for decoder testing and says they were independently verified; it does not state a separate license. The seven original streams are retained as test fixtures with attribution.",
+      "archive_url": "https://nico.github.io/power-jbig2-tests/jb2streams.zip",
+      "verification_script": "verify_power_jbig2_oracle.py",
+      "archive_sha256": "3d1e5c79054b59d061cabdb1d7ba2d1b3f84700f5c517ba4306f7047660016f7",
+      "source_bmp_sha256": "a7738b571acc32e1bb2e888fde90a7d78c469df1d9b2bb39335996a4895fee5b",
+      "source_dimensions": [1728, 2339],
+      "source_top_down_native_raster_sha256": "8a84537ddb942c80525f17222b91a64810e61285fab298979284ba283979edd6",
+      "stream_sha256": {
+        "042_1.jb2": "3c81ab34a5e2b80c5b1ff974273550f45c9b397cafbfc125add14b122b30d1cb",
+        "042_3.jb2": "ee5c388bf0f4d10321b75db58707608727d12e4bb3d5cd86209dbe1cb81b4c72",
+        "042_4.jb2": "250a2e104fa92b8d7717c29d7cb6e0e8f310b4ac692e52b0f2f9bf67246df151",
+        "042_5.jb2": "9c948ce2dd1fb2b9fa8bc99ca8585db7d81339139436e9fcb9ca47d255e3ca55",
+        "042_6.jb2": "6772cdb4750a13b2cf80e11240342e32df0e2e9a0b9e9e31781f195b3c0e148c",
+        "042_7.jb2": "dcc93cdec0a1299b6456edd364f9c2252ac1403efa2a93eb606ae52eec7ec21e",
+        "042_8.jb2": "d4741d058ca4d351dcc46cb5f6f04ad6ff80c2617e36c3be73b7f77eecd03023"
+      },
+      "oracle_scope": "One public decode_file test compares exact dimensions, byte length and SHA-256 of all seven decoded native rasters against the BMP source. Cases cover MMR, arithmetic template 0-3, nonstandard adaptive pixels and typical prediction. Only two legacy header page-association bytes are normalized in memory: leading comment segment page 1 to 0 and EOF segment page 1 to 0. Compressed region data is untouched."
+    },
+    "power-jbig2-generic-refinement-tpgron": {
+      "origin": "Power JBIG-2 Encoder test bitstream 042_24.jb2, 21 March 1999; type-42 generic refinement with TPGRON=1 over an intermediate text region. The publisher says its bitstreams were independently verified.",
+      "source": "https://nico.github.io/power-jbig2-tests/042_24.jb2",
+      "source_bitmap": "https://nico.github.io/power-jbig2-tests/042.bmp",
+      "use_notice": "The source page offers this bitstream for decoder testing and does not state a separate license; the original stream is retained with attribution.",
+      "stream_sha256": "4911335aa6515ac9105e4318d02ba3796b3e15675af4b92bd589d727a3221d09",
+      "source_bmp_sha256": "a7738b571acc32e1bb2e888fde90a7d78c469df1d9b2bb39335996a4895fee5b",
+      "source_dimensions": [1728, 2339],
+      "source_top_down_native_raster_sha256": "8a84537ddb942c80525f17222b91a64810e61285fab298979284ba283979edd6",
+      "reference_decoder": "jbig2dec 0.20 from Ubuntu 24.04 package, run on the original .jb2; its PBM raster SHA-256 equals the source BMP raster SHA-256",
+      "oracle_scope": "power_jbig2_typical_refinement_matches_original_source_bitmap compares the full public decode_file raster hash with the independent BMP source. Only the leading comment and EOF page-association bytes are normalized in memory (offsets 19 and 87); the compressed payload is unchanged. Poppler 24.02.0 is excluded for TPGRON because its source applies prediction at pixel rather than row scope."
+    },
+    "power-jbig2-template1-tpgron-derived": {
+      "origin": "Derived from the published Power JBIG-2 042_24.jb2 template-0 TPGRON stream. The type-42 flag selects template 1 instead, its four template-0 AT bytes are removed, the random-access segment length is reduced by four, and two legacy page associations are normalized. The arithmetic payload is unchanged.",
+      "source": "https://nico.github.io/power-jbig2-tests/042_24.jb2",
+      "generator": "derive_power_template1_tpgron.py",
+      "generator_sha256": "9884f6fe73b2ad7f88378cdc7f5e5bbd0c7dec217e606870d023d44ab5b0e817",
+      "source_stream_sha256": "4911335aa6515ac9105e4318d02ba3796b3e15675af4b92bd589d727a3221d09",
+      "stream_sha256": "031777b5120947f8f4ba113408fe81c31d499efb587a6d80af9705686ae98f4c",
+      "dimensions": [1728, 2339],
+      "reference_decoder": "jbig2dec 0.20-1ubuntu0.24.04.1: jbig2dec -t pbm -o OUTPUT.pbm power-refinement-template1-tpgron.jb2; no diagnostics",
+      "reference_native_raster_sha256": "2c4ef327aefc65a9f60f1a12f6d4f5053a6dbcdbd5f12623f89f82950be4c75c",
+      "oracle_scope": "power_jbig2_template_one_typical_refinement_matches_jbig2dec compares the entire native raster and proves that clearing TPGRON changes it. The derived stream is a decoder differential vector, not a claim that the original Power encoder produced a template-1 image."
+    },
+    "ccitt-group3-libtiff": {
+      "origin": "Project-written generate_ccitt_group3_libtiff.c encodes deterministic 12-row bitmaps with libtiff 4.5.1, TIFF MINISWHITE and MSB-first fill order",
+      "license": "MIT (original project generator and bitmap)",
+      "generator_sha256": "2cb46ad931d9659fe3a3139587a66ee41e290eb9487b798f7f26267ec8836aeb",
+      "fixture_sha256": "72a4550826aef9b57370a543d28407da73475f4fb6c513a984e779a6fba5e756",
+      "strips": 150,
+      "widths": 30,
+      "rows_per_strip": 12,
+      "oracles": "The libtiff raw strips and project-generated source pixels are compared byte-for-byte by group3_and_group4_match_libtiff_across_widths_and_row_patterns for Group 3 1D, Group 3 mixed 2D, and Group 4."
+    },
+    "ccitt-run-table-libtiff": {
+      "origin": "Project-written generate_ccitt_run_table_libtiff.c encodes one 2561-pixel row per strip with libtiff 4.5.1 Group 3 1D, TIFF MINISWHITE and MSB-first fill order",
+      "license": "MIT (original project generator and bitmaps)",
+      "generator_sha256": "19a1427806768d3f1dceca3d0da9c1f5cbae06ee0065bf6fc227a6519f741c69",
+      "fixture_sha256": "5354b57fd50742a363c313363bb605d9988322988cf4ca5a517b1f3631c79cd5",
+      "strips": 206,
+      "dimensions": [2561, 1],
+      "run_lengths": "1-63 and every multiple of 64 from 64 through 2560, with a leading white or black run",
+      "oracle_scope": "group3_run_tables_match_libtiff_for_terminal_and_makeup_lengths compares each decoded bitmap with the generator's source pixels and inventories the actual codewords in every strip. It asserts emission of white terminal 0-63, black terminal 1-63, and all white/black makeup values 64-2560; black terminal 0 has a separate normative vector."
+    },
+    "ccitt-group3-compound-libtiff": {
+      "origin": "Project-written generate_ccitt_group3_compound_libtiff.c encodes six 8193-pixel rows with libtiff 4.5.1 Group 3 1D, TIFF MINISWHITE and MSB-first fill order; TIFFReadEncodedStrip is checked against the source pixels before emitting raw strips",
+      "license": "MIT (original project generator and bitmaps)",
+      "generator_sha256": "0393ca04ea14268fba9f60b6275d357fb3b3079f0fff8b2967ac167bd9f6212e",
+      "fixture_sha256": "0c0c4d2f7f2a013493dc935c66ccad4606e3a613fdec71812e63fbabf9b2643b",
+      "strips": 6,
+      "dimensions": [8193, 1],
+      "oracle_scope": "group3_compound_runs_match_libtiff_pixels compares every source pixel across multiple white/black runs, including lengths above 2560, repeated makeup codes and zero-length runs."
+    },
+    "jbig2-long-header-seven-references": {
+      "origin": "Project-written generate_jbig2_long_header_oracle.py creates seven optional global extensions, one long-form segment referring to all seven, then an 8x1 blank page, end-of-page and end-of-file",
+      "license": "MIT (original project generator and fixture)",
+      "generator_sha256": "74e1e58058b7421d5ff1d7cc80445c61423b88d0bb987a1f83472754efbe3951",
+      "fixture_sha256": "6c52c35cf51d59cf7d59ff5c72184179ce8cf3e460672311ff365908fb0fd681",
+      "oracle": "jbig2dec 0.20 produced P4 8 1 with one zero byte; PBM SHA-256 52abb2219383ea55db6a31b2d7e63d935e80ed91384abade2b5269c811da2cbd; long_form_seven_references_matches_jbig2dec_page compares the public decoder's exact page",
+      "oracle_limit": "jbig2dec 0.20 computes the long-form retention byte count using integer division of (reference count + 1) by 8. This fixture uses seven references, for which its result matches the normative rounded-up count. Five- and eight-reference headers are covered by local structural tests but this decoder cannot independently validate them."
+    },
+    "annex-h": {
+      "origin": {
+        "global_segments": [
+          0,
+          9
+        ],
+        "page_segments": [
+          8,
+          10,
+          11
+        ]
+      },
+      "samples_sha256": "7bbdfdb2a5f10f6a54510dfd6f38e68020267c750923d9893ca7c0a06ac87f91"
+    },
+    "annex-h-huffman": {
+      "origin": {
+        "global_segments": [
+          0,
+          2
+        ],
+        "page_segments": [
+          1,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "samples_sha256": "d806f2e73907d03b1defbb7afadcee5962d80a009a844d3170d8b3f8f446a2fd"
+    },
+    "annex-h-halftone": {
+      "origin": {
+        "global_segments": [
+          0,
+          9
+        ],
+        "page_segments": [
+          8,
+          10,
+          11,
+          12,
+          13
+        ]
+      },
+      "samples_sha256": "d806f2e73907d03b1defbb7afadcee5962d80a009a844d3170d8b3f8f446a2fd"
+    },
+    "annex-h-refinement": {
+      "origin": {
+        "global_segments": [
+          16
+        ],
+        "page_segments": [
+          15,
+          17,
+          18
+        ]
+      },
+      "samples_sha256": "526cc2159a020d99078126fd9325692cb62d251406b48752bffdfffc1edfceb9"
+    },
+    "arithmetic-template1-refined-text": {
+      "origin": "Annex H page-information and arithmetic refined-text segments; its three exported symbol bitmaps are re-encoded with ITU 2018 sample encoder using direct arithmetic generic template 1. The generator completes the encoder's MQ terminator and supplies segment retention. Poppler 24.02.0 confirms the PDF and pixels without diagnostics.",
+      "source_bitmap": "annex-h-refinement-page.jb2 segment 17 exported symbols",
+      "generator": "generate_arithmetic_template1_refined_text.py",
+      "generator_sha256": "9c7c4532c061d496ffffcb94be50e4a8a5c1c5527d0737b4a90feea8e8d0f3a0",
+      "encoder_binary_sha256": "8de056690f408ee156028c1c0285f61456644643382a1071e17baa15b94a0f5a",
+      "page_sha256": "940e3bf748cc17da3d07dfb16735c2406f01611b8edc923059d24e69fd052da2",
+      "pdf_sha256": "46972847a498bf637145f2f637260c32f5e64b1f5627a017cc48c2169c3a7a76",
+      "samples_sha256": "526cc2159a020d99078126fd9325692cb62d251406b48752bffdfffc1edfceb9"
+    },
+    "arithmetic-template1-refined-text-transposed": {
+      "origin": "The same Annex H arithmetic text and template-1 direct symbol dictionary as arithmetic-template1-refined-text, with SBTTRANSPOSED=1 and page/text region height expanded to 37. Poppler 24.02.0 extracts a 37x37 bilevel image without diagnostics.",
+      "generator": "generate_arithmetic_template1_refined_text.py",
+      "generator_sha256": "9c7c4532c061d496ffffcb94be50e4a8a5c1c5527d0737b4a90feea8e8d0f3a0",
+      "page_sha256": "69adc47372e3098e972283394b7a7519747aa3729a269b7827c84b3330648468",
+      "pdf_sha256": "1474e35c2ab469f280b17f0d102442f4cbeffefd6b70aee32a1009d853727fea",
+      "samples_sha256": "3b22a8d41ee110a15799103f89ca71e0776a00d6cb3d60445d07229c7604eaed"
+    },
+    "arithmetic-template1-refined-text-corner0": {
+      "origin": "The same Annex H arithmetic text and template-1 direct symbol dictionary as arithmetic-template1-refined-text, with SBREFCORNER changed from 1 to 0. Poppler 24.02.0 extracts a different 37x8 raster without diagnostics.",
+      "generator": "generate_arithmetic_template1_refined_text.py",
+      "generator_sha256": "9c7c4532c061d496ffffcb94be50e4a8a5c1c5527d0737b4a90feea8e8d0f3a0",
+      "page_sha256": "007d5a829045c61d7d4b57b7bdc8f0b1d5382015ed02df754b825368910dbba0",
+      "pdf_sha256": "0bad60c9a8110562ffb6b84bb6a0bc0b2bb662e4f1939e44865af6d49b29422f",
+      "samples_sha256": "8bdfe90a6b2bcd3685c99da03676883124ac237f78239b8a90ef225eca6505a5"
+    },
+    "huffman-refined-text-0": {
+      "origin": "Hand-assembled T.88 standard Huffman codes and terminated arithmetic refinement, reference symbol from Annex H segment 16",
+      "samples_sha256": "0ee2adb5e87c6bbee559b3c6ad054fd395a7c4b333562fce4191ca5744680332"
+    },
+    "huffman-refined-text-1": {
+      "origin": "Hand-assembled T.88 standard Huffman codes and terminated arithmetic refinement, reference symbol from Annex H segment 16",
+      "samples_sha256": "0ee2adb5e87c6bbee559b3c6ad054fd395a7c4b333562fce4191ca5744680332"
+    },
+    "huffman-refined-symbol": {
+      "origin": "Hand-assembled T.88 Huffman refinement dictionary and text; reference symbol from Annex H segment 16",
+      "samples_sha256": "0ee2adb5e87c6bbee559b3c6ad054fd395a7c4b333562fce4191ca5744680332"
+    },
+    "huffman-aggregate-symbol": {
+      "origin": "Hand-assembled T.88 Huffman aggregation of two instances from Annex H segment 16",
+      "samples_sha256": "6956e50f3db8ceda1505db3575baecf0477fcef6de6ad364648e75088f5fac68"
+    },
+    "generic-refinement-page-template-0": {
+      "origin": "Hand-assembled T.88 type-42 12x12 page-reference refinement, template 0, AT=(-1,-1),(-1,-1); arithmetic bytes from the ITU encoder stream used by generate_reference.py; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "83733f5aa0f34ccc1c7f2b4293cb9c0cfe9de6f9b73edd711237cbcc8aefd876",
+      "pdf_sha256": "33e8a4fdc616252ee7b82dc74ad4aab2e0bdb40f8e3eeb1923a55b4193e2900b",
+      "samples_sha256": "b59db0067aa9dc81b8ad627b2a150310bb40f71019bed390b0cbbb06ab539057"
+    },
+    "generic-refinement-page-template-1": {
+      "origin": "Hand-assembled T.88 type-42 12x12 page-reference refinement, template 1; arithmetic bytes from the ITU encoder stream used by generate_reference.py; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "d0ea3b8ddc8e7dc23021def3d48d5c2e4f4391b4d892ff17496fc00c67e910d0",
+      "pdf_sha256": "596bb8a666b602a712fbeea9f9166c8d8248612e94bb24a9cf074b4abc9d36e8",
+      "samples_sha256": "b59db0067aa9dc81b8ad627b2a150310bb40f71019bed390b0cbbb06ab539057"
+    },
+    "generic-refinement-chain-template-0": {
+      "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference, type-40 intermediate refinement and type-42 immediate refinement, template 0; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "d7bbd63df4709f7b3d1980d75211e7497d08845f03c30044489119b7d5f3d7e8",
+      "pdf_sha256": "4c9b97ba14c3b7d1a47ee3a6c16e28ee6a19c499cc6d497e53119ff1fcfda729",
+      "samples_sha256": "7deb73a9f9548ab729529f03ba59664da7b4e4dc37246ec02513f36eca32fbc4"
+    },
+    "generic-refinement-chain-template-1": {
+      "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference, type-40 intermediate refinement and type-42 immediate refinement, template 1; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "58e2a05953ccc70ba128e0344cecc92c289f5684759592e385464e9e7ee47605",
+      "pdf_sha256": "44f717b7b623868345dcdb49195b2e394a23bcfd1b422bf0ebac515a97c12350",
+      "samples_sha256": "09e79406da7485eece13eff817ef75ccc0c6c2b941df61cbe58d3b91c2badc59"
+    },
+    "generic-refinement-lossless-template-0": {
+      "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference and type-43 immediate lossless refinement, template 0; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "47cbbeb7d0de620669edf7f6fa1288f110106a1a5858b20b555b9efe83441904",
+      "pdf_sha256": "ba790bbdec7d9ed2a6e5456b8b09e099ffab80ed1e123409c80f9a96c409ccf7",
+      "samples_sha256": "b59db0067aa9dc81b8ad627b2a150310bb40f71019bed390b0cbbb06ab539057"
+    },
+    "generic-refinement-lossless-template-1": {
+      "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference and type-43 immediate lossless refinement, template 1; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "0acb478d8dc36ea22ac98e4f2a076f29c27c74855fd2a32613c83131644a7f4b",
+      "pdf_sha256": "d4db16e27bf3f82a1600abb18ef6e320f9802bc5f5d75bbd316c74aaa7293f2e",
+      "samples_sha256": "b59db0067aa9dc81b8ad627b2a150310bb40f71019bed390b0cbbb06ab539057"
+    },
+    "generic-refinement-adaptive-template-0": {
+      "origin": "Hand-assembled T.88 type-36 intermediate MMR white reference, type-40 first pass and type-42 second pass with template-0 AT1=(-2,-1), AT2=(1,0); Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "ddac9f8fed71d7db5097780beada22dafc1693c16287ed7a65b67d2b41e80b80",
+      "pdf_sha256": "a71b6845afa8e37852701930b6a59ccc3e05bd67c7623802ddbe78235f0a6cac",
+      "samples_sha256": "46d63adb36be2219ec8b9288963df0c27b597e2b77dfcbb4b1de9d32a17f761d"
+    },
+    "generic-refinement-origin-template-0": {
+      "origin": "Hand-assembled T.88 template 0 page-reference refinement. Two immediate type-42 passes at (0,0) over a 24x24 page; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "53d5936ae20844153e55ff029e33982fa937cfbb78526ab031ce5eb220c0d2a8",
+      "pdf_sha256": "2aa718246865198f323748df5bc0a1fe5e0cd18aecadcf470d5fee3a94518135",
+      "samples_sha256": "182f273e8f9da86b9be836c45d11cabe4fddd73d06a345fb57db2570bf174380"
+    },
+    "generic-refinement-origin-template-1": {
+      "origin": "Hand-assembled T.88 template 1 page-reference refinement. Two immediate type-42 passes at (0,0) over a 24x24 page; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "8af202289696d5b18e8d59b412222f1cbf72fb3b5d6e3074ac138dcbd14fe2c5",
+      "pdf_sha256": "9349c643843976fad0d8124747ebfa10eac6f122017b3b59a0c960ae82c544e0",
+      "samples_sha256": "7d9a17f18c064785453bff92cf3564de036d66d968edef020dea0e546553ccf0"
+    },
+    "generic-refinement-interior-template-0": {
+      "origin": "Hand-assembled T.88 template 0 page-reference refinement. Two immediate type-42 passes at (4,3); expected raster translated from the origin Poppler oracle, since Poppler REPLACE retains prior bits at this byte-aligned right edge",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "67f2455d9aca8ce2ff3f3fe5215d96b107471f8b4c643b73d4bb85b591c3ec04",
+      "pdf_sha256": "e7951eee1e4d2998ab6b237cf6474c2b5b5a3ef9a574eadcd599b43638aa0a3a",
+      "samples_sha256": "1047e016c15bdfd8686b15413689e68fc9d51794c9788aa0bc3a97bd6c4d473c"
+    },
+    "generic-refinement-interior-template-1": {
+      "origin": "Hand-assembled T.88 template 1 page-reference refinement. Two immediate type-42 passes at (4,3); expected raster translated from the origin Poppler oracle, since Poppler REPLACE retains prior bits at this byte-aligned right edge",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "ecb0ee33a556e3598199b49ac8a876aba7502191017570c6525595f0849e0398",
+      "pdf_sha256": "a6712e74e706a5f50f0b45ca6d6edfa88f40f334aa63930dfa8c0ce08be5293c",
+      "samples_sha256": "5441c36872f93c6729fc43b4bc568f81cfe4b18dcf3f932ac1340f346d75d41c"
+    },
+    "generic-refinement-edge-template-0": {
+      "origin": "Hand-assembled T.88 template 0 page-reference refinement. One immediate type-42 pass at (18,19) clipped by the right and bottom page edges; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "7e21169626cf1fa81644b8b6f17afdc9e66f1f0529f0565e2426deb0c3bda77e",
+      "pdf_sha256": "86101928c27aa55e65732742d3feb08bca9991562bf014239b7525f02b8d07a0",
+      "samples_sha256": "e3fe9109001184742359ddb4fe2def096cd1c680931ed702890068ccf0ef61c0"
+    },
+    "generic-refinement-edge-template-1": {
+      "origin": "Hand-assembled T.88 template 1 page-reference refinement. One immediate type-42 pass at (18,19) clipped by the right and bottom page edges; Poppler pdfimages raster and qpdf syntax check",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "cbda41fd77b9b407e70a037c25778b6eaf220b7939f7fbb8a838d031190322ee",
+      "pdf_sha256": "9af5964924f860b21fe9376c2ed80a77993e21918c6a3e0c841576d725793197",
+      "samples_sha256": "e3fe9109001184742359ddb4fe2def096cd1c680931ed702890068ccf0ef61c0"
+    },
+    "generic-refinement-edge-reference-template-0": {
+      "origin": "12x12 page at origin: libtiff Group 4 encodes the clipped first-pass 24x24 page slice; immediate generic type 38 composes it before type 42 page-reference refinement. jbig2dec 0.20 supplies full raster; Poppler agrees on the five rows visible at the edge.",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "f15133c4d2c3da496cf5fc4cbcf462c0aa06f87814865dacaf6800f6d10762c1",
+      "pdf_sha256": "cfe37d198a80fe6f633965c86c00733edd30fd23b5f8421dca984198a8eb999f",
+      "samples_sha256": "621b8a3b63496a19d88bbe279193f40ee125b9777d21c976d22816b7b43e9ea2",
+      "mmr_encoder": "encode_jbig2_refinement_reference_mmr.c",
+      "mmr_encoder_sha256": "4e878e4406988734111cc0cab643d498798cd9703fd199cefe8e41d08f640d60",
+      "reference_sha256": "16267277c7f6f690013245e58e645b87bdf948a0bad94b9bc3fc4cdffd2be581",
+      "reference_decoder": "jbig2dec 0.20 -t pbm on standalone file with identical embedded segments, EOP and EOF"
+    },
+    "generic-refinement-edge-reference-template-1": {
+      "origin": "12x12 page at origin: libtiff Group 4 encodes the clipped first-pass 24x24 page slice; immediate generic type 38 composes it before type 42 page-reference refinement. jbig2dec 0.20 supplies full raster; Poppler agrees on the five rows visible at the edge.",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "07694b74d0bbaa709dbec73ce9ab2b812543dc46a56bc082b6494a64471341b5",
+      "pdf_sha256": "ba90e4c89b36156cae5bc47f6ddc1e3da68bb273ece8000ec43cda88bfe8971b",
+      "samples_sha256": "6dc84e59c83d40c2117f954a7cc50f3eb2463c1d578e568387f41cadb7742b2f",
+      "mmr_encoder": "encode_jbig2_refinement_reference_mmr.c",
+      "mmr_encoder_sha256": "4e878e4406988734111cc0cab643d498798cd9703fd199cefe8e41d08f640d60",
+      "reference_sha256": "16267277c7f6f690013245e58e645b87bdf948a0bad94b9bc3fc4cdffd2be581",
+      "reference_decoder": "jbig2dec 0.20 -t pbm on standalone file with identical embedded segments, EOP and EOF"
+    },
+    "generic-refinement-edge-double-template-0": {
+      "origin": "Two type-42 page-reference passes at (18,19), crossing right and bottom page borders. The expected visible pixels are translated from the jbig2dec edge-reference template 0 raster; qpdf checks syntax.",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "f85f1c7417514905bf49ce8dd9a13079834f6111bf08c8eb6ed46b62dfd27181",
+      "pdf_sha256": "70659fde4c11950367a79a1d6666d31643ab85bb156f53d697aa55d23c2aa39b",
+      "samples_sha256": "bb3a50660fe28654e20a7cf83d751c1046148796e000847ee9626418006c2f0d",
+      "reference_fixture": "generic-refinement-edge-reference-template-0"
+    },
+    "generic-refinement-edge-double-template-1": {
+      "origin": "Two type-42 page-reference passes at (18,19), crossing right and bottom page borders. The expected visible pixels are translated from the jbig2dec edge-reference template 1 raster; qpdf checks syntax.",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "7583ee816960b31e386767f5d775f3a1b92fd684edd5c861cd0e56d060aa3780",
+      "pdf_sha256": "47e7966d05ff632ec64f8af4aef278369a9f09c6a6728c175f9c5315e69de74d",
+      "samples_sha256": "d8abd4967e6660c1e3c3b9723c6f60ffa7420379ca518d982ce823ef9e1dde3a",
+      "reference_fixture": "generic-refinement-edge-reference-template-1"
+    },
+    "generic-refinement-stripes-template-0": {
+      "origin": "Two type-42 0 refinement regions on a 12x24 page of unknown height: rows 0-11 then 12-23, each closed by type-50 end-of-stripe. Poppler pdfimages full raster and qpdf syntax check.",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "c542fb25064debb7d6372bc54619c152b6f878afd67319d5fc229cffd79d0f74",
+      "pdf_sha256": "62d531d38cc6a04124ea15e9d827f8339bea7307d1b7b7f014218f80d92cb137",
+      "samples_sha256": "5aa4a1a29941ee071a3be184b3721991f2d492b0217d2ed329d88277ec64b9aa"
+    },
+    "generic-refinement-stripes-template-1": {
+      "origin": "Two type-42 1 refinement regions on a 12x24 page of unknown height: rows 0-11 then 12-23, each closed by type-50 end-of-stripe. Poppler pdfimages full raster and qpdf syntax check.",
+      "generator": "generate_jbig2_refinement_region_oracle.py",
+      "generator_sha256": "cdd777affd35af2e52d86c7d14f020960a398a1c9e6fb85783cee242c791e650",
+      "page_sha256": "4bd6e9203db54757252b9ec541498f5eb1640604586434911d61b4ce2cc70b49",
+      "pdf_sha256": "d0327bcb23b9a0dd6afd7584f2e86650a951921cb2122bd0bcf19bce9e4ca1a0",
+      "samples_sha256": "5aa4a1a29941ee071a3be184b3721991f2d492b0217d2ed329d88277ec64b9aa"
+    },
+    "refinement-wide-template-0": {
+      "origin": "Hand-assembled T.88 refinement, 6x6 reference expanded to12x12; RDX=-1,RDY=1; nominal or explicit non-nominal AT",
+      "samples_sha256": "8e4ef0b097c0487bb748084ec677ce15535c013cc64fb74d6d219bf85accf5bb"
+    },
+    "refinement-wide-template-1": {
+      "origin": "Hand-assembled T.88 refinement, 6x6 reference expanded to12x12; RDX=-1,RDY=1; nominal or explicit non-nominal AT",
+      "samples_sha256": "8eb1c791594fdaa0814cc60553b9a9f58abb79ae911502f89ae20b92f3857f72"
+    },
+    "refinement-wide-adaptive": {
+      "origin": "Hand-assembled T.88 refinement, 6x6 reference expanded to12x12; RDX=-1,RDY=1; nominal or explicit non-nominal AT",
+      "samples_sha256": "a5b89119e837540ea6c2749a9dce34801faf08ec997fffbaa9bc8977f83f8d17"
+    },
+    "refinement-negative-delta-0": {
+      "origin": "T.88 B.14 DW=-1,DH=1,DX=-1,DY=1; independent correctness-review counterexample",
+      "samples_sha256": "19c9065c40782cccb3c1bb4ef330eb9d64ad3bbfe1cd92d886a9713ead0f7027"
+    },
+    "refinement-negative-delta-1": {
+      "origin": "T.88 B.14 DW=-1,DH=1,DX=-1,DY=1; independent correctness-review counterexample",
+      "samples_sha256": "c379b2249afd97b4b571b677a1723ee806d0bec7339f7bfe4da041202dfb57c9"
+    },
+    "huffman-export-first": {
+      "origin": "Annex H segments 0/2 import three symbols into a Huffman dictionary with zero new symbols; B.1 export runs select symbol 0; rendered pixels from Poppler",
+      "samples_sha256": "d6667bf690a6cc5c50fde67f6a9190b3e154c08a4c3cd494dc92c0daddbe3b0b"
+    },
+    "huffman-export-second": {
+      "origin": "Annex H segments 0/2 import three symbols into a Huffman dictionary with zero new symbols; B.1 export runs select symbol 1; rendered pixels from Poppler",
+      "samples_sha256": "cf046457c676f4b34466b6d23637b35c82cfbbafc2bf0ee633ed80fab5ffd2d1"
+    },
+    "huffman-export-third": {
+      "origin": "Annex H segments 0/2 import three symbols into a Huffman dictionary with zero new symbols; B.1 export runs select symbol 2; rendered pixels from Poppler",
+      "samples_sha256": "18bb90d423a01813285e7d771dea21be2d30bcdfcb88281774c672e8ec7a7b9f"
+    },
+    "huffman-export-pair-0": {
+      "origin": "Annex H symbols 0/1 exported in order via B.1 runs 0,2,1; two-symbol Huffman text renders exported ID 0; Poppler pixels",
+      "samples_sha256": "d6667bf690a6cc5c50fde67f6a9190b3e154c08a4c3cd494dc92c0daddbe3b0b"
+    },
+    "huffman-export-pair-1": {
+      "origin": "Annex H symbols 0/1 exported in order via B.1 runs 0,2,1; two-symbol Huffman text renders exported ID 1; Poppler pixels",
+      "samples_sha256": "cf046457c676f4b34466b6d23637b35c82cfbbafc2bf0ee633ed80fab5ffd2d1"
+    },
+    "arithmetic-export-pair-0": {
+      "origin": "Annex H imported symbols; IAEX runs 0,2,1 encoded by ITU 2018 MQ encoder calibrated against H.2; text renders exported ID 0; Poppler pixels",
+      "samples_sha256": "d6667bf690a6cc5c50fde67f6a9190b3e154c08a4c3cd494dc92c0daddbe3b0b",
+      "mq_hex": "a23fffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "arithmetic-export-pair-1": {
+      "origin": "Annex H imported symbols; IAEX runs 0,2,1 encoded by ITU 2018 MQ encoder calibrated against H.2; text renders exported ID 1; Poppler pixels",
+      "samples_sha256": "cf046457c676f4b34466b6d23637b35c82cfbbafc2bf0ee633ed80fab5ffd2d1",
+      "mq_hex": "a23fffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "arithmetic-export-pair-2": {
+      "origin": "Annex H imported symbols; IAEX runs 1,2 encoded by ITU 2018 MQ encoder calibrated against H.2; text renders exported ID 1; Poppler pixels",
+      "samples_sha256": "18bb90d423a01813285e7d771dea21be2d30bcdfcb88281774c672e8ec7a7b9f",
+      "mq_hex": "8dffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "arithmetic-new-symbol-pair-0": {
+      "origin": "Two new arithmetic 1x1 symbols (black then white), IAEX runs 0,2 from ITU 2018 MQ encoder calibrated against H.2; text renders ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45",
+      "mq_hex": "943a64bfffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "arithmetic-new-symbol-pair-1": {
+      "origin": "Two new arithmetic 1x1 symbols (black then white), IAEX runs 0,2 from ITU 2018 MQ encoder calibrated against H.2; text renders ID 1; Poppler pixels",
+      "samples_sha256": "ce8bee525d6736e9825261b19a9b51719f9dc4bb728e95cf7067a2142b03b362",
+      "mq_hex": "943a64bfffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "arithmetic-height-classes-0": {
+      "origin": "Two arithmetic height classes: 1x1 black and 1x2 white/black; IAEX runs 0,2 from ITU 2018 MQ encoder calibrated against H.2; text renders ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45",
+      "mq_hex": "93fb082fffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "arithmetic-height-classes-1": {
+      "origin": "Two arithmetic height classes: 1x1 black and 1x2 white/black; IAEX runs 0,2 from ITU 2018 MQ encoder calibrated against H.2; text renders ID 1; Poppler pixels",
+      "samples_sha256": "228d07fe2f0610dc05163a8c2a2b5d0c71bdff34ee5b558ab3d6888a56dc4572",
+      "mq_hex": "93fb082fffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "pattern-mmr-4x4x16": {
+      "origin": "Generated by generate_jbig2_mmr_patterns.c with libtiff 4.5.1 from the project-defined formula (index >> ((x + y) % 4)) & 1",
+      "license": "MIT (original project generator and bitmap)",
+      "codec": "JBIG2 pattern dictionary MMR from raw TIFF Group 4 strip",
+      "pattern_width": 4,
+      "pattern_height": 4,
+      "gray_max": 15,
+      "collective_bitmap_width": 64,
+      "collective_bitmap_height": 4,
+      "collective_bitmap_sha256": "3b0a1296ec987e22e19763c645a0254bf348f6135df8a77009038b940c744278",
+      "mmr_sha256": "0940561c52e8117de23a5247d36ed69041537ad5df739d75ff38bbec321956e5",
+      "page_width": 64,
+      "page_height": 56,
+      "page_black_bits": 576,
+      "page_raster_sha256": "6bce11b20563bb90da35f12660a8768705f1689f049455c51060f90492d32f9a",
+      "oracles": "Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e agree byte-for-byte"
+    },
+    "mmr-halftone-plane-2x1": {
+      "origin": "Project-defined white/black 2x1 bitmap encoded with libtiff Group 4 by generate_jbig2_mmr_halftone_plane.c; generate_jbig2_mmr_halftone_oracle.py uses the strip for two 1x1 patterns and one MMR grid plane",
+      "license": "MIT (original project generators and bitmap)",
+      "mmr_sha256": "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d",
+      "page_stream_sha256": "c00e131989a3b524c487ef8456577743fe739e337746bff08ee0f8a3d04577f0",
+      "pdf_sha256": "f099b0196895bf1f42dc1a6207d0353016ca99e8bc814a77a462b03e17e81c5a",
+      "page_width": 2,
+      "page_height": 1,
+      "page_native_pixels_hex": "40",
+      "pdf_samples_hex": "bf",
+      "oracles": "Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e agree on P4 2x1 raster 0x40"
+    },
+    "mmr-halftone-zero-grid": {
+      "origin": "Project-generated halftone with two 1x1 patterns and a zero-width, one-row grid; generate_jbig2_mmr_halftone_oracle.py zero_grid_mmr. The pattern dictionary uses the original libtiff Group 4 strip, while the empty grid bitplane carries the T.88-required EOFB marker.",
+      "license": "MIT (original project generator and bitmap)",
+      "generator_sha256": "0fe985638e55f42275e2268de8385d441746a9a8c74889342b9f9b9931598c45",
+      "pattern_mmr_sha256": "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d",
+      "page_stream_sha256": "563a294bb02e8d32350be693da3e318d42282fc805e0c38e0dadb10c650c580f",
+      "pdf_sha256": "03faa4bfcd360c2b7f29679e6580a6f7e97357056ca0242e1a98225455f0d176",
+      "page_width": 2,
+      "page_height": 1,
+      "page_native_pixels_hex": "00",
+      "pdf_samples_hex": "ff",
+      "oracles": "T.88 6.2.6 and Annex C require EOFB for the gray-scale MMR bitplane. Poppler 24.02.0 pdfimages -png produces a 2x1 1-bit PNG with unfiltered scanline 00 ff but warns of three extraneous bytes; jbig2dec 0.20 rejects the zero-width bitplane. Neither decoder proves conformance for this edge case; qpdf --check validates only PDF structure."
+    },
+    "arithmetic-halftone-zero-grid": {
+      "origin": "Project-generated zero-width, one-row halftone grid with two 1x1 patterns and a terminated MQ bitplane (ff ac); generate_jbig2_mmr_halftone_oracle.py zero_grid_arithmetic.",
+      "license": "MIT (original project generator and bitmap)",
+      "generator_sha256": "0fe985638e55f42275e2268de8385d441746a9a8c74889342b9f9b9931598c45",
+      "pattern_mmr_sha256": "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d",
+      "page_stream_sha256": "bd93c208983f0d1f2af83110b3119d00a455b104b0023f5a6325cd1cc671209f",
+      "pdf_sha256": "c59c966a71a7cbe97889122d017e0635bf2987c6b7a292241909fd27f12e8292",
+      "page_width": 2,
+      "page_height": 1,
+      "page_native_pixels_hex": "00",
+      "pdf_samples_hex": "ff",
+      "oracles": "Poppler 24.02.0 pdfimages -png produces a 2x1 1-bit PNG with unfiltered scanline 00 ff and no decoder warnings; qpdf --check passes"
+    },
+    "mmr-halftone-single-pattern-grid": {
+      "origin": "Project-generated 4x1 halftone page with one 2x1 white/black pattern repeated in a 2x1 grid; HBPP=0 means the region has no bitplane payload. generate_jbig2_mmr_halftone_oracle.py single_pattern_grid uses the original libtiff Group 4 strip for the pattern.",
+      "license": "MIT (original project generator and bitmap)",
+      "generator_sha256": "0fe985638e55f42275e2268de8385d441746a9a8c74889342b9f9b9931598c45",
+      "pattern_mmr_sha256": "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d",
+      "page_stream_sha256": "05ecbcdbbfc3d8a9363926c54dbca1cfd33995ddc5b54caea0deb3dd8ae5dbce",
+      "pdf_sha256": "f0439d3684cb2b4e1a186ae56ffb380a0ab1c10fe2e87aab5ad9f0254e241bb2",
+      "page_width": 4,
+      "page_height": 1,
+      "page_native_pixels_hex": "50",
+      "pdf_samples_hex": "af",
+      "oracles": "Poppler 24.02.0 pdfimages -png produces a 4x1 1-bit PNG with unfiltered scanline 00 af; qpdf --check passes"
+    },
+    "arithmetic-halftone-skip-mixed-grid": {
+      "origin": "Project-generated 1x1 page, two 1x1 patterns from the independent libtiff Group 4 strip, and a 2x1 arithmetic halftone grid. HENABLESKIP omits the off-page cell at x=-1; the visible cell at x=0 decodes pattern ID 1 from a terminated ff ac MQ block. generate_jbig2_mmr_halftone_oracle.py arithmetic_skip_mixed",
+      "license": "MIT (original project generator and bitmap)",
+      "generator_sha256": "0fe985638e55f42275e2268de8385d441746a9a8c74889342b9f9b9931598c45",
+      "pattern_mmr_sha256": "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d",
+      "page_stream_sha256": "c6d694679d0cc2a0c21fb4008a84bbefa92511fe4c4500fe28752cb4eeccda91",
+      "pdf_sha256": "0b73fe3082564ca63dbd0edb9b96ce7abbfd0d67c4729c6684e9144cb16c3158",
+      "page_width": 1,
+      "page_height": 1,
+      "page_native_pixels_hex": "80",
+      "pdf_samples_hex": "7f",
+      "oracles": "T.88 6.6.5.1 omits the off-page cell; jbig2dec 0.20 -e emits P4 1x1 raster 0x80; the public Rust test checks native 0x80 and PDF filter 0x7f with Output 1/0. Poppler 24.02.0 pdfimages -png emits a white 1x1 scanline 00 ff and pdftoppm emits white P4 0x00; this disagrees with T.88 and jbig2dec, so Poppler is not a positive oracle for HENABLESKIP. qpdf --check validates PDF structure."
+    },
+    "arithmetic-halftone-skip-three-patterns": {
+      "origin": "Project-generated arithmetic two-plane halftone with one off-page HENABLESKIP cell and one visible cell selecting pattern 2 from a three-pattern 2x3 libtiff Group 4 dictionary; generate_jbig2_arithmetic_skip_three_patterns.py",
+      "license": "MIT (original project generator and bitmaps)",
+      "generator_sha256": "0567fad7d43be1891682c9944b6581a72ff36ab0054d4f13104c3ade2ff79b1a",
+      "collective_mmr_sha256": "bcc98ba8ccc8701726e20ee8464f451153b77e9884b341065db59ab6e05e7480",
+      "page_stream_sha256": "025bfc7701f2ee2f39c869163c35f06f7df656156b1a7787a265927f97adb9ad",
+      "pdf_sha256": "f801017709b90c24b1df93a3874fe6570176afb551fcd0a2133f7853b34f9c25",
+      "dimensions": [2, 3],
+      "pattern_dimensions": [2, 3],
+      "gray_max": 2,
+      "halftone_indices": [2],
+      "native_rows_hex": "804080",
+      "pdf_samples_hex": "7fbf7f",
+      "oracles": "T.88 6.6.5.1 requires skipping the x=-2 cell; jbig2dec 0.20 -e emits P4 2x3 rows 80 40 80, agreeing with the public Rust test. Poppler 24.02.0 pdfimages -png and pdftoppm produce three white rows from the same PDF, consistent with its previously documented HENABLESKIP error; its output is not a positive oracle. qpdf --check accepts the PDF."
+    },
+    "mmr-halftone-colour-capable": {
+      "origin": "Project-generated mmr-halftone-plane-2x1 with page colour-capability bit and type 23 external REPLACE operator; generated by generate_jbig2_mmr_halftone_oracle.py colour_capable",
+      "license": "MIT (original project generator and bitmap)",
+      "page_stream_sha256": "b225f4f35c25bf03b461094d53563312d05f7783e6209ac671d8232f3404cbc9",
+      "pdf_sha256": "572a573020bbdab9cfe163f576620ee15e8df073a2df7e003de66af89f892a80",
+      "type22_page_stream_sha256": "592a27a89e7d877c9968d3e63264bccb8833ba2d9c8b8819128bf7af43ead4f0",
+      "type22_pdf_sha256": "a7ed15891ebd42be7376f525767fb6ed1b2355222930aaba21771c979fb8e134",
+      "pdf_png_sha256": "f4afe6698b3e2465043ad93e1a44571620f81adb121539fb9a90b7ecfd7b7541",
+      "page_width": 2,
+      "page_height": 1,
+      "page_native_pixels_hex": "40",
+      "pdf_samples_hex": "bf",
+      "oracles": "Poppler 24.02.0 pdfimages renders identical 0xbf PDF samples for types 22 and 23 (white, black); jbig2dec 0.20 rejects the colour-capability page as NYI"
+    },
+    "mmr-halftone-two-planes": {
+      "origin": "Project-defined four 1x1 patterns (white, white, white, black) and two MMR planes on a 2x1 grid; generated by generate_jbig2_mmr_halftone_plane.c and generate_jbig2_mmr_halftone_oracle.py two_planes",
+      "license": "MIT (original project generators and bitmaps)",
+      "pattern_mmr_sha256": "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d",
+      "high_plane_mmr_sha256": "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d",
+      "low_plane_mmr_sha256": "5a82dec7e06435059e67e674c31367da635cfa6819f7060a71492fede8cfa44f",
+      "page_stream_sha256": "c09246e47b558ade33d47d4e436ca1fca56153310a431ac06841bdaf3b72580c",
+      "pdf_sha256": "28a82f73a204cf99625c9bbf54d975e288ecc774fa45c64856c5e39b0b32d2b5",
+      "page_width": 2,
+      "page_height": 1,
+      "page_native_pixels_hex": "40",
+      "oracles": "Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e agree on P4 2x1 raster 0x40 after high-plane XOR reconstruction"
+    },
+    "mmr-halftone-three-planes": {
+      "origin": "Project-defined eight 1x1 patterns (all white except black index 5) and three encoded MMR planes 01,01,01 on a 2x1 grid; generated by generate_jbig2_mmr_halftone_plane.c and generate_jbig2_mmr_halftone_oracle.py three_planes",
+      "license": "MIT (original project generators and bitmaps)",
+      "pattern_mmr_sha256": "ddd06d90e9a69771e0d304777353897d8f50083b8d5d08c6c6d0cf566db1a57c",
+      "plane_mmr_sha256": "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d",
+      "page_stream_sha256": "421929d5c4db67d270c246d66ed0349b78433db209aa262fc9abc092bca3fbac",
+      "pdf_sha256": "48120eec0fa6f5002751222a138c8237ae136276d6fdd4c48ce05cb17d39423e",
+      "page_width": 2,
+      "page_height": 1,
+      "page_native_pixels_hex": "40",
+      "oracles": "Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e agree on P4 2x1 raster 0x40 after three-plane Gray reconstruction"
+    },
+    "mmr-halftone-grid-2x2": {
+      "origin": "Project-defined MMR grid rows 01 and 10 on a 2x2 page with two 1x1 patterns (white and black); generated by generate_jbig2_mmr_halftone_plane.c and generate_jbig2_mmr_halftone_oracle.py grid_2x2",
+      "license": "MIT (original project generators and bitmap)",
+      "grid_mmr_sha256": "bd28b4b5e961b3b2e0e8948a9569f040b44beb8eae406cd952277fe543f06dc5",
+      "page_stream_sha256": "93491fea075bfe5c38c5a200b80f2e2c460e1f80aa1c7fc25d36a0481eeabd65",
+      "pdf_sha256": "c41508aacff3c0b8fa48aca6d55996b19de5fd5fb20645eb8b5d4f1d7dd09735",
+      "page_width": 2,
+      "page_height": 2,
+      "page_native_pixels_hex": "4080",
+      "pdf_samples_hex": "bf7f",
+      "oracles": "Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e agree on P4 2x2 raster 0x40,0x80"
+    },
+    "mmr-halftone-grid-3x2": {
+      "origin": "Project-defined MMR grid rows 101 and 010 on a 3x2 page with two 1x1 patterns (white and black); generated by generate_jbig2_mmr_halftone_plane.c and generate_jbig2_mmr_halftone_oracle.py grid_3x2",
+      "license": "MIT (original project generators and bitmap)",
+      "grid_mmr_sha256": "5093282a152ab36ed4b975cc047c33c9026ca9969fa9dfe6f9ef39df389da07e",
+      "page_stream_sha256": "1f27b0428bca9ba5eee805b0f905b9208fa216b65f34deba9408c043b7f834bf",
+      "pdf_sha256": "8f777a6b315666ccd4103169f49bec30615baf983d27573167e9c4d448cb55c3",
+      "jbig2dec_pbm_sha256": "701da9137d93430dc7da2101190334ca461bcca086ba2046ed53a9c8a902a78a",
+      "pdf_png_sha256": "44f69fc81395ae447ad81693077dd1e019066a61ceb968b33414f4d8c56fc5d0",
+      "page_width": 3,
+      "page_height": 2,
+      "page_native_pixels_hex": "a040",
+      "pdf_samples_hex": "5fbf",
+      "oracles": "Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e agree on P4 3x2 raster 0xa0,0x40"
+    },
+    "mmr-halftone-shifted-grid-3x2": {
+      "origin": "Project-generated MMR halftone with grid rows 101 and 010, two 1x1 patterns, and grid origin (256,256) on a 4x3 page; generate_jbig2_mmr_halftone_oracle.py shifted_grid_3x2",
+      "license": "MIT (original project generator and bitmap)",
+      "grid_mmr_sha256": "5093282a152ab36ed4b975cc047c33c9026ca9969fa9dfe6f9ef39df389da07e",
+      "page_stream_sha256": "d86f90141f94703a672086553aa957b8577b930758b424df240f11747c873473",
+      "pdf_sha256": "5cb13c8a06ed3137ac28cc3fe5bac266265c00c4fb1954822efbcb74750e680f",
+      "jbig2dec_pbm_sha256": "027c481b625dd4332ca6f8e8ff3397582a438c95411135267d90bf0884d6e2ae",
+      "pdf_png_sha256": "3c077b58ec0d8af59446feae9e0db01aef0109fefa824ffd336b79b9c0c38d97",
+      "page_width": 4,
+      "page_height": 3,
+      "page_native_pixels_hex": "005020",
+      "pdf_samples_hex": "ffafdf",
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages -png extracts 4x3 samples 0xff,0xaf,0xdf and jbig2dec 0.20 -e emits PBM P4 raster 0x00,0x50,0x20. The public Rust test checks both representations and output limit 2/3."
+    },
+    "mmr-halftone-rotated-grid-3x2": {
+      "origin": "Project-generated MMR halftone with grid rows 101 and 010, two 1x1 patterns, origin (512,512), and grid vectors (0,256)/(256,0) on a 4x3 page; generate_jbig2_mmr_halftone_oracle.py rotated_grid_3x2",
+      "license": "MIT (original project generator and bitmap)",
+      "grid_mmr_sha256": "5093282a152ab36ed4b975cc047c33c9026ca9969fa9dfe6f9ef39df389da07e",
+      "page_stream_sha256": "e8a2565e1ea28fb980967cf30f7ce02222134f65e5861edead66ba574c070026",
+      "pdf_sha256": "30896fbefa56c10b657844a53d34306c2cc6eb30a4a3816478aa5e09421d7ee5",
+      "jbig2dec_pbm_sha256": "92449e07a37b8b6b15c29024ea05fc2efd175d480200d54d219ee372423ee604",
+      "pdf_png_sha256": "d0e809ba5b5335f3e60f75cd6c4c3dd2a2f184561003815407114985995d9a5d",
+      "page_width": 4,
+      "page_height": 3,
+      "page_native_pixels_hex": "201020",
+      "pdf_samples_hex": "dfefdf",
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages -png extracts 4x3 samples 0xdf,0xef,0xdf and jbig2dec 0.20 -e emits PBM P4 raster 0x20,0x10,0x20. The public Rust test checks both representations and output limit 2/3."
+    },
+    "mmr-halftone-fractional-grid-3x2": {
+      "origin": "Project-generated MMR halftone with grid rows 101 and 010, two 1x1 patterns, origin (256,256), and fractional grid vectors (384,128) on a 5x4 page; generate_jbig2_mmr_halftone_oracle.py fractional_grid_3x2",
+      "license": "MIT (original project generator and bitmap)",
+      "grid_mmr_sha256": "5093282a152ab36ed4b975cc047c33c9026ca9969fa9dfe6f9ef39df389da07e",
+      "page_stream_sha256": "8e5afe558e6f86e1a7184429e3797110d08dd07c5326cbfaf355a022f626d50c",
+      "pdf_sha256": "d03c1dc9cd2d6d7f31f3503548ef32b422e1170b1bc86b8c4d4c809e6d8478ab",
+      "jbig2dec_pbm_sha256": "14b942e9ec0318c4e720410d92afffca6e17ebafa35fe8d07f2dd5a60268664b",
+      "pdf_png_sha256": "6ee010f07090d2f13d58626514fa9bb25d67412e41ca49141b257d983d326370",
+      "page_width": 5,
+      "page_height": 4,
+      "page_native_pixels_hex": "08401000",
+      "pdf_samples_hex": "f7bfefff",
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages -png extracts 5x4 samples 0xf7,0xbf,0xef,0xff and jbig2dec 0.20 -e emits PBM P4 raster 0x08,0x40,0x10,0x00. The public Rust test checks both representations and output limit 3/4."
+    },
+    "mmr-halftone-two-planes-grid-3x2": {
+      "origin": "Project-defined 3x2 grid with four 1x1 patterns (white, white, white, black); libtiff Group 4 high-plane rows 101/010 and low-plane rows 001/000; generated by generate_jbig2_mmr_halftone_plane.c and generate_jbig2_mmr_halftone_oracle.py two_planes_grid_3x2",
+      "license": "MIT (original project generators and bitmap)",
+      "high_plane_mmr_sha256": "5093282a152ab36ed4b975cc047c33c9026ca9969fa9dfe6f9ef39df389da07e",
+      "low_plane_mmr_sha256": "e3bfb065e1456d37a5c1c92953c4dee25bafc4f7155d31c65585c3bb82622e24",
+      "page_stream_sha256": "091c6b60437abbecb632d0947a787c5374f99bfdd2c343294526afef8f754e98",
+      "pdf_sha256": "f5c6367edf3b54b035ac77ac662c9abc914fdba50edbfa0c2800dc21dad76754",
+      "jbig2dec_pbm_sha256": "12416ac1bf499d728dbc10975b970bd942da17da2c60283d549bd1ba0b32e769",
+      "pdf_png_sha256": "269a3d337646779acb395959aa88ac7aec250191f4459c1c793f0d62daab9a12",
+      "page_width": 3,
+      "page_height": 2,
+      "gray_indices": [[3, 0, 2], [0, 3, 0]],
+      "page_native_pixels_hex": "8040",
+      "pdf_samples_hex": "7fbf",
+      "oracles": "Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e agree on P4 3x2 raster 0x80,0x40"
+    },
+    "two-page-standalone": {
+      "origin": "Project-generated two-page JBIG2 file with page 1 generic MMR 2x1 strip and page 2 generic MMR 3x2 strip; generate_jbig2_two_page_oracle.py writes sequential and random-access organizations with identical segment bodies",
+      "license": "MIT (original project generator and bitmaps)",
+      "sequential_sha256": "c8f9e1a900e51f0f9c51faa1c868d540d6cde7a7c5204415458f198651976fbd",
+      "random_access_sha256": "848126dc4982a7340daf0cd87b8ee8140631950da64b3b050e53060143ff8d87",
+      "jbig2dec_pbm_sha256": "4e9b421a782d7564df01e1f29635435771817b87b713b9466e859183fe19fcb3",
+      "page_count": 2,
+      "page_dimensions": [[2, 1], [3, 2]],
+      "page_native_pixels_hex": ["40", "a040"],
+      "oracles": "jbig2dec 0.20 emits the same concatenated PBM P4 pages for both organizations: page 1 raster 0x40, page 2 raster 0xa0,0x40"
+    },
+    "two-page-shared-pattern": {
+      "origin": "Project-generated sequential and random-access two-page JBIG2 files; one page-0 MMR pattern dictionary with white/black 1x1 patterns is retained and referred to by page-1 and page-2 halftone regions; generate_jbig2_two_page_oracle.py shared_pattern",
+      "license": "MIT (original project generator and bitmaps)",
+      "sequential_sha256": "af59eb36e5d0f13443339140fa09357b88f58033713c80d856c614bad625ee3c",
+      "random_access_sha256": "e9d00131076de8d114e2212e7588a8cccf6d71f2c3b62811e8659a21ce0e3412",
+      "jbig2dec_pbm_sha256": "4e9b421a782d7564df01e1f29635435771817b87b713b9466e859183fe19fcb3",
+      "page_count": 2,
+      "page_dimensions": [[2, 1], [3, 2]],
+      "page_native_pixels_hex": ["40", "a040"],
+      "referred_global_segment": 0,
+      "oracles": "jbig2dec 0.20 emits identical concatenated P4 pages for both organizations; dropping the global retention flag after page 1 makes page 2 invalid in the bounded decoder"
+    },
+    "ccitt-lzw-predictor-chain": {
+      "origin": "Project-generated one-row Group 3 1D white CCITT image wrapped in LZWDecode with PNG predictor 15; generate_ccitt_optional_eol_oracle.py emits clear/literal/literal/EOD nine-bit LZW codes",
+      "license": "MIT (original project generator and image)",
+      "pdf_sha256": "3973a1d727beb2282c7d63ffcdf151127d10131fa220b44c39ea8f51ac3a036c",
+      "poppler_png_sha256": "9d7322715dd87d32f164fafb546f534621774d1b07b559723b975289b004c27f",
+      "dimensions": [8, 1],
+      "pdf_samples_hex": "ff",
+      "lzw_decoded_hex": "0098",
+      "predictor_decoded_hex": "98",
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages -png extracts one white 8x1 row (PNG scanline 00ff). The public Rust filter test checks separate LZW predictor and CCITT DecodeParms entries and exact intermediate limits 2 accepted, 1 rejected."
+    },
+    "ccitt-ascii85-lzw-chains": {
+      "origin": "Project-generated one-row Group 3 1D white CCITT image wrapped in ASCII85Decode and LZWDecode in both orders; generate_ccitt_optional_eol_oracle.py uses a clear/literal/EOD nine-bit LZW encoder",
+      "license": "MIT (original project generator and image)",
+      "ascii85_then_lzw_pdf_sha256": "327630e3df31a612205090f5c2cc39a8ef0df9ad048df5b75cf570c734c42269",
+      "lzw_then_ascii85_pdf_sha256": "eb20bd148640fa13fd7cbfddcfd174fa3dc75746f9e6ef5f774f1e83cc11e13a",
+      "poppler_png_sha256": "9d7322715dd87d32f164fafb546f534621774d1b07b559723b975289b004c27f",
+      "dimensions": [8, 1],
+      "pdf_samples_hex": "ff",
+      "oracles": "qpdf --check accepts both PDFs; Poppler 24.02.0 pdfimages -png extracts one white 8x1 row (PNG scanline 00ff) in both filter orders. The public Rust filter test checks the same output and the exact four-byte intermediate limit."
+    },
+    "two-page-shared-pdf-cyclic-globals": {
+      "origin": "Project-generated invalid two-page PDF with JBIG2Globals object 9 referring to object 10 and object 10 referring back to 9; generate_jbig2_pdf_shared_globals_oracle.py --cyclic-globals",
+      "license": "MIT (original project generator and bitmaps)",
+      "pdf_sha256": "d2993f49d4c26e7e235767c0dd34afd17ec5da48f6fbf598b736cad375eea4e3",
+      "page_count": 2,
+      "oracles": "Intentional malformed reference cycle. qpdf --check reports expected-endobj warnings for the two indirect reference object bodies; the public Rust document test requires a CircularReference error when resolving JBIG2Globals."
+    },
+    "two-page-shared-pdf-mixed-filters": {
+      "origin": "Project-generated two-page PDF with JBIG2 image XObjects sharing object 9; page 1 uses ASCIIHexDecode/JBIG2Decode and page 2 uses FlateDecode/JBIG2Decode, each with indexed DecodeParms. Globals use an indirect FlateDecode Filter and indirect PNG predictor DecodeParms; generate_jbig2_pdf_shared_globals_oracle.py --predictor-globals --indirect-global-filter --mixed-image-filters",
+      "license": "MIT (original project generator and bitmaps)",
+      "pdf_sha256": "62cb747952175e7b15f842baddbdb3a488748842a05149ae122dc2fd526c9ed8",
+      "poppler_png_sha256": ["f4afe6698b3e2465043ad93e1a44571620f81adb121539fb9a90b7ecfd7b7541", "44f69fc81395ae447ad81693077dd1e019066a61ceb968b33414f4d8c56fc5d0"],
+      "page_count": 2,
+      "page_dimensions": [[2, 1], [3, 2]],
+      "pdf_samples_hex": ["bf", "5fbf"],
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages extracts the same two image rasters as the unwrapped reference. The public Rust document test checks both filter chains, indexed DecodeParms pointing to the same global object 9, and both exact PDF sample arrays."
+    },
+    "two-page-shared-pdf-indirect-filter": {
+      "origin": "Project-generated two-page PDF with two JBIG2 image XObjects sharing global stream object 9; that stream has /Filter 11 0 R resolving to /FlateDecode and /DecodeParms 10 0 R resolving to PNG predictor parameters; generate_jbig2_pdf_shared_globals_oracle.py --predictor-globals --indirect-global-filter",
+      "license": "MIT (original project generator and bitmaps)",
+      "pdf_sha256": "f8fe775805cf907d30843991cebccf6f7742c12390cdcd12088de76cae8824aa",
+      "poppler_png_sha256": ["f4afe6698b3e2465043ad93e1a44571620f81adb121539fb9a90b7ecfd7b7541", "44f69fc81395ae447ad81693077dd1e019066a61ceb968b33414f4d8c56fc5d0"],
+      "page_count": 2,
+      "page_dimensions": [[2, 1], [3, 2]],
+      "pdf_samples_hex": ["bf", "5fbf"],
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages -png extracts rows 0xbf and 0x5f,0xbf. The Rust public document test resolves the indirect global Filter and DecodeParms and decodes both images."
+    },
+    "two-page-shared-pdf-predictor-globals": {
+      "origin": "Project-generated two-page PDF with both JBIG2 image XObjects referring to one indirect JBIG2Globals stream; the global stream uses FlateDecode with PNG predictor parameters in an indirect object 10; generate_jbig2_pdf_shared_globals_oracle.py --predictor-globals",
+      "license": "MIT (original project generator and bitmaps)",
+      "pdf_sha256": "b6aad04ce437a773373611638f50ad452a8ea421725e2862ec68b9a83fca34d0",
+      "poppler_png_sha256": ["f4afe6698b3e2465043ad93e1a44571620f81adb121539fb9a90b7ecfd7b7541", "44f69fc81395ae447ad81693077dd1e019066a61ceb968b33414f4d8c56fc5d0"],
+      "page_count": 2,
+      "page_dimensions": [[2, 1], [3, 2]],
+      "pdf_samples_hex": ["bf", "5fbf"],
+      "intermediate_output_bytes": 23,
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages -png extracts rows 0xbf and 0x5f,0xbf. The Rust public document test resolves the globals stream and its indirect predictor DecodeParms, then decodes both images with output limit 23 accepted and 22 rejected."
+    },
+    "two-page-shared-pdf-globals": {
+      "origin": "Project-generated two-page PDF with two JBIG2 image XObjects referring to the same indirect JBIG2Globals stream object; generate_jbig2_pdf_shared_globals_oracle.py",
+      "license": "MIT (original project generator and bitmaps)",
+      "pdf_sha256": "18301cfc8c2641f8beae55bfcdc930960f64991724536b51805f67fbba7010c4",
+      "globals_sha256": "2efcdd2ae1e9b7f0431b00796ef2c8e5dca22c1bfccceeb50b52d7c146c10a8b",
+      "page_stream_sha256": ["d185711b94e2d4c81b06f06b648f4daf60cc3dc771f389a30f475f23e9fc6157", "514b5ff90a483a2727cc8d52358b1745187045d7baa76ab33fede755aa36eb17"],
+      "page_count": 2,
+      "page_dimensions": [[2, 1], [3, 2]],
+      "pdf_samples_hex": ["bf", "5fbf"],
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages -png extracts page 1 row 0xbf and page 2 rows 0x5f,0xbf. The public Rust test checks both the filter entrypoint and PdfDocument opening and resolving the same indirect globals object for both image XObjects with exact output limits."
+    },
+    "ccitt-recovery-libtiff-probe": {
+      "origin": "Project-written probe_ccitt_recovery_libtiff.c wraps the same two 8-byte Group 3 1D strips as generate_ccitt_recovery_oracle.py in 8x3 TIFF images and reads each scanline with libtiff 4.5.1",
+      "license": "MIT (original project probe and strips)",
+      "probe_sha256": "09a3435292c00554461f9d7e8373fe252dbf1f986eb07b57d6b15f8ee1d0270f",
+      "valid_strip_sha256": "030c718ee5890e75d7d600bfcb26885f7b240ea0043bbec14b09fb63bdf843f9",
+      "damaged_strip_sha256": "60028bd54ef374ee6f1dc407405a206ab80ee75d7bf78ae039f51e4c7e4dec4b",
+      "dimensions": [8, 3],
+      "libtiff_rows_hex": ["ff0000", "ff0000"],
+      "oracle_scope": "libtiff warns that the damaged second line has length 9 instead of 8 and emits white for it; it independently decodes the third row as white but does not implement the PDF DamagedRowsBeforeError substitution"
+    },
+    "jbig2-known-height-zero-maximum-stripe": {
+      "origin": "Project-generated 8x1 page information with striped bit set, maximum stripe size zero and no end-of-stripe segments; generate_jbig2_zero_stripe_oracle.py",
+      "license": "MIT (original project generator and bitmap)",
+      "generator_sha256": "b7b6fef4d1344945d408e408abb8f4790973402c3e6c80bafab48c7517b80ce3",
+      "page_stream_sha256": "a4cb12e0ab512ce4ee258a268384d8bfe8a66ebc8accf07917ee53c98a046713",
+      "pdf_sha256": "0d8a646fe3c4beff3704e30365da6912d8385e9377bbec797c23b4aa9b806620",
+      "dimensions": [8, 1],
+      "pdf_samples_hex": "00",
+      "oracles": "qpdf --check accepts the generated PDF; Poppler 24.02.0 pdftoppm -r 72 -mono -singlefile emits P4 8x1 with raster 00. The separate unknown-height variant is covered only by T.88 7.4.8.6 and the public Rust contract, because Poppler reports invalid width/height for it."
+    },
+    "jbig2-overlapping-halftone-operators": {
+      "origin": "Project-generated 1x1 JBIG2/PDF halftone with two overlapping 1x1 patterns (white, black) selected by an existing libtiff Group 4 plane [0,1]. The generator varies the five region operators and HDEFPIXEL 0/1.",
+      "license": "MIT (original project generator; existing libtiff strip provenance is recorded separately)",
+      "generator": "generate_jbig2_halftone_overlap_oracle.py",
+      "generator_sha256": "6540b47e5f5d9d820e98800e9385d29b4f384d4d0ae14a4c0b208a66d872217d",
+      "base_stream_sha256": "e7d722818f01ee1a556a2455d8f57b495a535afd781da63849cfa877f2798cfc",
+      "pdf_sha256_by_operator_and_initial": {
+        "or": ["8161412b19403c19717d0ba7abed5ea4394a333f9bc88adc9768db029e1d02e1", "7bde906e915e169eac891d0294ce6e545b62c9d0642612bd1f2898126ed88866"],
+        "and": ["23fe6d9841cf9c375d3f3ddbe5907d0503a463e9ecf44d24bffcd38dcc399e2f", "65fbf50e8c689731764a547f51eaaf017a831872cff743cdc6855c883321325f"],
+        "xor": ["c201a2b1987a26b6e2346cc743dbe391895d255796f8e329336ce6e7e9334f92", "8f5042614001c27ad6c5763374029387c1245669280dc8edf6d68ff7ce2bccea"],
+        "xnor": ["5b7cf37c216b2b2c5d0709df4e8847afe45bab20f862d964dca2b1e52aa30762", "6efb5a8cdd76fbd9f5d74c8449a1565a68389b12523245940352a26b95ae2c12"],
+        "replace": ["56bbdfb4f9baeada6fd9dfea73f9f711d44950a39e510a48c0597292e5252fef", "8c829645bb9960121bc66e61a643e9c602855710618469f760da99f17e790235"]
+      },
+      "poppler_native_pixel_by_operator_and_initial": {"or": [1, 1], "and": [0, 0], "xor": [1, 0], "xnor": [1, 0], "replace": [1, 1]},
+      "oracle_scope": "qpdf --check accepts all ten PDFs. Poppler 24.02.0 pdfimages yields P4 1x1 matching the T.88 bitwise operator truth tables and the Rust public test for all ten. jbig2dec 0.20 -e matches eight; for XOR/XNOR with HDEFPIXEL=1 it emits black instead of the expected white. The base stream is versioned and the Rust test mutates only its halftone flags to exercise every variant."
+    },
+    "jbig2-annex-h-arithmetic-pattern-matrix": {
+      "origin": "Annex H arithmetic pattern dictionary from annex-h-halftone-page.jb2, template selector varied 0-3; project-written C generator uses libtiff Group 4 to encode four Gray-code planes selecting pattern indices 0..15 exactly once in a 64x4 page. The project Python generator wraps the unchanged Annex H MQ payload and the planes as JBIG2/PDF.",
+      "license": "MIT for the new generators and MMR planes; Annex H sample provenance is recorded under annex-h",
+      "mmr_generator": "generate_jbig2_pattern_matrix_planes.c",
+      "mmr_generator_sha256": "078437bfe68125cc58ca19a97dda6d1ddede042816728e613a7a79733d717966",
+      "pdf_generator": "generate_jbig2_pattern_matrix_oracle.py",
+      "pdf_generator_sha256": "1e10ca89aaca51bde728ba606913c007130b2e9e872871822f537b86eb6e8f46",
+      "plane_sha256_descending_bit_order": ["c7fe98fb6349935bc3fc3793b086fe082d7c39a0e6d780569aaa595c49d9d668", "f9ce27081f4013909332f99b276087b816c038d9f438db277297012c5500847f", "93e73adc940932274b7c2ce1025e1c6e7c058cbd1731396ca884a53597bf1f89", "ef7ccef298325545dfbae6ca4761bb613bd36330f5dc07dc6757c9e91c540da8"],
+      "pdf_sha256_template_0_to_3": ["a0fb1b9fc3d885994748a5df69e47b5f9ed3e23bcd83b1eace6370e499460b0f", "7f7a99460df4d6621a0e010cebf777f95d7ff82828d3a35c1ba3f64b31f7d87b", "29f4fcc7cedf53b80a382b36d999bd420d1bcc1bc3443078537c5d3e3c59c41e", "000b1283a0020dfcf49246195a0760eb044ea4226eb290ff28a7100b7ee2343e"],
+      "page_stream_sha256_template_0_to_3": ["b8c9395fb70563ab2dcfb143af2ccb51c286934fb476dc2ed9d44ba7e2f71ff9", "0fdd63b471c5138d66833990403047e6615b6dd4060ca602df8d09bcda9326", "aef5d3358c1d010eafcab18a28c88db2bb11a11af3e158a7f5181c3eb715880d", "63976923f579ee011f923cc83457c6f6942368d9d0fc8186533914e01e086d66"],
+      "pbm_sha256_template_0_to_3": ["719e0593258afa12c141f5d4c0238aebb9e3cfe979df130e1fca34896db86b07", "0e46a624a6848fded07493aa5a88636c8cac8c0a5ed3b3e25f96c357db6a4098", "df916d6dfa28629918430af910ddfafaf8c666a3a5682c2d532c56e28abb6ea0", "05af733022906dc9fe285c9c1c7ef24c09cfa4fbd5523fb045ff939a1b140b25"],
+      "dimensions": [64, 4],
+      "patterns": 16,
+      "pattern_dimensions": [4, 4],
+      "oracle_scope": "qpdf --check validates all four generated PDFs. Poppler 24.02.0 pdfimages and jbig2dec 0.20 -e produce identical 40-byte PBMs for each template. The Rust unit test compares every pixel of each of 16 decoded pattern bitmaps against its corresponding 4x4 cell in those PBMs; the public test checks that four MMR Gray bitplanes render all 16 patterns and match each external PBM. The four page streams and PBMs are versioned; the MMR plane strips and generators reproduce the mapping and PDFs."
+    },
+    "jbig2-three-rectangular-mmr-patterns": {
+      "origin": "Project-generated collective bitmap of three 2x3 patterns (white, black, diagonal), encoded by libtiff Group 4; two 3x1 planes encode halftone indices [2,0,1] in Gray code. generate_jbig2_three_patterns_mmr.c and generate_jbig2_three_patterns_oracle.py reproduce the streams and PDF.",
+      "license": "MIT (original project generators and bitmaps)",
+      "mmr_generator_sha256": "75ebed824e468ec35cb570eecb39298d416ea9e32a7205909d7be73fa0432c1d",
+      "pdf_generator_sha256": "cdcac0812ac37c4b95c2d6cf2faa7b6fa9700e8f0baa17accc5ad34fd095a822",
+      "collective_mmr_sha256": "bcc98ba8ccc8701726e20ee8464f451153b77e9884b341065db59ab6e05e7480",
+      "high_plane_mmr_sha256": "ddd06d90e9a69771e0d304777353897d8f50083b8d5d08c6c6d0cf566db1a57c",
+      "low_plane_mmr_sha256": "93e130ae455ac8de4d24e034aae348eb521a8d878690a4760b9754e3e0be5287",
+      "invalid_low_plane_mmr_sha256": "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d",
+      "page_stream_sha256": "0eca40b60943db9be6f84d6552f0a1538f8b7ed943dbeb64c8213b77c5497506",
+      "pdf_sha256": "9da9e6421ddb2fcb9b9686f2e15937b8b29ba9dd4355d39d49d6ef85c041f730",
+      "poppler_png_sha256": "7fa96767a16281fe3f0ee1ec1c50703ad6bb4547b91dd0c28e4eea5bf2068266",
+      "dimensions": [6, 3],
+      "pattern_dimensions": [2, 3],
+      "gray_max": 2,
+      "halftone_indices": [2, 0, 1],
+      "native_rows_hex": "8c4c8c",
+      "pdf_samples_hex": "73b373",
+      "oracles": "qpdf --check accepts the PDF; Poppler 24.02.0 pdfimages -png extracts a 6x3 one-bit PNG with unfiltered scanlines 007300b30073. The public Rust test checks native pixels and PDF filter samples with output limit 3 accepted and 2 rejected. A fourth libtiff strip changes the low plane to produce pattern index 3, which the bounded decoder rejects because only indices 0-2 exist."
+    },
+    "intermediate-halftone-type20": {
+      "origin": "Hand-assembled type 20 intermediate halftone using the project-generated 16-pattern MMR dictionary, consumed by a type 42 immediate refinement; generate_jbig2_auxiliary_oracle.py --halftone",
+      "license": "MIT (original project generator and bitmap)",
+      "page_stream_sha256": "0e990ca766e8e50ef4ecb0a18995fc03b7c70c4c10640241872c924d5b1707c8",
+      "pdf_sha256": "7000c652d78a9f97c75fec040428e360968e2d194747c5ae8592e1916c483d7f",
+      "pattern_mmr_sha256": "0940561c52e8117de23a5247d36ed69041537ad5df739d75ff38bbec321956e5",
+      "page_width": 1,
+      "page_height": 1,
+      "page_native_pixels_hex": "80",
+      "pdf_samples_hex": "7f",
+      "oracles": "Poppler 24.02.0 pdfimages yields a black P4 pixel after refinement; jbig2dec 0.20 does not retain type 20 as a refinement reference"
+    },
+    "arithmetic-annex-h-symbol-0": {
+      "origin": "Annex H segment 9 arithmetic symbol dictionary, template 2 AT=(2,-1); Huffman text renders exported symbol ID 0; Poppler pixels",
+      "samples_sha256": "cf046457c676f4b34466b6d23637b35c82cfbbafc2bf0ee633ed80fab5ffd2d1"
+    },
+    "arithmetic-annex-h-symbol-1": {
+      "origin": "Annex H segment 9 arithmetic symbol dictionary, template 2 AT=(2,-1); Huffman text renders exported symbol ID 1; Poppler pixels",
+      "samples_sha256": "18bb90d423a01813285e7d771dea21be2d30bcdfcb88281774c672e8ec7a7b9f"
+    },
+    "huffman-raw-collective-pair-0": {
+      "origin": "Independently assembled T.88 custom Huffman tables, BMSIZE=0 raw collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45"
+    },
+    "huffman-raw-collective-pair-1": {
+      "origin": "Independently assembled T.88 custom Huffman tables, BMSIZE=0 raw collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID 1; Poppler pixels",
+      "samples_sha256": "53d50ac632cf251e71b7e5e390b7bfeb41f53df1e205d0d1f03ae06a2a83d2bf"
+    },
+    "huffman-mmr-collective-pair-0": {
+      "origin": "Independently assembled T.88 custom Huffman dictionary with libtiff Group 4 6x1 collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45"
+    },
+    "huffman-mmr-collective-pair-1": {
+      "origin": "Independently assembled T.88 custom Huffman dictionary with libtiff Group 4 6x1 collective bitmap 10|0100 (2x1,4x1); text renders exported symbol ID 1; Poppler pixels",
+      "samples_sha256": "53d50ac632cf251e71b7e5e390b7bfeb41f53df1e205d0d1f03ae06a2a83d2bf"
+    },
+    "huffman-raw-height-classes-0": {
+      "origin": "Independently assembled T.88 custom Huffman dictionary, two height classes 1 and 2, raw 2x1 and 2x2 bitmaps; text renders exported symbol ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45"
+    },
+    "huffman-raw-height-classes-1": {
+      "origin": "Independently assembled T.88 custom Huffman dictionary, two height classes 1 and 2, raw 2x1 and 2x2 bitmaps; text renders exported symbol ID 1; Poppler pixels",
+      "samples_sha256": "e7872facdacce3d0590cda42b65d55717013e16014a9d16d0b89a482111cde66"
+    },
+    "huffman-collective-pair-libtiff": {
+      "origin": "Project-written generate_jbig2_symbol_pair_mmr.c encodes the 6x1 source bitmap 10|0100 with libtiff Group 4; the raw TIFF strip is embedded in the two-symbol JBIG2 dictionary",
+      "license": "MIT (original project generator and bitmap)",
+      "generator_sha256": "4cd832b03ebfe6f7a259dbe8d3a2db28dcba2abc74630422ea1d86076c98217f",
+      "source_bitmap_sha256": "9e076ceaf246b6003d9c2680a2b4cf0bffd069805902b0b5edeebf49039fe4bd",
+      "mmr_strip_sha256": "c2a705995b5d494eb8990bbcf00dca61510c5bb26bf00a5d0440c5483c09638e",
+      "tiff_sha256": "5a0bc0502fc98e62f44ea871eb5de6693d8c4269693f675f4842a65ff593c2bd"
+    },
+    "arithmetic-template3-symbol-pair-0": {
+      "origin": "ITU 2018 MQ stream for two 1x1 symbols (black, white), all generic context zero; template 3 AT=(2,-1); text renders ID 0; Poppler pixels",
+      "samples_sha256": "3e2ed0081456f7eaabe7db5cb6bf5ac9f06f2f8f746f7bbc8acac12218853c45",
+      "mq_hex": "943a64bfffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "arithmetic-template3-symbol-pair-1": {
+      "origin": "ITU 2018 MQ stream for two 1x1 symbols (black, white), all generic context zero; template 3 AT=(2,-1); text renders ID 1; Poppler pixels",
+      "samples_sha256": "ce8bee525d6736e9825261b19a9b51719f9dc4bb728e95cf7067a2142b03b362",
+      "mq_hex": "943a64bfffac",
+      "mq_reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0"
+    },
+    "huffman-refined-symbol-offset": {
+      "origin": "Hand-assembled T.88 Huffman refinement dictionary, RDX=-1 and RDY=1 via B.15, fixed-length arithmetic bitmap and Annex H segment 16 reference; Poppler pixels",
+      "samples_sha256": "ee00f3abcd3b004b889f8e2df8543e65ca1b2a7831e07cc1a6bbc7c98793490e"
+    },
+    "huffman-refined-second-dictionary": {
+      "origin": "Annex H segments 0 and 2 supply three referred symbols; a Huffman refinement dictionary selects symbol ID 2 from the second dictionary, then exports its new 6x6 bitmap via B.1 runs 3,1; Poppler pixels",
+      "samples_sha256": "0ee2adb5e87c6bbee559b3c6ad054fd395a7c4b333562fce4191ca5744680332"
+    },
+    "huffman-mixed-export-pair-0": {
+      "origin": "Annex H segments 0/2 provide three symbols; a Huffman refinement dictionary adds one and B.1 runs 2,2 export referred ID 2 then new ID 3; text renders exported ID 0; Poppler pixels",
+      "samples_sha256": "18bb90d423a01813285e7d771dea21be2d30bcdfcb88281774c672e8ec7a7b9f"
+    },
+    "huffman-mixed-export-pair-1": {
+      "origin": "Annex H segments 0/2 provide three symbols; a Huffman refinement dictionary adds one and B.1 runs 2,2 export referred ID 2 then new ID 3; text renders exported ID 1; Poppler pixels",
+      "samples_sha256": "0ee2adb5e87c6bbee559b3c6ad054fd395a7c4b333562fce4191ca5744680332"
+    }
+  },
+  "poppler": "pdfimages version 24.02.0\nCopyright 2005-2024 The Poppler Developers - http://poppler.freedesktop.org\nCopyright 1996-2011, 2022 Glyph & Cog, LLC\n"
+}

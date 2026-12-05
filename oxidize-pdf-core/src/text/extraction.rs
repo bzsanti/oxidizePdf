@@ -3,11 +3,18 @@
 //! This module provides functionality to extract text from PDF pages,
 //! handling text positioning, transformations, and basic encodings.
 
+mod annotations;
 mod recovery;
-pub use recovery::{RecoveredText, RecoveryLocation, TextRecoveryAction, TextRecoveryDiagnostic};
+mod streams;
+mod visual_lines;
+
+use streams::{FontScope, PreparedStream};
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
+use std::sync::Arc;
+
+pub use recovery::{RecoveredText, RecoveryLocation, TextRecoveryAction, TextRecoveryDiagnostic};
 
 use crate::graphics::Color;
 use crate::parser::content::{ContentOperation, ContentParser, TextElement};
@@ -51,14 +58,22 @@ pub struct ExtractionOptions {
     /// kerned typography) encode inter-word gaps purely as wide negative
     /// kerns rather than literal space bytes. When the synthesised advance
     /// exceeds `tj_space_threshold * font_size`, the extractor inserts one
-    /// `U+0020`. Default `0.2` (200 milli-em) sits well between typical
-    /// intra-word kerning (10-50 milli-em) and the width of a `space`
-    /// glyph in most fonts (250-300 milli-em). Lower values catch tighter
-    /// spaces; higher values reduce false positives in fonts with unusually
-    /// wide kerning. Separate from `space_threshold` (which governs the
+    /// `U+0020`. Default `0.17` (170 milli-em) also admits word gaps in
+    /// tightly justified text, which can be narrower than a font's natural
+    /// space advance (#864). Smaller adjustments remain within a word.
+    /// This is a geometric heuristic: wide letter spacing can be ambiguous.
+    /// Set `0.2` explicitly for the previous, less sensitive threshold, or
+    /// choose a higher value for wider tracking. Separate from
+    /// `space_threshold` (which governs the
     /// post-glyph gap between separate text-show operators) because the TJ
-    /// numeric kern is measured without any glyph advance baseline and
-    /// needs a more sensitive threshold (issue #272).
+    /// numeric kern normally carries no glyph advance baseline and needs
+    /// a more sensitive threshold (issue #272).
+    ///
+    /// Negative character spacing (`Tc`) can compensate a TJ advance. In that
+    /// case, flat-text inference measures the cumulative numeric run from the
+    /// preceding glyph end before its negative Tc contribution. Positive Tc
+    /// remains tracking, not evidence of a word boundary. Choosing `0.2` changes
+    /// the threshold only; it does not disable this compensation.
     /// For alternating single-glyph TJ arrays with explicitly zero source
     /// widths and a repeated forward advance, the inferred advance is first
     /// subtracted; only the excess is compared with this threshold (#649).
@@ -149,7 +164,7 @@ impl Default for ExtractionOptions {
         Self {
             preserve_layout: false,
             space_threshold: 0.3,
-            tj_space_threshold: 0.2,
+            tj_space_threshold: 0.17,
             newline_threshold: 10.0,
             sort_by_position: true,
             detect_columns: false,
@@ -343,11 +358,12 @@ struct PendingActualText {
     /// Whether a `Tj`/`TJ`/`'`/`"` has been observed yet inside the scope.
     /// Until the first one fires, the run has no origin to record.
     populated: bool,
+    space_threshold: f64,
 }
 
 #[derive(Default)]
 struct StructureActualText {
-    owners: Vec<crate::parser::objects::PdfObject>,
+    owners: HashMap<usize, crate::parser::objects::PdfObject>,
     cache: HashMap<u32, Option<String>>,
 }
 
@@ -361,7 +377,7 @@ impl StructureActualText {
         if let Some(cached) = self.cache.get(&mcid) {
             return Ok(cached.clone());
         }
-        let Some(owner) = self.owners.get(mcid as usize) else {
+        let Some(owner) = self.owners.get(&(mcid as usize)) else {
             self.cache.insert(mcid, None);
             return Ok(None);
         };
@@ -380,9 +396,30 @@ impl StructureActualText {
         {
             return Err(());
         }
-        let decoded = decode_pdf_string(value.as_bytes());
+        let version = document.effective_version().map_err(|_| ())?;
+        let decoded =
+            crate::parser::objects::decode_text_string_with_version(value.as_bytes(), &version);
         self.cache.insert(mcid, Some(decoded.clone()));
         Ok(Some(decoded))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PendingTjGap {
+    origin: (f64, f64),
+    width: f64,
+    is_word_gap: bool,
+    fragment: Option<usize>,
+}
+
+impl PendingTjGap {
+    fn extend_fragment(self, fragments: &mut [TextFragment]) {
+        if let Some(fragment) = self.fragment.and_then(|index| fragments.get_mut(index)) {
+            if !fragment.text.ends_with(char::is_whitespace) {
+                fragment.text.push(' ');
+                fragment.width += self.width;
+            }
+        }
     }
 }
 
@@ -427,9 +464,47 @@ struct TextState {
     /// At most one active run at a time — nested ActualText replaces the
     /// outer (innermost wins, per spec §4).
     pending_actualtext: Option<PendingActualText>,
+    /// A trailing TJ gap is text only if a later glyph uses its final origin.
+    pending_tj_origin: Option<PendingTjGap>,
+    /// End of the preceding glyph before a negative Tc contribution.
+    negative_spacing_origin: Option<(f64, f64)>,
 }
 
 impl TextState {
+    fn consume_tj_gap(&mut self, origin: (f64, f64)) -> Option<PendingTjGap> {
+        self.pending_tj_origin.take().filter(|pending| {
+            pending.is_word_gap
+                && (pending.origin.0 - origin.0).abs() <= SAME_LINE_EPS
+                && (pending.origin.1 - origin.1).abs() <= SAME_LINE_EPS
+        })
+    }
+
+    fn validate_geometry(&self) -> ParseResult<()> {
+        let scalars = [
+            self.font_size,
+            self.leading,
+            self.char_space,
+            self.word_space,
+            self.horizontal_scale,
+            self.text_rise,
+        ];
+        if self
+            .text_matrix
+            .iter()
+            .chain(self.text_line_matrix.iter())
+            .chain(self.ctm.iter())
+            .chain(scalars.iter())
+            .all(|v| v.is_finite())
+            && self
+                .negative_spacing_origin
+                .is_none_or(|(x, y)| x.is_finite() && y.is_finite())
+        {
+            Ok(())
+        } else {
+            Err(geometry_error())
+        }
+    }
+
     /// `q` (§8.4.4): snapshot the graphics state.
     ///
     /// The snapshot is built lazily so that past the depth cap it is not built
@@ -464,12 +539,9 @@ impl TextState {
 /// text OBJECT state, established by `BT` and discarded by `ET` (§9.4.1), not
 /// graphics state. Restoring them on `Q` would be a different bug.
 ///
-/// Four of the text-state fields — `char_space`, `word_space`, `text_rise` and
-/// `render_mode` — are currently written by their operators but never read by
-/// the extractor, so restoring them changes no output today and no test can
-/// guard them. They are here because they are graphics state: whoever wires
-/// them into the pen advance, the y offset or invisible-text filtering should
-/// not have to rediscover this bug.
+/// Character/word spacing and text rise affect the emitted geometry; render
+/// mode is retained on fragments. Restoring these fields is observable after
+/// both explicit q/Q and the implicit save around a Form XObject.
 struct SavedGraphicsState {
     ctm: [f64; 6],
     fill_color: Option<Color>,
@@ -554,6 +626,7 @@ struct OpRunState {
     /// The group currently being accumulated (opens on the first glyph after a
     /// newline separator). Flushed into `line_groups` at page end.
     cur_group: Option<LineGroupGeom>,
+    visual_space_thresholds: Vec<f64>,
 }
 
 /// One flat-path line group for the reading-order option (issue #448): the byte
@@ -591,6 +664,8 @@ impl Default for TextState {
             saved_states: GraphicsStateStack::default(),
             mc_stack: Vec::new(),
             pending_actualtext: None,
+            pending_tj_origin: None,
+            negative_spacing_origin: None,
         }
     }
 }
@@ -665,15 +740,10 @@ fn same_paragraph_style(a: &TextFragment, b: &TextFragment) -> bool {
     (a.font_size - b.font_size).abs() / scale <= PARAGRAPH_STYLE_SIZE_TOLERANCE
 }
 
-/// Whether `next` is plausibly the wrapped continuation of `prev` on a new
-/// line, using the exact same Y-gap test `reconstruct_text_from_fragments`
-/// already uses to decide "new line vs. same line" (`|Δy| > newline_threshold`).
-///
-/// Deliberately mirrors that threshold rather than inventing a stricter one:
-/// this function's only job is to protect an already-correct merge decision
-/// from being corrupted by an unrelated fragment sorting in between the two
-/// halves (issue #482) — not to second-guess which pairs `merge_hyphenated`
-/// would otherwise join. Used by `merge_hyphenated_line_wraps_in_emission_order`.
+/// Whether the configured Y gap permits removing a line-wrap hyphen.
+/// Close horizontal row resets may add a newline, but do not establish that
+/// a literal hyphen is soft. This legacy threshold is shared with final text
+/// reconstruction; the early pass protects fusion from later fragment sorting.
 fn is_line_wrap_geometry(prev: &TextFragment, next: &TextFragment, newline_threshold: f64) -> bool {
     (prev.y - next.y).abs() > newline_threshold
 }
@@ -692,24 +762,37 @@ pub struct TextExtractor {
     /// is a non-breaking method addition for downstream users of that public
     /// struct (issue #584).
     include_link_annotations: bool,
+    /// Extract text drawn by annotation normal appearance streams (`/AP /N`),
+    /// such as signature widgets and filled form fields (issue #861). Held
+    /// here for the same non-breaking reason as `include_link_annotations`.
+    include_annotation_appearances: bool,
     /// Reorder the flat `.text` line groups into reading order (issue #448).
     /// Off by default; set via [`TextExtractor::with_reading_order`]. Held here,
     /// not on the public [`ExtractionOptions`], so enabling it is a
     /// non-breaking method addition rather than a breaking struct-field addition.
     reading_order: bool,
+    visual_line_order: bool,
+    /// PlainTextConfig uses only its explicit vertical threshold for line breaks.
+    infer_backward_line_wraps: bool,
     /// Policy for CR bytes decoded from text-showing strings. Held outside the
     /// public `ExtractionOptions` so adding it does not break exhaustive struct
     /// literals in downstream crates.
     carriage_return_handling: CarriageReturnHandling,
+    /// Normalize non-breaking spaces (U+00A0, U+202F) to ASCII space (U+0020).
+    normalize_non_breaking_spaces: bool,
+    /// Resolve symbolic simple TrueType codes through the embedded font
+    /// program instead of U+FFFD (issue #715).
+    symbolic_truetype_fallback: bool,
+    incomplete_tounicode_encoding_fallback: bool,
     /// Font cache for the current page (name-keyed, rebuilt per page since names are page-local)
-    font_cache: HashMap<String, FontInfo>,
-    /// Narrowest usable CID width for Type0 fonts in the current page. Derived
-    /// once when the font is cached so flat extraction does not rescan a
-    /// potentially large attacker-controlled `/W` table for every glyph.
-    type0_implicit_space_widths: HashMap<String, f64>,
+    font_cache: HashMap<String, Arc<FontInfo>>,
+    /// Spacing proxies derived once per cached font: the narrowest positive CID
+    /// width for Type0, or half the mean positive simple-font width. Avoids
+    /// scanning attacker-controlled width tables for each text operation.
+    implicit_space_widths: HashMap<String, f64>,
     /// Persistent font cache keyed by PDF object reference — avoids re-parsing the same font
     /// object across pages. Most multi-page PDFs reuse the same font objects.
-    font_object_cache: HashMap<(u32, u16), FontInfo>,
+    font_object_cache: HashMap<(u32, u16), Arc<FontInfo>>,
 }
 
 impl TextExtractor {
@@ -719,10 +802,16 @@ impl TextExtractor {
             options: ExtractionOptions::default(),
             include_unreliable_figure_text: false,
             include_link_annotations: false,
+            include_annotation_appearances: false,
             reading_order: false,
+            visual_line_order: false,
+            infer_backward_line_wraps: true,
             carriage_return_handling: CarriageReturnHandling::default(),
+            normalize_non_breaking_spaces: false,
+            symbolic_truetype_fallback: false,
+            incomplete_tounicode_encoding_fallback: false,
             font_cache: HashMap::new(),
-            type0_implicit_space_widths: HashMap::new(),
+            implicit_space_widths: HashMap::new(),
             font_object_cache: HashMap::new(),
             recovery: None,
         }
@@ -734,10 +823,16 @@ impl TextExtractor {
             options,
             include_unreliable_figure_text: false,
             include_link_annotations: false,
+            include_annotation_appearances: false,
             reading_order: false,
+            visual_line_order: false,
+            infer_backward_line_wraps: true,
             carriage_return_handling: CarriageReturnHandling::default(),
+            normalize_non_breaking_spaces: false,
+            symbolic_truetype_fallback: false,
+            incomplete_tounicode_encoding_fallback: false,
             font_cache: HashMap::new(),
-            type0_implicit_space_widths: HashMap::new(),
+            implicit_space_widths: HashMap::new(),
             font_object_cache: HashMap::new(),
             recovery: None,
         }
@@ -763,6 +858,36 @@ impl TextExtractor {
         self
     }
 
+    /// Order horizontal text by visual baseline, then left-to-right within it.
+    ///
+    /// Disabled by default; the default retains content-stream order. This
+    /// flat-output mode takes precedence over `with_reading_order`, and leaves
+    /// layout/column modes to their own ordering. It is intended for horizontal
+    /// single-column forms, not multi-column or rotated writing. Lines containing
+    /// Hebrew or Arabic characters retain their source run order. It does not
+    /// perform a bidirectional-text conversion or reverse characters.
+    pub fn with_visual_line_order(mut self, enable: bool) -> Self {
+        self.visual_line_order = enable;
+        self
+    }
+
+    /// Recover unmapped ToUnicode codes through an explicit simple-font encoding.
+    ///
+    /// Disabled by default. Applies only to Type1, MMType1 and TrueType fonts
+    /// with WinAnsi, MacRoman, Standard or MacExpert encoding. Existing ToUnicode
+    /// mappings win; missing codes use that encoding and its Differences. This
+    /// recovery cannot establish that a damaged producer intended those glyphs.
+    /// Type0, Type3 and fonts without a supported declared encoding stay strict.
+    pub fn with_incomplete_tounicode_encoding_fallback(mut self, enable: bool) -> Self {
+        self.incomplete_tounicode_encoding_fallback = enable;
+        self
+    }
+
+    pub(crate) fn with_backward_line_wraps(mut self, enable: bool) -> Self {
+        self.infer_backward_line_wraps = enable;
+        self
+    }
+
     /// Enable (or disable) appending URI targets from interactive `/Link`
     /// annotations after a page's visible text.
     ///
@@ -772,6 +897,30 @@ impl TextExtractor {
     /// on a new line.
     pub fn with_link_annotation_extraction(mut self, enable: bool) -> Self {
         self.include_link_annotations = enable;
+        self
+    }
+
+    /// Enable (or disable) extracting text drawn by annotation appearance
+    /// streams, such as signature widgets, filled form fields and free-text
+    /// notes (issue #861).
+    ///
+    /// Disabled by default. When enabled, each annotation's normal appearance
+    /// (`/AP /N`, or the `/AS` state of an appearance subdictionary) is run
+    /// through the same Form XObject machinery as page content, placed at the
+    /// annotation's `/Rect` (ISO 32000-1 §12.5.5). Appearance text follows
+    /// the page text in `/Annots` order, each annotation on a new line, and
+    /// counts against `max_extracted_bytes`.
+    ///
+    /// `/Link` and `/Popup` annotations and annotations flagged `Hidden` are
+    /// skipped. `NoView` annotations are included independently of `Print`.
+    /// Invalid appearance entries are skipped. Stream decoding errors propagate;
+    /// use [`Self::extract_from_page_with_recovery`] for diagnostic recovery.
+    /// Each appearance is finalized independently, including in layout mode,
+    /// so hyphen repair and reading-order sorting never cross source boundaries.
+    /// Missing font resources use the existing unknown-font decoding fallback;
+    /// page-local font names are not inherited by appearances.
+    pub fn with_annotation_appearance_extraction(mut self, enable: bool) -> Self {
+        self.include_annotation_appearances = enable;
         self
     }
 
@@ -792,6 +941,51 @@ impl TextExtractor {
     /// The default is [`CarriageReturnHandling::Remove`].
     pub fn with_carriage_return_handling(mut self, handling: CarriageReturnHandling) -> Self {
         self.carriage_return_handling = handling;
+        self
+    }
+
+    /// Enable (or disable) normalizing Unicode non-breaking spaces (`U+00A0`, `U+202F`)
+    /// to standard ASCII space (`U+0020`).
+    ///
+    /// Off by default to preserve exact font encoding contracts. When enabled,
+    /// non-breaking spaces in extracted text and fragments are normalized to
+    /// standard ASCII spaces (`U+0020`), improving pattern matching and tokenizer
+    /// compatibility in downstream NLP/RAG pipelines (issue #687).
+    pub fn with_non_breaking_space_normalization(mut self, enable: bool) -> Self {
+        self.normalize_non_breaking_spaces = enable;
+        self
+    }
+
+    /// Enable (or disable) decoding symbolic simple TrueType fonts without
+    /// `/Encoding` or `/ToUnicode` through their embedded font program
+    /// (issue #715).
+    ///
+    /// Off by default: such codes are glyph selectors with no authoritative
+    /// Unicode assignment, so the strict policy emits U+FFFD for each one.
+    /// Office exports post-processed by Ghostscript commonly mark ordinary
+    /// Latin subset fonts this way, which makes whole pages unreadable.
+    ///
+    /// When enabled, each code is resolved to a glyph via the embedded
+    /// `FontFile2` (3,0) subtable (at `code` or `0xF000`/`0xF100`/`0xF200` +
+    /// `code`) or the (1,0) subtable, per ISO 32000-1 §9.6.6.4. The glyph's
+    /// `post` name is used when it has a Unicode assignment; unnamed glyphs
+    /// fall back to the code's WinAnsiEncoding (via (3,0)) or MacRomanEncoding
+    /// (via (1,0)) character. Codes the program does not map, glyphs the
+    /// `post` table names without a Unicode assignment, and fonts without a
+    /// parseable embedded program still yield U+FFFD. `/ToUnicode` and valid
+    /// `/Differences` names continue to take precedence.
+    ///
+    /// Genuinely symbolic fonts (dingbats, pictographs) without glyph names
+    /// may decode to plausible-looking but wrong Latin characters, which is
+    /// why this is opt-in.
+    pub fn with_symbolic_truetype_fallback(mut self, enable: bool) -> Self {
+        if self.symbolic_truetype_fallback != enable {
+            // FontInfo includes the decoded name layer, which depends on this policy.
+            self.font_object_cache.clear();
+            self.font_cache.clear();
+            self.implicit_space_widths.clear();
+            self.symbolic_truetype_fallback = enable;
+        }
         self
     }
 
@@ -958,18 +1152,17 @@ impl TextExtractor {
         standard_14_space_width(&info.name).map(|em| em / 1000.0 * font_size)
     }
 
-    /// Font-derived proxy used only when a Type0 font has CID widths but no
-    /// discoverable U+0020 mapping. The narrowest declared positive advance is
-    /// a lower bound, not a guessed space CID: narrow punctuation and spacing
-    /// glyphs define how small a meaningful inter-word gap can be (#500).
-    fn type0_implicit_space_advance(&self, font_name: Option<&str>, font_size: f64) -> Option<f64> {
-        let width = self.type0_implicit_space_widths.get(font_name?)?;
+    /// Font-derived spacing proxy when no space-glyph advance is available.
+    /// Type0 retains its narrowest positive CID width (#500); simple fonts use
+    /// half the mean positive width. Neither proxy claims a Unicode space code.
+    fn implicit_space_advance(&self, font_name: Option<&str>, font_size: f64) -> Option<f64> {
+        let width = self.implicit_space_widths.get(font_name?)?;
         Some(width / 1000.0 * font_size.abs())
     }
 
     /// `dx` (from [`pen_delta`]) is measured in *user space* — the pen's
     /// `text_matrix × CTM` origin already folds in any scale the PDF puts in
-    /// `Tm`/CTM rather than `Tf`. `font_space_advance`/`type0_implicit_space_advance`
+    /// `Tm`/CTM rather than `Tf`. `font_space_advance`/`implicit_space_advance`
     /// compute a *text-space* advance from the nominal `Tf` font size alone,
     /// so a document that draws at `Tf 1` with its real point size baked into
     /// `Tm` (a common generator technique) would otherwise compare a
@@ -996,8 +1189,7 @@ impl TextExtractor {
             Some(advance) if advance > 0.0 => 0.5 * advance,
             _ => {
                 let legacy = self.options.space_threshold * state.font_size.abs();
-                match self.type0_implicit_space_advance(state.font_name.as_deref(), state.font_size)
-                {
+                match self.implicit_space_advance(state.font_name.as_deref(), state.font_size) {
                     Some(advance) if advance > 0.0 && legacy > 0.0 => {
                         // Do not let a malformed near-zero `/W` entry make every
                         // positioning residue a word gap. Conversely, never make
@@ -1016,7 +1208,17 @@ impl TextExtractor {
     /// the active text matrix, CTM, and horizontal text scale so both sides of
     /// the comparison use page-space units (issue #586).
     fn tj_boundary_space_gap_threshold(&self, state: &TextState) -> f64 {
-        self.tj_space_gap_threshold(state, TJ_BOUNDARY_SPACE_EM)
+        if self
+            .font_space_advance(state.font_name.as_deref(), state.font_size)
+            .is_some()
+            || self
+                .implicit_space_advance(state.font_name.as_deref(), state.font_size)
+                .is_some()
+        {
+            self.flat_space_gap_threshold(state)
+        } else {
+            self.tj_space_gap_threshold(state, TJ_BOUNDARY_SPACE_EM)
+        }
     }
 
     /// Infer a repeated advance only when the source font explicitly gives
@@ -1028,8 +1230,15 @@ impl TextExtractor {
     /// two adjustments and a strict majority must match the smallest advance
     /// within 0.05 em; larger outliers remain potential word gaps. Leading or
     /// trailing kerns, explicit Tc/Tw, and ambiguous/nonuniform advances retain
-    /// the conservative rule. No extra Unicode decoding or sorting is needed.
-    fn detect_tj_uniform_tracking(&self, array: &[TextElement], state: &TextState) -> Option<f64> {
+    /// the conservative rule. Non-strict recovery for unresolved horizontal
+    /// Type0 descendants additionally requires complete ToUnicode and a dedicated
+    /// space glyph; it does not certify missing metrics as zero widths.
+    fn detect_tj_uniform_tracking(
+        &self,
+        array: &[TextElement],
+        state: &TextState,
+        allow_damaged_type0_recovery: bool,
+    ) -> Option<f64> {
         if array.len() < 5
             || array.len() % 2 == 0
             || state.char_space != 0.0
@@ -1042,11 +1251,30 @@ impl TextExtractor {
         }
         let font = self.font_cache.get(state.font_name.as_ref()?)?;
         let mut baseline = f64::INFINITY;
+        let mut all_explicit_zero = true;
         for (index, item) in array.iter().enumerate() {
             match item {
                 TextElement::Text(codes) if index % 2 == 0 => {
-                    if !is_explicit_zero_width_glyph(codes, font) {
-                        return None;
+                    match glyph_zero_width_status(codes, font) {
+                        GlyphZeroWidthStatus::ExplicitZero => {}
+                        GlyphZeroWidthStatus::ExplicitNonZero => return None,
+                        GlyphZeroWidthStatus::UnknownMetrics => {
+                            if !allow_damaged_type0_recovery
+                                || font.font_type != "Type0"
+                                || font.descendant_font.is_some()
+                                || cids_for_codes(codes, font)?.len() != 1
+                            {
+                                return None;
+                            }
+                            // Recovery requires a complete, authoritative mapping
+                            // for each source glyph, including Unicode sequences.
+                            let map = font.to_unicode.as_ref()?;
+                            let decoded = map.to_unicode(&map.map(codes)?)?;
+                            if decoded.is_empty() || decoded.contains('\u{FFFD}') {
+                                return None;
+                            }
+                            all_explicit_zero = false;
+                        }
                     }
                 }
                 TextElement::Spacing(adjustment) if index % 2 == 1 => {
@@ -1059,6 +1287,23 @@ impl TextExtractor {
                 _ => return None,
             }
         }
+        // When font metrics are unresolvable (e.g. malformed or missing /DescendantFonts
+        // in Type0 fonts), allow tracking inference only when the array explicitly marks
+        // word boundaries with space characters and the advance matches a full-em glyph
+        // advance (~1000 units, issue #663).
+        if !all_explicit_zero {
+            let has_explicit_space = array.iter().any(|item| match item {
+                TextElement::Text(bytes) => font
+                    .to_unicode
+                    .as_ref()
+                    .and_then(|map| map.map(bytes).and_then(|mapped| map.to_unicode(&mapped)))
+                    .is_some_and(|text| text == " "),
+                _ => false,
+            });
+            if !has_explicit_space || !(0.85..=1.15).contains(&baseline) {
+                return None;
+            }
+        }
         let matching = array
             .iter()
             .filter(|item| {
@@ -1069,11 +1314,9 @@ impl TextExtractor {
         (matching >= 2 && matching > (array.len() / 2) / 2).then_some(baseline)
     }
 
-    /// A font switch between adjacent show-text operators is evidence that a
-    /// short gap separates an inline styled token from prose, rather than
-    /// splitting one word. Keep this below the ordinary boundary threshold so
-    /// documents such as the QMF manual can retain its 0.333em code/prose
-    /// spaces, while unchanged-font runs keep the conservative 0.7em gate.
+    /// Preserve the separate font-switch rule for inline styled tokens, such
+    /// as the QMF manual's 0.333em code/prose gaps. Same-font runs use their
+    /// space metrics when available and the conservative fallback otherwise.
     fn tj_font_change_space_gap_threshold(&self, state: &TextState) -> f64 {
         self.tj_space_gap_threshold(state, TJ_FONT_CHANGE_BOUNDARY_SPACE_EM)
     }
@@ -1123,7 +1366,12 @@ impl TextExtractor {
             if i > 0 {
                 let prev = line[i - 1];
                 let gap = frag.x - (prev.x + prev.width);
-                if gap > self.space_gap_threshold(frag) {
+                // Skip the inferred space when either side already carries
+                // whitespace, so a literal space glyph is not doubled (#859).
+                if gap > self.space_gap_threshold(frag)
+                    && !text.ends_with(char::is_whitespace)
+                    && !frag.text.starts_with(char::is_whitespace)
+                {
                     text.push(' ');
                 }
             }
@@ -1254,7 +1502,14 @@ impl TextExtractor {
         Ok(results)
     }
 
-    /// Extract text from a specific page
+    /// Extract text from a specific page without recovering damaged Flate streams.
+    ///
+    /// This method propagates stream decoding errors even with lenient parser
+    /// options. To explicitly recover incomplete content with diagnostics, use
+    /// [`Self::extract_from_page_with_recovery`].
+    ///
+    /// Non-finite or unrepresentable text geometry returns an error in both
+    /// strict and lenient modes, including overflow during layout reconstruction.
     pub fn extract_from_page<R: Read + Seek>(
         &mut self,
         document: &PdfDocument<R>,
@@ -1319,6 +1574,7 @@ impl TextExtractor {
             last_shown_font_name: None,
             extracted_text,
             fragments,
+            visual_space_thresholds: Vec::new(),
             truncated: false,
             line_groups: Vec::new(),
             cur_group: None,
@@ -1353,17 +1609,56 @@ impl TextExtractor {
                 run,
                 page_index,
                 0,
+                self.options.max_extracted_bytes,
             )?;
         }
 
+        let mut text = self.finish_run(run, self.options.max_extracted_bytes)?;
+        if self.include_annotation_appearances {
+            text = self.append_annotation_appearances(document, page_index, text)?;
+        }
+        if self.include_link_annotations {
+            append_link_annotation_uris(
+                &mut text.text,
+                document,
+                page_index,
+                self.options.max_extracted_bytes,
+                &mut text.truncated,
+            );
+        }
+        Ok(text)
+    }
+
+    fn collect_positioned_runs(&self) -> bool {
+        self.options.preserve_layout || self.options.reorder_columns || self.visual_line_order
+    }
+
+    /// Finalize one content source without allowing layout merges across sources.
+    fn finish_run(&self, run: OpRunState, budget: Option<usize>) -> ParseResult<ExtractedText> {
         let OpRunState {
             mut extracted_text,
             mut fragments,
+            visual_space_thresholds,
             mut truncated,
             mut line_groups,
             cur_group,
             ..
         } = run;
+        if self.visual_line_order && !self.options.preserve_layout && !self.options.reorder_columns
+        {
+            validate_fragment_geometry(&fragments)?;
+            extracted_text = visual_lines::reconstruct(
+                &fragments,
+                &visual_space_thresholds,
+                self.options.merge_hyphenated,
+            );
+            clamp_to_budget(&mut extracted_text, budget, &mut truncated);
+            return Ok(ExtractedText {
+                text: extracted_text,
+                fragments: Vec::new(),
+                truncated,
+            });
+        }
         {
             let _span = tracing::info_span!("layout_finalize").entered();
 
@@ -1417,6 +1712,8 @@ impl TextExtractor {
                 fragments = self.merge_into_paragraphs(&lines);
             }
 
+            validate_fragment_geometry(&fragments)?;
+
             // Reconstruct text from sorted fragments if layout is preserved
             if self.options.preserve_layout && !fragments.is_empty() {
                 extracted_text = self.reconstruct_text_from_fragments(&fragments);
@@ -1434,6 +1731,7 @@ impl TextExtractor {
                 && !fragments.is_empty()
             {
                 self.sort_and_merge_fragments(&mut fragments);
+                validate_fragment_geometry(&fragments)?;
                 extracted_text = self.reconstruct_text_from_fragments(&fragments);
                 fragments.clear();
             }
@@ -1476,21 +1774,7 @@ impl TextExtractor {
             // above rebuilds `.text` with its own separators, so guarantee the
             // `text.len() <= max_extracted_bytes` invariant for every path here.
             // No-op for the flat path (already bounded) and when no limit is set.
-            clamp_to_budget(
-                &mut extracted_text,
-                self.options.max_extracted_bytes,
-                &mut truncated,
-            );
-
-            if self.include_link_annotations {
-                append_link_annotation_uris(
-                    &mut extracted_text,
-                    document,
-                    page_index,
-                    self.options.max_extracted_bytes,
-                    &mut truncated,
-                );
-            }
+            clamp_to_budget(&mut extracted_text, budget, &mut truncated);
         }
 
         Ok(ExtractedText {
@@ -1512,7 +1796,9 @@ impl TextExtractor {
         run: OpRunState,
         page_index: u32,
         depth: u8,
+        budget: Option<usize>,
     ) -> ParseResult<OpRunState> {
+        let allow_damaged_type0_recovery = !document.options().strict_mode;
         let OpRunState {
             mut state,
             mut in_text_object,
@@ -1522,10 +1808,12 @@ impl TextExtractor {
             mut last_shown_font_name,
             mut extracted_text,
             mut fragments,
+            mut visual_space_thresholds,
             mut truncated,
             mut line_groups,
             mut cur_group,
         } = run;
+        let text_string_version = document.effective_version()?;
         let page_properties: Option<&crate::parser::objects::PdfDictionary> =
             resources.and_then(|res| match res.get("Properties") {
                 Some(crate::parser::objects::PdfObject::Dictionary(d)) => Some(d),
@@ -1542,6 +1830,7 @@ impl TextExtractor {
             }
             match op {
                 ContentOperation::BeginText => {
+                    state.negative_spacing_origin = None;
                     in_text_object = true;
                     at_text_object_start = true;
                     // Reset text matrix to identity
@@ -1554,6 +1843,7 @@ impl TextExtractor {
                 }
 
                 ContentOperation::SetTextMatrix(a, b, c, d, e, f) => {
+                    state.negative_spacing_origin = None;
                     state.text_matrix =
                         [a as f64, b as f64, c as f64, d as f64, e as f64, f as f64];
                     state.text_line_matrix =
@@ -1561,6 +1851,7 @@ impl TextExtractor {
                 }
 
                 ContentOperation::MoveText(tx, ty) => {
+                    state.negative_spacing_origin = None;
                     // Update text matrix by translation
                     let new_matrix = multiply_matrix(
                         &[1.0, 0.0, 0.0, 1.0, tx as f64, ty as f64],
@@ -1577,6 +1868,7 @@ impl TextExtractor {
                 // 0` at the boundary) and every later `T*` inherited a stale
                 // leading (issue #451).
                 ContentOperation::MoveTextSetLeading(tx, ty) => {
+                    state.negative_spacing_origin = None;
                     state.leading = -(ty as f64);
                     let new_matrix = multiply_matrix(
                         &[1.0, 0.0, 0.0, 1.0, tx as f64, ty as f64],
@@ -1587,6 +1879,7 @@ impl TextExtractor {
                 }
 
                 ContentOperation::NextLine => {
+                    state.negative_spacing_origin = None;
                     // Move to next line using current leading
                     let new_matrix = multiply_matrix(
                         &[1.0, 0.0, 0.0, 1.0, 0.0, -state.leading],
@@ -1599,10 +1892,14 @@ impl TextExtractor {
                 ContentOperation::ShowText(text) => {
                     if in_text_object {
                         let text_bytes = &text;
+                        if text_bytes.is_empty() {
+                            continue;
+                        }
                         let decoded = self.decode_text(text_bytes, &state)?;
 
                         // Pen origin in user space = (CTM × text_matrix)(0, 0).
                         let (x, y) = text_origin(&state);
+                        let pending_tj_gap = state.consume_tj_gap((x, y));
 
                         // Mirror the gate inside `emit_text_fragment` so that
                         // `.text` and `.fragments` stay consistent for pages
@@ -1621,6 +1918,10 @@ impl TextExtractor {
                                 // to raw Δx/Δy for axis-aligned matrices,
                                 // rotation-normalized otherwise.
                                 let (dx, dy_signed) = pen_delta(&state, (last_x, last_y), (x, y));
+                                let space_dx = state.negative_spacing_origin.map_or(dx, |origin| {
+                                    pen_delta(&state, origin, (x, y)).0
+                                        * state.horizontal_scale.signum()
+                                });
                                 let dy = dy_signed.abs();
 
                                 // A large backward jump in x is a line wrap: the
@@ -1644,8 +1945,10 @@ impl TextExtractor {
                                 let same_y_wrap = dx < -(state.font_size.abs() * SAME_Y_WRAP_EM);
                                 let large_backward_jump =
                                     dx < -(self.options.newline_threshold * 2.0);
-                                let line_wrap =
-                                    large_backward_jump && (dy > SAME_LINE_EPS || same_y_wrap);
+                                let line_wrap = self.infer_backward_line_wraps
+                                    && ((large_backward_jump
+                                        && (dy > SAME_LINE_EPS || same_y_wrap))
+                                        || is_compact_line_wrap(&state, dx, dy));
                                 let positioned_run_boundary = large_backward_jump
                                     && dy <= SAME_LINE_EPS
                                     && at_text_object_start;
@@ -1657,10 +1960,15 @@ impl TextExtractor {
                                 );
                                 if dy > self.options.newline_threshold || line_wrap {
                                     Some('\n')
-                                } else if positioned_run_boundary
-                                    || (dx > self.flat_space_gap_threshold(&state)
-                                        && !suppress_space)
+                                } else if !extracted_text.ends_with(char::is_whitespace)
+                                    && !decoded.starts_with(char::is_whitespace)
+                                    && (positioned_run_boundary
+                                        || ((pending_tj_gap.is_some()
+                                            || space_dx > self.flat_space_gap_threshold(&state))
+                                            && !suppress_space))
                                 {
+                                    // A literal separator on either side already covers
+                                    // this positional gap (#859).
                                     Some(' ')
                                 } else {
                                     None
@@ -1685,12 +1993,17 @@ impl TextExtractor {
                                 } else {
                                     &decoded
                                 },
-                                self.options.max_extracted_bytes,
+                                budget,
                                 &mut truncated,
                                 self.options.merge_hyphenated,
                             );
                             if !outcome.appended {
                                 break;
+                            }
+                            if outcome.applied_separator == Some(' ') {
+                                if let Some(gap) = pending_tj_gap {
+                                    gap.extend_fragment(&mut fragments);
+                                }
                             }
                             emitted_sep = Some(outcome.applied_separator);
                         }
@@ -1703,7 +2016,7 @@ impl TextExtractor {
                             let font_info = state
                                 .font_name
                                 .as_ref()
-                                .and_then(|name| self.font_cache.get(name));
+                                .and_then(|name| self.font_cache.get(name).map(Arc::as_ref));
                             calculate_text_width_from_codes(
                                 text_bytes,
                                 &decoded,
@@ -1714,12 +2027,11 @@ impl TextExtractor {
                             )
                         };
 
-                        if self.options.preserve_layout
-                            || self.options.reorder_columns
-                            || state.pending_actualtext.is_some()
-                        {
+                        if self.collect_positioned_runs() || state.pending_actualtext.is_some() {
                             emit_text_fragment(
                                 &mut fragments,
+                                &mut visual_space_thresholds,
+                                self.flat_space_gap_threshold(&state),
                                 &decoded,
                                 text_width,
                                 x,
@@ -1727,7 +2039,7 @@ impl TextExtractor {
                                 &mut state,
                                 self.options.include_artifacts,
                                 skip_text,
-                            );
+                            )?;
                         }
 
                         // Record the run into the reading-order line groups
@@ -1755,7 +2067,8 @@ impl TextExtractor {
                         // Advance the text matrix and track the true post-advance
                         // pen point (folds in Tz and CTM scale, issue #386; a
                         // full point so rotated baselines advance y too, #443).
-                        (last_x, last_y) = advance_pen(&mut state, text_width);
+                        (last_x, last_y) =
+                            self.advance_text_pen(&mut state, text_bytes, text_width);
                         last_shown_font_name = state.font_name.clone();
                         at_text_object_start = false;
                     }
@@ -1767,7 +2080,11 @@ impl TextExtractor {
                         // (issue #649), where zero-advance glyphs have their horizontal advance
                         // encoded via uniform negative kern numbers in TJ.
                         let tracking_baseline_em = self
-                            .detect_tj_uniform_tracking(&array, &state)
+                            .detect_tj_uniform_tracking(
+                                &array,
+                                &state,
+                                allow_damaged_type0_recovery,
+                            )
                             .unwrap_or(0.0);
 
                         // True until this `TJ` array draws its first glyph. Only
@@ -1778,10 +2095,24 @@ impl TextExtractor {
                         // `TextElement::Spacing` already turns into a space. A
                         // leading kern does NOT clear this (see the Spacing arm).
                         // See the boundary gate below.
+                        let first_array_fragment = fragments.len();
+                        let mut gap_fragment = state.pending_tj_origin.and_then(|gap| gap.fragment);
                         let mut at_array_start = true;
-                        for item in array {
+                        // A final adjustment moves only the pen. The next show operation
+                        // may consume that position or replace it with Tm/BT; do not turn
+                        // discarded cursor movement into text (issue #833).
+                        let last_text = array.iter().rposition(
+                            |item| matches!(item, TextElement::Text(bytes) if !bytes.is_empty()),
+                        );
+                        let mut items = array.into_iter().enumerate()
+                            .filter(|(_, item)| !matches!(item, TextElement::Text(bytes) if bytes.is_empty()))
+                            .peekable();
+                        while let Some((item_index, item)) = items.next() {
                             match item {
                                 TextElement::Text(text_bytes) => {
+                                    if text_bytes.is_empty() {
+                                        continue;
+                                    }
                                     let decoded = self.decode_text(&text_bytes, &state)?;
                                     // Mirror the gate inside `emit_text_fragment`
                                     // so `.text` and `.fragments` stay consistent
@@ -1790,6 +2121,7 @@ impl TextExtractor {
 
                                     // Pen origin in user space = (CTM × text_matrix)(0, 0).
                                     let (x, y) = text_origin(&state);
+                                    let pending_tj_gap = state.consume_tj_gap((x, y));
 
                                     // Insert a newline when this TJ piece starts on a
                                     // different visual line than the previously shown
@@ -1818,13 +2150,20 @@ impl TextExtractor {
                                     // projection rounding noise.
                                     let (dx, dy_signed) =
                                         pen_delta(&state, (last_x, last_y), (x, y));
+                                    let space_dx =
+                                        state.negative_spacing_origin.map_or(dx, |origin| {
+                                            pen_delta(&state, origin, (x, y)).0
+                                                * state.horizontal_scale.signum()
+                                        });
                                     let dy = dy_signed.abs();
                                     let same_y_wrap =
                                         dx < -(state.font_size.abs() * SAME_Y_WRAP_EM);
                                     let large_backward_jump =
                                         dx < -(self.options.newline_threshold * 2.0);
-                                    let line_wrap =
-                                        large_backward_jump && (dy > SAME_LINE_EPS || same_y_wrap);
+                                    let line_wrap = self.infer_backward_line_wraps
+                                        && ((large_backward_jump
+                                            && (dy > SAME_LINE_EPS || same_y_wrap))
+                                            || is_compact_line_wrap(&state, dx, dy));
                                     let positioned_run_boundary = large_backward_jump
                                         && dy <= SAME_LINE_EPS
                                         && at_text_object_start
@@ -1867,8 +2206,9 @@ impl TextExtractor {
                                         // (or sub-point vertical jitter from text-
                                         // matrix arithmetic, bounded by
                                         // `0.1 * font_size`), retain the
-                                        // conservative 0.7em boundary threshold
-                                        // (#458) or 0.3em on font change (#602).
+                                        // font-derived boundary threshold (#869),
+                                        // falling back to 0.7em without metrics
+                                        // (#458), or 0.3em on font change (#602).
                                         // When the baseline shifts past the
                                         // vertical jitter guard, use the same
                                         // `flat_space_gap_threshold` as `Tj`.
@@ -1905,7 +2245,8 @@ impl TextExtractor {
                                                 &state,
                                             );
                                         let boundary_space = at_array_start
-                                            && dx > boundary_threshold
+                                            && (pending_tj_gap.is_some()
+                                                || space_dx > boundary_threshold)
                                             && !extracted_text.ends_with(' ')
                                             && !suppress_space;
                                         let separator = if extracted_text.is_empty() {
@@ -1932,21 +2273,25 @@ impl TextExtractor {
                                             } else {
                                                 &decoded
                                             },
-                                            self.options.max_extracted_bytes,
+                                            budget,
                                             &mut truncated,
                                             self.options.merge_hyphenated,
                                         );
                                         if !outcome.appended {
                                             break;
                                         }
+                                        if outcome.applied_separator == Some(' ') {
+                                            if let Some(gap) = pending_tj_gap {
+                                                gap.extend_fragment(&mut fragments);
+                                            }
+                                        }
                                         emitted_sep = Some(outcome.applied_separator);
                                     }
 
                                     let text_width = {
-                                        let font_info = state
-                                            .font_name
-                                            .as_ref()
-                                            .and_then(|name| self.font_cache.get(name));
+                                        let font_info = state.font_name.as_ref().and_then(|name| {
+                                            self.font_cache.get(name).map(Arc::as_ref)
+                                        });
                                         calculate_text_width_from_codes(
                                             &text_bytes,
                                             &decoded,
@@ -1957,12 +2302,13 @@ impl TextExtractor {
                                         )
                                     };
 
-                                    if self.options.preserve_layout
-                                        || self.options.reorder_columns
+                                    if self.collect_positioned_runs()
                                         || state.pending_actualtext.is_some()
                                     {
                                         emit_text_fragment(
                                             &mut fragments,
+                                            &mut visual_space_thresholds,
+                                            self.flat_space_gap_threshold(&state),
                                             &decoded,
                                             text_width,
                                             x,
@@ -1970,8 +2316,20 @@ impl TextExtractor {
                                             &mut state,
                                             self.options.include_artifacts,
                                             skip_text,
-                                        );
+                                        )?;
                                     }
+
+                                    // Only an emitted source fragment owns its trailing gap.
+                                    // ActualText and filtered runs must not modify earlier text.
+                                    gap_fragment = if !decoded.is_empty()
+                                        && !skip_text
+                                        && state.pending_actualtext.is_none()
+                                        && self.collect_positioned_runs()
+                                    {
+                                        fragments.len().checked_sub(1)
+                                    } else {
+                                        None
+                                    };
 
                                     // Record the run into the reading-order line
                                     // groups (issue #448) once its width is known.
@@ -1999,7 +2357,8 @@ impl TextExtractor {
                                     // `Tj`/`TJ` measures its gap from the right origin
                                     // (issue #381: a stale `last_y` dropped newlines;
                                     // issue #386: the pen must fold in Tz/CTM scale).
-                                    (last_x, last_y) = advance_pen(&mut state, text_width);
+                                    (last_x, last_y) =
+                                        self.advance_text_pen(&mut state, &text_bytes, text_width);
                                     last_shown_font_name = state.font_name.clone();
                                     at_array_start = false;
                                     at_text_object_start = false;
@@ -2030,12 +2389,37 @@ impl TextExtractor {
                                     // only the excess gap beyond the tracking baseline is tested.
                                     let tx = -(adjustment as f64) / 1000.0 * state.font_size;
                                     let gap_tx = tx - tracking_baseline_em * state.font_size;
+                                    // Negative Tc can cancel a TJ advance. Measure from the
+                                    // glyph end, once over the numeric run, without changing
+                                    // the physical pen or treating positive tracking as a space.
+                                    let compensated_gap =
+                                        state.negative_spacing_origin.map(|origin| {
+                                            let next = text_origin_after_advance(&state, tx);
+                                            pen_delta(&state, origin, next).0
+                                                * state.horizontal_scale.signum()
+                                        });
+                                    let gap_is_word = if let Some(gap) = compensated_gap {
+                                        !matches!(items.peek(), Some((_, TextElement::Spacing(_))))
+                                            && gap
+                                                > self.tj_space_gap_threshold(
+                                                    &state,
+                                                    self.options.tj_space_threshold,
+                                                )
+                                    } else {
+                                        gap_tx > self.options.tj_space_threshold * state.font_size
+                                    };
 
                                     let skip_tj_space =
                                         skip_artifact_text(&state, self.options.include_artifacts);
+                                    let vertical = state
+                                        .font_name
+                                        .as_ref()
+                                        .and_then(|name| self.font_cache.get(name).map(Arc::as_ref))
+                                        .is_some_and(is_vertical_font);
                                     if !skip_tj_space
-                                        && gap_tx
-                                            > self.options.tj_space_threshold * state.font_size
+                                        && !vertical
+                                        && last_text.is_some_and(|last| item_index < last)
+                                        && gap_is_word
                                         && !extracted_text.is_empty()
                                         && !extracted_text.ends_with(' ')
                                     {
@@ -2048,7 +2432,7 @@ impl TextExtractor {
                                             &mut extracted_text,
                                             Some(' '),
                                             "",
-                                            self.options.max_extracted_bytes,
+                                            budget,
                                             &mut truncated,
                                             self.options.merge_hyphenated,
                                         )
@@ -2074,8 +2458,7 @@ impl TextExtractor {
                                         // even though no real `Tj` has fired yet. The
                                         // EMC flush will supply the canonical fragment
                                         // text from the override (Phase 1 #269 contract).
-                                        if (self.options.preserve_layout
-                                            || self.options.reorder_columns)
+                                        if self.collect_positioned_runs()
                                             && state.pending_actualtext.is_none()
                                         {
                                             // Emit a synthetic single-space fragment at the
@@ -2085,26 +2468,76 @@ impl TextExtractor {
                                             // x-jump. Width = the kern advance so the next
                                             // text fragment begins flush against it.
                                             let skip_text = self.should_skip_text(&state);
-                                            let (sx, sy) = text_origin(&state);
+                                            let (sx, sy, space_width) = if compensated_gap.is_some()
+                                            {
+                                                let next = text_origin_after_advance(&state, tx);
+                                                let advance =
+                                                    pen_delta(&state, (last_x, last_y), next).0
+                                                        * state.horizontal_scale.signum();
+                                                let (scale, _) = combined_text_scale(&state);
+                                                let scale =
+                                                    scale * (state.horizontal_scale / 100.0).abs();
+                                                (last_x, last_y, advance / scale)
+                                            } else {
+                                                let (x, y) = text_origin(&state);
+                                                (x, y, tx)
+                                            };
                                             emit_text_fragment(
                                                 &mut fragments,
+                                                &mut visual_space_thresholds,
+                                                self.flat_space_gap_threshold(&state),
                                                 " ",
-                                                tx,
+                                                space_width,
                                                 sx,
                                                 sy,
                                                 &mut state,
                                                 self.options.include_artifacts,
                                                 skip_text,
-                                            );
+                                            )?;
                                         }
                                     }
 
-                                    state.text_matrix = multiply_matrix(
-                                        &[1.0, 0.0, 0.0, 1.0, tx, 0.0],
-                                        &state.text_matrix,
-                                    );
+                                    // TJ uses the same horizontal scale as a
+                                    // shown glyph advance (ISO 32000-1 9.4.4).
+                                    // Keep gap inference in unscaled text units;
+                                    // scale only when moving the text matrix.
+                                    if vertical {
+                                        state.text_matrix = multiply_matrix(
+                                            &[1.0, 0.0, 0.0, 1.0, 0.0, tx],
+                                            &state.text_matrix,
+                                        );
+                                    } else {
+                                        advance_pen(&mut state, tx);
+                                    }
+                                    if last_text.is_none_or(|last| item_index > last)
+                                        || (at_array_start && state.pending_tj_origin.is_some())
+                                    {
+                                        let origin = text_origin(&state);
+                                        let (dx, dy) = pen_delta(&state, (last_x, last_y), origin);
+                                        let classification_dx =
+                                            state.negative_spacing_origin.map_or(dx, |glyph_end| {
+                                                pen_delta(&state, glyph_end, origin).0
+                                                    * state.horizontal_scale.signum()
+                                            });
+                                        state.pending_tj_origin = (!skip_tj_space && !vertical)
+                                            .then_some(PendingTjGap {
+                                                origin,
+                                                width: dx,
+                                                is_word_gap: dy.abs() <= SAME_LINE_EPS
+                                                    && classification_dx
+                                                        > self.tj_space_gap_threshold(
+                                                            &state,
+                                                            self.options.tj_space_threshold,
+                                                        ),
+                                                fragment: gap_fragment,
+                                            });
+                                    }
                                 }
                             }
+                        }
+                        if tracking_baseline_em > 0.0 {
+                            coalesce_tracked_array(&mut fragments, first_array_fragment)?;
+                            visual_space_thresholds.truncate(fragments.len());
                         }
                     }
                 }
@@ -2147,7 +2580,7 @@ impl TextExtractor {
                                 } else {
                                     &decoded
                                 },
-                                self.options.max_extracted_bytes,
+                                budget,
                                 &mut truncated,
                                 self.options.merge_hyphenated,
                             );
@@ -2161,7 +2594,7 @@ impl TextExtractor {
                             let font_info = state
                                 .font_name
                                 .as_ref()
-                                .and_then(|name| self.font_cache.get(name));
+                                .and_then(|name| self.font_cache.get(name).map(Arc::as_ref));
                             calculate_text_width_from_codes(
                                 &text,
                                 &decoded,
@@ -2172,12 +2605,11 @@ impl TextExtractor {
                             )
                         };
 
-                        if self.options.preserve_layout
-                            || self.options.reorder_columns
-                            || state.pending_actualtext.is_some()
-                        {
+                        if self.collect_positioned_runs() || state.pending_actualtext.is_some() {
                             emit_text_fragment(
                                 &mut fragments,
+                                &mut visual_space_thresholds,
+                                self.flat_space_gap_threshold(&state),
                                 &decoded,
                                 text_width,
                                 x,
@@ -2185,7 +2617,7 @@ impl TextExtractor {
                                 &mut state,
                                 self.options.include_artifacts,
                                 skip_text,
-                            );
+                            )?;
                         }
 
                         // Record into the reading-order line groups (issue #448).
@@ -2209,7 +2641,7 @@ impl TextExtractor {
                             }
                         }
 
-                        (last_x, last_y) = advance_pen(&mut state, text_width);
+                        (last_x, last_y) = self.advance_text_pen(&mut state, &text, text_width);
                         at_text_object_start = false;
                     }
                 }
@@ -2255,7 +2687,7 @@ impl TextExtractor {
                                 } else {
                                     &decoded
                                 },
-                                self.options.max_extracted_bytes,
+                                budget,
                                 &mut truncated,
                                 self.options.merge_hyphenated,
                             );
@@ -2269,7 +2701,7 @@ impl TextExtractor {
                             let font_info = state
                                 .font_name
                                 .as_ref()
-                                .and_then(|name| self.font_cache.get(name));
+                                .and_then(|name| self.font_cache.get(name).map(Arc::as_ref));
                             calculate_text_width_from_codes(
                                 &text,
                                 &decoded,
@@ -2280,12 +2712,11 @@ impl TextExtractor {
                             )
                         };
 
-                        if self.options.preserve_layout
-                            || self.options.reorder_columns
-                            || state.pending_actualtext.is_some()
-                        {
+                        if self.collect_positioned_runs() || state.pending_actualtext.is_some() {
                             emit_text_fragment(
                                 &mut fragments,
+                                &mut visual_space_thresholds,
+                                self.flat_space_gap_threshold(&state),
                                 &decoded,
                                 text_width,
                                 x,
@@ -2293,7 +2724,7 @@ impl TextExtractor {
                                 &mut state,
                                 self.options.include_artifacts,
                                 skip_text,
-                            );
+                            )?;
                         }
 
                         // Record into the reading-order line groups (issue #448).
@@ -2317,7 +2748,7 @@ impl TextExtractor {
                             }
                         }
 
-                        (last_x, last_y) = advance_pen(&mut state, text_width);
+                        (last_x, last_y) = self.advance_text_pen(&mut state, &text, text_width);
                         at_text_object_start = false;
                     }
                 }
@@ -2414,15 +2845,12 @@ impl TextExtractor {
 
                 ContentOperation::BeginMarkedContentWithProps(tag, props) => {
                     let parent_artifact = state.mc_stack.last().is_some_and(|e| e.is_artifact);
-                    let (mcid, inline_actual_text) = resolve_props(&props, page_properties);
+                    let (mcid, inline_actual_text) =
+                        resolve_props_with_version(&props, page_properties, &text_string_version);
                     let actual_text = if inline_actual_text.is_some() {
                         inline_actual_text
                     } else if let Some(id) = mcid {
-                        match structure_actual_text.get(
-                            id,
-                            document,
-                            self.options.max_extracted_bytes,
-                        ) {
+                        match structure_actual_text.get(id, document, budget) {
                             Ok(value) => value,
                             Err(()) => {
                                 truncated = true;
@@ -2438,7 +2866,20 @@ impl TextExtractor {
                     // scope (innermost-ActualText-wins per spec §4).
                     if let Some(ref text) = actual_text {
                         state.pending_actualtext = Some(PendingActualText {
-                            text: text.clone(),
+                            // ActualText bypasses glyph decoding/sanitization. Apply
+                            // only the opt-in character substitution here, before
+                            // byte accounting and fragment emission; preserve its
+                            // other characters and intentional repeated spaces.
+                            text: if self.normalize_non_breaking_spaces {
+                                text.chars()
+                                    .map(|ch| match ch {
+                                        '\u{00a0}' | '\u{202f}' => ' ',
+                                        _ => ch,
+                                    })
+                                    .collect()
+                            } else {
+                                text.clone()
+                            },
                             first_x: 0.0,
                             first_y: 0.0,
                             width: 0.0,
@@ -2450,6 +2891,7 @@ impl TextExtractor {
                             render_mode: state.render_mode,
                             stack_depth: state.mc_stack.len(), // BEFORE the push below
                             populated: false,
+                            space_threshold: 0.0,
                         });
                     }
 
@@ -2503,7 +2945,7 @@ impl TextExtractor {
                                         &mut extracted_text,
                                         None,
                                         &run.text,
-                                        self.options.max_extracted_bytes,
+                                        budget,
                                         &mut truncated,
                                         self.options.merge_hyphenated,
                                     )
@@ -2516,8 +2958,8 @@ impl TextExtractor {
                                             group.end = extracted_text.len();
                                         }
                                     }
-                                    if self.options.preserve_layout || self.options.reorder_columns
-                                    {
+                                    if self.collect_positioned_runs() {
+                                        visual_space_thresholds.push(run.space_threshold);
                                         fragments.push(TextFragment {
                                             text: run.text,
                                             x: run.first_x,
@@ -2550,18 +2992,20 @@ impl TextExtractor {
                     // is never extracted.
                     const MAX_XOBJECT_DEPTH: u8 = 12;
                     if depth < MAX_XOBJECT_DEPTH {
-                        if let Some((xobj_ops, xobj_res, matrix, xobj_dict)) =
+                        if let Some((prepared, matrix)) =
                             self.load_form_xobject(resources, &name, document)?
                         {
-                            let mut form_structure_actual_text =
-                                resolve_structure_actual_text(&xobj_dict, document);
+                            let PreparedStream {
+                                operations: xobj_ops,
+                                resources: xobj_res,
+                                mut structure_actual_text,
+                            } = prepared;
                             // `Do` paints inside an IMPLICIT q/Q (§8.10.1),
                             // so the whole graphics state — text state included
                             // (issue #452) — comes back afterwards. Same
                             // snapshot the `q` arm takes, so the two cannot
                             // disagree about what that state is.
                             let outer = SavedGraphicsState::capture(&state);
-                            let saved_fonts = self.font_cache.clone();
                             // The form gets its own save-state stack: a stray
                             // `Q` inside it must not pop the page's snapshots.
                             // Truncating afterwards could not undo that — a
@@ -2588,9 +3032,6 @@ impl TextExtractor {
                                     e * b0 + f * d0 + f0,
                                 ];
                             }
-                            if let Some(ref xr) = xobj_res {
-                                self.cache_fonts_from_resources::<R>(xr, document);
-                            }
 
                             let sub = OpRunState {
                                 state,
@@ -2604,22 +3045,28 @@ impl TextExtractor {
                                 last_shown_font_name,
                                 extracted_text,
                                 fragments,
+                                visual_space_thresholds,
                                 truncated,
                                 line_groups,
                                 cur_group,
                             };
-                            let out = self.process_operations(
-                                xobj_ops,
+                            let mut out = self.with_font_scope(
                                 document,
                                 xobj_res.as_ref(),
-                                &mut form_structure_actual_text,
-                                sub,
-                                page_index,
-                                depth + 1,
-                            );
-                            // Restore shared font state even when a nested form fails.
-                            self.font_cache = saved_fonts;
-                            let mut out = out?;
+                                FontScope::Inherited,
+                                |extractor| {
+                                    extractor.process_operations(
+                                        xobj_ops,
+                                        document,
+                                        xobj_res.as_ref(),
+                                        &mut structure_actual_text,
+                                        sub,
+                                        page_index,
+                                        depth + 1,
+                                        budget,
+                                    )
+                                },
+                            )?;
 
                             outer.restore_into(&mut out.state);
                             out.state.saved_states = outer_stack;
@@ -2631,6 +3078,7 @@ impl TextExtractor {
                             last_shown_font_name = out.last_shown_font_name;
                             extracted_text = out.extracted_text;
                             fragments = out.fragments;
+                            visual_space_thresholds = out.visual_space_thresholds;
                             truncated = out.truncated;
                             line_groups = out.line_groups;
                             cur_group = out.cur_group;
@@ -2641,6 +3089,7 @@ impl TextExtractor {
                     // Other operations don't affect text extraction
                 }
             }
+            state.validate_geometry()?;
         }
 
         Ok(OpRunState {
@@ -2652,6 +3101,7 @@ impl TextExtractor {
             last_shown_font_name,
             extracted_text,
             fragments,
+            visual_space_thresholds,
             truncated,
             line_groups,
             cur_group,
@@ -2666,14 +3116,7 @@ impl TextExtractor {
         resources: Option<&crate::parser::objects::PdfDictionary>,
         name: &str,
         document: &PdfDocument<R>,
-    ) -> ParseResult<
-        Option<(
-            Vec<ContentOperation>,
-            Option<crate::parser::objects::PdfDictionary>,
-            Option<[f64; 6]>,
-            crate::parser::objects::PdfDictionary,
-        )>,
-    > {
+    ) -> ParseResult<Option<(PreparedStream, Option<[f64; 6]>)>> {
         use crate::parser::objects::PdfObject;
         let stream = (|| {
             let res = resources?;
@@ -2703,28 +3146,6 @@ impl TextExtractor {
         let Some((stream, object)) = stream else {
             return Ok(None);
         };
-        let Some(data) = self.decode_content_for_recovery(
-            document,
-            &stream,
-            RecoveryLocation::FormXObject {
-                name: name.to_owned(),
-                object,
-            },
-        )?
-        else {
-            return Ok(None);
-        };
-        let Ok(ops) = ContentParser::parse_content(&data) else {
-            return Ok(None);
-        };
-        let xobj_res = match stream.dict.get("Resources") {
-            Some(PdfObject::Dictionary(d)) => Some(d.clone()),
-            Some(PdfObject::Reference(rn, rg)) => document
-                .get_object(*rn, *rg)
-                .ok()
-                .and_then(|o| o.as_dict().cloned()),
-            _ => None,
-        };
         let matrix = stream
             .dict
             .get("Matrix")
@@ -2742,7 +3163,16 @@ impl TextExtractor {
                     None
                 }
             });
-        Ok(Some((ops, xobj_res, matrix, stream.dict)))
+        Ok(self
+            .prepare_stream(
+                document,
+                stream,
+                RecoveryLocation::FormXObject {
+                    name: name.to_owned(),
+                    object,
+                },
+            )?
+            .map(|prepared| (prepared, matrix)))
     }
 
     /// Fuse a hyphen-ended fragment with its line-wrap continuation while
@@ -3178,19 +3608,32 @@ impl TextExtractor {
 
         let mut result = String::new();
         let mut last_y = f64::INFINITY;
+        let mut line_height = 0.0_f64;
         let mut last_x = 0.0;
+        let mut last_run_x = f64::NEG_INFINITY;
         let mut last_line_ended_with_hyphen = false;
 
         for fragment in &merged_fragments {
             // Check if we need a newline
             let y_diff = (last_y - fragment.y).abs();
-            if !result.is_empty() && y_diff > self.options.newline_threshold {
+            // Close form rows also reset horizontally. A raised/lowered glyph
+            // continuing to the right, or a vertical glyph column, does not.
+            let close_row_reset = fragment.x < last_run_x - SAME_LINE_EPS
+                && y_diff > (0.2 * line_height.min(fragment.height)).max(SAME_LINE_EPS);
+            let legacy_line_break = y_diff > self.options.newline_threshold;
+            let new_line = legacy_line_break || close_row_reset;
+            if !result.is_empty() && new_line {
                 // Handle hyphenation
                 if self.options.merge_hyphenated && last_line_ended_with_hyphen {
                     if let Some(prefix_len) = hyphen_wrap_prefix_len(&result) {
                         match hyphen_fusion_action(&result, &fragment.text) {
-                            HyphenFusionAction::DropHyphen => result.truncate(prefix_len),
-                            HyphenFusionAction::KeepHyphen => result.truncate(prefix_len + 1),
+                            HyphenFusionAction::DropHyphen if legacy_line_break => {
+                                result.truncate(prefix_len);
+                            }
+                            // A close-row reset does not establish a soft hyphen.
+                            HyphenFusionAction::DropHyphen | HyphenFusionAction::KeepHyphen => {
+                                result.truncate(prefix_len + 1);
+                            }
                             HyphenFusionAction::NoFusion => result.push('\n'),
                         }
                     }
@@ -3200,7 +3643,10 @@ impl TextExtractor {
             } else if !result.is_empty() {
                 // Check if we need a space
                 let x_gap = fragment.x - last_x;
-                if x_gap > self.options.space_threshold * fragment.font_size {
+                if x_gap > self.options.space_threshold * fragment.font_size
+                    && !result.ends_with(char::is_whitespace)
+                    && !fragment.text.starts_with(char::is_whitespace)
+                {
                     result.push(' ');
                 }
             }
@@ -3208,6 +3654,8 @@ impl TextExtractor {
             result.push_str(&fragment.text);
             last_line_ended_with_hyphen = hyphen_wrap_prefix_len(&fragment.text).is_some();
             last_y = fragment.y;
+            line_height = fragment.height;
+            last_run_x = fragment.x;
             last_x = fragment.x + fragment.width;
         }
 
@@ -3279,7 +3727,12 @@ impl TextExtractor {
             if should_merge {
                 // Merge this fragment into current, preserving word boundaries
                 // when the gap exceeds the font-anchored space threshold.
-                if x_gap > self.space_gap_threshold(fragment) {
+                // Skip it when either side already carries whitespace so a
+                // literal space glyph is not doubled (#859).
+                if x_gap > self.space_gap_threshold(fragment)
+                    && !current.text.ends_with(char::is_whitespace)
+                    && !fragment.text.starts_with(char::is_whitespace)
+                {
                     current.text.push(' ');
                 }
                 current.text.push_str(&fragment.text);
@@ -3307,18 +3760,18 @@ impl TextExtractor {
     ) -> ParseResult<()> {
         // Clear per-page name mapping (font names like /F1 are page-local)
         self.font_cache.clear();
-        self.type0_implicit_space_widths.clear();
+        self.implicit_space_widths.clear();
 
         // Try to get resources manually from page dictionary first
         // This is necessary because ParsedPage.get_resources() may not always work
         if let Some(res_ref) = page.dict.get("Resources").and_then(|o| o.as_reference()) {
             if let Ok(PdfObject::Dictionary(resources)) = document.get_object(res_ref.0, res_ref.1)
             {
-                self.cache_fonts_from_resources::<R>(&resources, document);
+                self.cache_fonts_from_resources::<R>(&resources, document)?;
             }
         } else if let Some(resources) = page.get_resources() {
             // Fallback to get_resources() if Resources is not a reference
-            self.cache_fonts_from_resources::<R>(resources, document);
+            self.cache_fonts_from_resources::<R>(resources, document)?;
         }
 
         Ok(())
@@ -3336,41 +3789,42 @@ impl TextExtractor {
         &mut self,
         resources: &PdfDictionary,
         document: &PdfDocument<R>,
-    ) {
+    ) -> ParseResult<()> {
         for (font_name, entry) in
             crate::text::extraction_cmap::resolve_font_entries(resources, document)
         {
-            match entry {
+            let result = match entry {
                 crate::text::extraction_cmap::FontEntry::Indirect(num, gen) => {
-                    self.cache_font_by_ref::<R>(&font_name, (num, gen), document);
+                    self.cache_font_by_ref::<R>(&font_name, (num, gen), document)
                 }
                 crate::text::extraction_cmap::FontEntry::Inline(font_dict) => {
-                    self.cache_inline_font::<R>(&font_name, &font_dict, document);
+                    self.cache_inline_font::<R>(&font_name, &font_dict, document)
                 }
+            };
+            if let Err(error) = result {
+                if document.options().strict_mode {
+                    return Err(error);
+                }
+                tracing::warn!(font = %font_name, %error, "Skipping unresolved font in lenient extraction");
             }
         }
+        Ok(())
     }
 
-    /// Cache a font written directly into the page's resources.
-    ///
-    /// Unlike [`Self::cache_font_by_ref`] this cannot touch the persistent
-    /// cache: an inline dictionary has no object id to key on, and two pages
-    /// may write different fonts under the same name. It is parsed per page.
+    /// Cache an inline font per page; it has no stable object id.
     fn cache_inline_font<R: Read + Seek>(
         &mut self,
         font_name: &str,
         font_dict: &PdfDictionary,
         document: &PdfDocument<R>,
-    ) {
-        let mut cmap_extractor: CMapTextExtractor<R> = CMapTextExtractor::new();
-        if let Ok(font_info) = cmap_extractor.extract_font_info(font_dict, document) {
-            tracing::debug!(
-                "Parsed inline font {} (ToUnicode: {})",
-                font_name,
-                font_info.to_unicode.is_some()
-            );
-            self.cache_page_font(font_name, font_info);
-        }
+    ) -> ParseResult<()> {
+        let font_info = Arc::new(
+            CMapTextExtractor::new()
+                .with_symbolic_truetype_fallback(self.symbolic_truetype_fallback)
+                .extract_font_info(font_dict, document)?,
+        );
+        self.cache_page_font(font_name, font_info);
+        Ok(())
     }
 
     /// Cache a font, reusing the persistent object cache when possible.
@@ -3379,44 +3833,81 @@ impl TextExtractor {
         font_name: &str,
         font_ref: (u32, u16),
         document: &PdfDocument<R>,
-    ) {
-        // Check persistent object cache first — avoids re-parsing across pages
+    ) -> ParseResult<()> {
         if let Some(cached) = self.font_object_cache.get(&font_ref) {
-            let cached = cached.clone();
-            tracing::debug!(
-                "Reused cached font object ({}, {}): {} (ToUnicode: {})",
-                font_ref.0,
-                font_ref.1,
-                font_name,
-                cached.to_unicode.is_some()
-            );
-            self.cache_page_font(font_name, cached);
-            return;
+            self.cache_page_font(font_name, cached.clone());
+            return Ok(());
         }
-
-        // Parse font object
-        if let Ok(PdfObject::Dictionary(font_dict)) = document.get_object(font_ref.0, font_ref.1) {
-            let mut cmap_extractor: CMapTextExtractor<R> = CMapTextExtractor::new();
-            if let Ok(font_info) = cmap_extractor.extract_font_info(&font_dict, document) {
-                let has_to_unicode = font_info.to_unicode.is_some();
-                // Store in persistent cache
-                self.font_object_cache.insert(font_ref, font_info.clone());
-                // Store in per-page name cache
-                self.cache_page_font(font_name, font_info);
-                tracing::debug!(
-                    "Parsed and cached font ({}, {}): {} (ToUnicode: {})",
-                    font_ref.0,
-                    font_ref.1,
-                    font_name,
-                    has_to_unicode
-                );
-            }
-        }
+        let object = document.get_object(font_ref.0, font_ref.1)?;
+        let font_dict = object
+            .as_dict()
+            .ok_or_else(|| crate::parser::ParseError::SyntaxError {
+                position: 0,
+                message: "Font resource must be a dictionary".into(),
+            })?;
+        let font_info = Arc::new(
+            CMapTextExtractor::new()
+                .with_symbolic_truetype_fallback(self.symbolic_truetype_fallback)
+                .extract_font_info(font_dict, document)?,
+        );
+        self.font_object_cache.insert(font_ref, font_info.clone());
+        self.cache_page_font(font_name, font_info);
+        Ok(())
     }
 
-    /// Add a parsed font to the page-local caches, deriving the Type0 fallback
-    /// width once rather than on every text-showing boundary.
-    fn cache_page_font(&mut self, font_name: &str, font_info: FontInfo) {
+    /// Move the source text pen. Vertical metrics are CID indexed, while
+    /// fragment width remains a horizontal glyph extent, not a negative advance.
+    fn advance_text_pen(
+        &self,
+        state: &mut TextState,
+        codes: &[u8],
+        horizontal_width: f64,
+    ) -> (f64, f64) {
+        let font = state
+            .font_name
+            .as_ref()
+            .and_then(|name| self.font_cache.get(name).map(Arc::as_ref));
+        let Some(font) = font.filter(|font| is_vertical_font(font)) else {
+            let origin = advance_pen(state, horizontal_width);
+            state.negative_spacing_origin = if state.char_space < 0.0 && !codes.is_empty() {
+                Some(text_origin_after_advance(state, -state.char_space))
+            } else {
+                None
+            };
+            return origin;
+        };
+        state.negative_spacing_origin = None;
+        let metrics = font
+            .descendant_font
+            .as_deref()
+            .unwrap_or(font)
+            .metrics
+            .cid_widths
+            .as_ref();
+        let default = metrics.map_or(-1000.0, |widths| widths.vertical.default_advance);
+        let advance = if let Some(glyphs) = source_cids_for_codes(codes, font) {
+            glyphs
+                .into_iter()
+                .map(|(code, cid)| {
+                    metrics.map_or(default, |widths| widths.vertical.advance_for(cid)) / 1000.0
+                        * state.font_size
+                        + state.char_space
+                        + if code == b" " { state.word_space } else { 0.0 }
+                })
+                .sum()
+        } else {
+            // Unknown named encodings retain a bounded source-unit recovery.
+            // Never count Unicode scalars: a glyph may map to a whole sequence.
+            codes.chunks(2).count() as f64 * (default / 1000.0 * state.font_size + state.char_space)
+        };
+        state.text_matrix =
+            multiply_matrix(&[1.0, 0.0, 0.0, 1.0, 0.0, advance], &state.text_matrix);
+        text_origin(state)
+    }
+
+    /// Cache font metrics and a bounded proxy when no space width is available.
+    fn cache_page_font(&mut self, font_name: &str, font_info: Arc<FontInfo>) {
+        self.implicit_space_widths.remove(font_name);
         if font_info.font_type == "Type0" || font_info.descendant_font.is_some() {
             let cid_font = font_info.descendant_font.as_deref().unwrap_or(&font_info);
             if let Some(width) = cid_font
@@ -3425,8 +3916,30 @@ impl TextExtractor {
                 .as_ref()
                 .and_then(|widths| widths.narrowest_positive_width())
             {
-                self.type0_implicit_space_widths
+                self.implicit_space_widths
                     .insert(font_name.to_string(), width);
+            }
+        }
+        if matches!(
+            font_info.font_type.as_str(),
+            "Type1" | "MMType1" | "TrueType" | "Type3"
+        ) {
+            if let Some(widths) = &font_info.metrics.widths {
+                let usable: Vec<f64> = widths
+                    .iter()
+                    .copied()
+                    .filter(|width| width.is_finite() && *width > 0.0)
+                    .collect();
+                if !usable.is_empty() {
+                    let mean = usable
+                        .iter()
+                        .map(|width| width / usable.len() as f64)
+                        .sum::<f64>();
+                    if mean.is_finite() {
+                        self.implicit_space_widths
+                            .insert(font_name.to_owned(), mean * 0.5);
+                    }
+                }
             }
         }
         self.font_cache.insert(font_name.to_string(), font_info);
@@ -3449,7 +3962,7 @@ impl TextExtractor {
         let font_is_unreliable = state
             .font_name
             .as_deref()
-            .and_then(|name| self.font_cache.get(name))
+            .and_then(|name| self.font_cache.get(name).map(Arc::as_ref))
             .is_some_and(|font| font.to_unicode.is_none() && font.differences.is_some());
 
         !self.include_unreliable_figure_text
@@ -3466,18 +3979,26 @@ impl TextExtractor {
         if let Some(ref font_name) = state.font_name {
             if let Some(font_info) = self.font_cache.get(font_name) {
                 // Try CMap-based decoding first (free function — no allocation)
-                if let Ok(decoded) =
-                    crate::text::extraction_cmap::decode_text_with_font(text, font_info)
-                {
+                if let Ok(decoded) = crate::text::extraction_cmap::decode_text_with_font_recovery(
+                    text,
+                    font_info,
+                    self.incomplete_tounicode_encoding_fallback,
+                ) {
                     // Only accept if we got meaningful text (not all null bytes
                     // or garbage). Whitespace counts as meaningful: a decode
                     // that is exactly a space is a space, not a failed decode
                     // (#438). See `decode_is_usable`.
-                    let sanitized = sanitize_extracted_text_with_policy(
+                    let sanitized = sanitize_extracted_text_with_options(
                         &decoded,
                         self.carriage_return_handling,
+                        self.normalize_non_breaking_spaces,
                     );
-                    if crate::text::extraction_cmap::decode_is_usable(&sanitized) {
+                    if crate::text::extraction_cmap::decode_is_usable(&sanitized)
+                        || (decoded.is_empty()
+                            && crate::text::extraction_cmap::collection_notdef_only(
+                                text, font_info,
+                            ))
+                    {
                         tracing::debug!(
                             "Successfully decoded text using CMap for font {}: {:?} -> \"{}\"",
                             font_name,
@@ -3520,8 +4041,11 @@ impl TextExtractor {
 
         let fallback_result = encoding.decode(text);
         // Apply sanitization to remove control characters (Issue #116)
-        let sanitized =
-            sanitize_extracted_text_with_policy(&fallback_result, self.carriage_return_handling);
+        let sanitized = sanitize_extracted_text_with_options(
+            &fallback_result,
+            self.carriage_return_handling,
+            self.normalize_non_breaking_spaces,
+        );
         tracing::debug!(
             "Fallback encoding decoding: {:?} -> \"{}\"",
             text,
@@ -3653,8 +4177,8 @@ fn skip_artifact_text(state: &TextState, include_artifacts: bool) -> bool {
 /// scale of the `x`/`y` origins.
 fn combined_text_scale(state: &TextState) -> (f64, f64) {
     let combined = multiply_matrix(&state.text_matrix, &state.ctm);
-    let x_scale = (combined[0] * combined[0] + combined[1] * combined[1]).sqrt();
-    let y_scale = (combined[2] * combined[2] + combined[3] * combined[3]).sqrt();
+    let x_scale = combined[0].hypot(combined[1]);
+    let y_scale = combined[2].hypot(combined[3]);
     (x_scale, y_scale)
 }
 
@@ -3903,8 +4427,29 @@ fn clamp_to_budget(text: &mut String, limit: Option<usize>, truncated: &mut bool
     }
 }
 
+fn validate_fragment_geometry(fragments: &[TextFragment]) -> ParseResult<()> {
+    if fragments.iter().all(|f| {
+        [f.x, f.y, f.width, f.height, f.font_size]
+            .iter()
+            .all(|v| v.is_finite())
+    }) {
+        Ok(())
+    } else {
+        Err(geometry_error())
+    }
+}
+
+fn geometry_error() -> crate::parser::ParseError {
+    crate::parser::ParseError::SyntaxError {
+        position: 0,
+        message: "Text geometry is not finite or representable".into(),
+    }
+}
+
 fn emit_text_fragment(
     fragments: &mut Vec<TextFragment>,
+    visual_space_thresholds: &mut Vec<f64>,
+    space_threshold: f64,
     decoded: &str,
     text_width: f64,
     x: f64,
@@ -3912,14 +4457,14 @@ fn emit_text_fragment(
     state: &mut TextState,
     include_artifacts: bool,
     skip_text: bool,
-) {
+) -> ParseResult<()> {
     if decoded.is_empty() || skip_text {
-        return;
+        return Ok(());
     }
 
     // Artifact filter (default: skip emission for Artifact subtrees).
     if !include_artifacts && state.mc_stack.iter().any(|e| e.is_artifact) {
-        return;
+        return Ok(());
     }
 
     let (is_bold, is_italic) = state
@@ -3934,10 +4479,19 @@ fn emit_text_fragment(
     // already page-space (caller transforms via `text_origin`); we still need
     // to scale the size/width fields by the combined `text_matrix × CTM`.
     let combined = multiply_matrix(&state.text_matrix, &state.ctm);
-    let x_scale = (combined[0] * combined[0] + combined[1] * combined[1]).sqrt();
-    let y_scale = (combined[2] * combined[2] + combined[3] * combined[3]).sqrt();
-    let effective_width = text_width * x_scale;
+    let x_scale = combined[0].hypot(combined[1]);
+    let y_scale = combined[2].hypot(combined[3]);
+    // Tz scales horizontal glyph extent independently of the text matrix.
+    // A reflected scale reverses the pen direction, not the extent magnitude.
+    let effective_width = text_width * (state.horizontal_scale / 100.0).abs() * x_scale;
     let effective_size = state.font_size * y_scale;
+
+    if ![x, y, effective_width, effective_size]
+        .iter()
+        .all(|v| v.is_finite())
+    {
+        return Err(geometry_error());
+    }
 
     // If a pending ActualText run is active in the current scope, accumulate
     // into it instead of emitting a fragment now. The run is flushed on the
@@ -3949,6 +4503,7 @@ fn emit_text_fragment(
     let local_render_mode = state.render_mode;
     if let Some(pending) = state.pending_actualtext.as_mut() {
         if !pending.populated {
+            pending.space_threshold = space_threshold;
             pending.first_x = x;
             pending.first_y = y;
             pending.font_size = effective_size;
@@ -3960,11 +4515,15 @@ fn emit_text_fragment(
             pending.populated = true;
         }
         pending.width += effective_width;
-        return;
+        if !pending.width.is_finite() {
+            return Err(geometry_error());
+        }
+        return Ok(());
     }
 
     let (mcid, struct_tag) = innermost_mc_tag(&state.mc_stack);
 
+    visual_space_thresholds.push(space_threshold);
     fragments.push(TextFragment {
         text: decoded.to_owned(),
         x,
@@ -3981,6 +4540,7 @@ fn emit_text_fragment(
         mcid,
         struct_tag,
     });
+    Ok(())
 }
 
 /// Pen origin (user-space coordinates) of the next glyph in the current
@@ -3997,6 +4557,14 @@ fn text_origin(state: &TextState) -> (f64, f64) {
     // Text rise (`Ts`) shifts the glyph origin up the text-space y-axis before
     // the text/CTM transform (ISO 32000-1 §9.4.4). For an axis-aligned matrix
     // this moves the user-space y by exactly `Ts`.
+    transform_point(0.0, state.text_rise, &combined)
+}
+
+/// Project an advance without changing the physical pen.
+fn text_origin_after_advance(state: &TextState, width: f64) -> (f64, f64) {
+    let tx = width * state.horizontal_scale / 100.0;
+    let matrix = multiply_matrix(&[1.0, 0.0, 0.0, 1.0, tx, 0.0], &state.text_matrix);
+    let combined = multiply_matrix(&matrix, &state.ctm);
     transform_point(0.0, state.text_rise, &combined)
 }
 
@@ -4041,7 +4609,9 @@ const READING_ORDER_CFG: flat_reading_order::CutConfig = flat_reading_order::Cut
     vertical_k: 1.5,
 };
 
-/// Minimum forward pen jump, in em, that reads as a word break at the boundary
+/// Fallback forward pen jump, in em, when font space metrics are unavailable.
+/// Known font metrics take precedence (#869). Historical calibration follows.
+/// This reads as a word break at the boundary
 /// between two show-text operators — the first element of a `TJ` array whose
 /// pen jumped forward from the previous operator (a `Tm` reposition, or the
 /// prior operator's advance). Without it, two `TJ` operators drawn side by side
@@ -4074,7 +4644,7 @@ const READING_ORDER_CFG: flat_reading_order::CutConfig = flat_reading_order::Cut
 /// fire more cleanly).
 const TJ_BOUNDARY_SPACE_EM: f64 = 0.7;
 
-/// A narrower boundary rule for an adjacent `Tj`/`TJ` font switch. The
+/// A separate boundary rule for an adjacent `Tj`/`TJ` font switch. The
 /// preceding run's font distinguishes inline styling from the same-font
 /// producer repositioning protected by [`TJ_BOUNDARY_SPACE_EM`] (issue #602).
 /// 0.3em is the documented lower edge of the corpus-calibrated plateau.
@@ -4104,6 +4674,23 @@ const TJ_FONT_CHANGE_BOUNDARY_SPACE_EM: f64 = 0.3;
 /// A wrap with any nonzero leading (the common case, issue #390) is unaffected:
 /// it breaks on the `dy`-aware gate.
 const SAME_Y_WRAP_EM: f64 = 10.0;
+
+/// Short headings can wrap below the fixed newline threshold (#834).
+/// Require a return of more than one em and a distinct baseline beyond one
+/// em; ordinary kerning, adjacent numeric runs and small rises are excluded.
+fn is_compact_line_wrap(state: &TextState, dx: f64, dy: f64) -> bool {
+    let m = multiply_matrix(&state.text_matrix, &state.ctm);
+    let x_scale = m[0].hypot(m[1]);
+    let y_scale = (m[0] * m[3] - m[1] * m[2]).abs() / x_scale;
+    let height = state.font_size.abs() * y_scale;
+    let width = state.font_size.abs() * x_scale * (state.horizontal_scale / 100.0).abs();
+    height.is_finite()
+        && width.is_finite()
+        && height > f64::EPSILON
+        && width > f64::EPSILON
+        && dx < -width
+        && dy > height
+}
 
 /// Pen movement from the previous post-advance pen point `last` to the
 /// current glyph origin `cur` (both user space), measured in the frame of the
@@ -4145,6 +4732,30 @@ fn pen_delta(state: &TextState, last: (f64, f64), cur: (f64, f64)) -> (f64, f64)
     (dxu * ux + dyu * uy, -dxu * uy + dyu * ux)
 }
 
+/// A certified tracking array is a single semantic run. Preserve its inferred
+/// separators before geometric layout heuristics can interpret tracking as word
+/// gaps again. TJ cannot change font, render mode or marked-content metadata.
+/// The merged advance spans the actual glyph origins; individual glyph metrics
+/// and the text pen remain unchanged. Rotations and reflections retain stream
+/// order and use distance along the (constant) array baseline.
+fn coalesce_tracked_array(fragments: &mut Vec<TextFragment>, start: usize) -> ParseResult<()> {
+    if fragments.len().saturating_sub(start) < 2 {
+        return Ok(());
+    }
+    let mut run = fragments[start].clone();
+    for fragment in &fragments[start + 1..] {
+        let extent = (fragment.x - run.x).hypot(fragment.y - run.y) + fragment.width;
+        if !extent.is_finite() {
+            return Err(geometry_error());
+        }
+        run.width = run.width.max(extent);
+        run.text.push_str(&fragment.text);
+    }
+    fragments.truncate(start);
+    fragments.push(run);
+    Ok(())
+}
+
 /// Multiply two transformation matrices
 fn multiply_matrix(a: &[f64; 6], b: &[f64; 6]) -> [f64; 6] {
     [
@@ -4162,11 +4773,10 @@ fn multiply_matrix(a: &[f64; 6], b: &[f64; 6]) -> [f64; 6] {
 /// A string inside marked-content properties (notably `/ActualText`) is a PDF
 /// text string like any other, so this is
 /// [`PdfString::to_text`](crate::parser::objects::PdfString::to_text): UTF-16BE
-/// when a byte order mark is present — the canonical encoding for non-ASCII
-/// `/ActualText`, e.g. an `fi` ligature or a Greek symbol — and the WinAnsi
-/// reading of PDFDocEncoding otherwise. Before that helper existed this mapped
-/// non-BOM bytes to `char` one by one, which is Latin-1 and wrong for the
-/// typographic punctuation WinAnsi puts in `0x80..=0x9F`.
+/// when a byte order mark is present, and PDFDocEncoding otherwise. Undefined
+/// bytes and malformed UTF-16 are visible as replacement characters rather than
+/// being silently discarded. Font strings use their own encoding path.
+#[cfg(test)]
 fn decode_pdf_string(bytes: &[u8]) -> String {
     crate::parser::objects::decode_text_string(bytes)
 }
@@ -4263,14 +4873,11 @@ fn resolve_structure_actual_text<R: Read + Seek>(
     ) else {
         return StructureActualText::default();
     };
-    let Ok(owner_array_object) = document.resolve(&owner_array_object) else {
-        return StructureActualText::default();
-    };
-    let PdfObject::Array(owners) = owner_array_object else {
+    let Ok(owners) = document.sparse_array(&owner_array_object) else {
         return StructureActualText::default();
     };
     StructureActualText {
-        owners: owners.0,
+        owners,
         cache: HashMap::new(),
     }
 }
@@ -4284,9 +4891,21 @@ fn resolve_structure_actual_text<R: Read + Seek>(
 /// it's a Dictionary, extract `/MCID` and `/ActualText` from there. If
 /// not found (or the named entry is not a dict), return `(None, None)`
 /// — a malformed reference must not abort extraction.
+#[cfg(test)]
 fn resolve_props(
     props: &crate::parser::content::MarkedContentProps,
     properties: Option<&crate::parser::objects::PdfDictionary>,
+) -> (Option<u32>, Option<String>) {
+    resolve_props_with_version(
+        props,
+        properties,
+        &crate::parser::header::PdfVersion::new(1, 7),
+    )
+}
+fn resolve_props_with_version(
+    props: &crate::parser::content::MarkedContentProps,
+    properties: Option<&crate::parser::objects::PdfDictionary>,
+    version: &crate::parser::header::PdfVersion,
 ) -> (Option<u32>, Option<String>) {
     use crate::parser::content::{MarkedContentProps, MarkedContentValue};
 
@@ -4299,7 +4918,7 @@ fn resolve_props(
                 _ => None,
             };
             let actual = match map.get("ActualText") {
-                Some(MarkedContentValue::String(bytes)) => Some(decode_pdf_string(bytes)),
+                Some(MarkedContentValue::String(bytes)) => Some(crate::parser::objects::decode_text_string_with_version(bytes, version)),
                 _ => None,
             };
             (mcid, actual)
@@ -4326,9 +4945,9 @@ fn resolve_props(
                 _ => None,
             });
             let actual_text = dict.get("ActualText").and_then(|o| match o {
-                crate::parser::objects::PdfObject::String(s) => {
-                    Some(decode_pdf_string(s.as_bytes()))
-                }
+                crate::parser::objects::PdfObject::String(s) => Some(
+                    crate::parser::objects::decode_text_string_with_version(s.as_bytes(), version),
+                ),
                 _ => None,
             });
             (mcid, actual_text)
@@ -4402,28 +5021,14 @@ fn calculate_text_width(text: &str, font_size: f64, font_info: Option<&FontInfo>
     text.len() as f64 * font_size * 0.5
 }
 
-/// Compute advance width from the original character **codes**, not the decoded
-/// Unicode text.
-///
-/// A simple font's `Widths` array is indexed by character code (`first_char..=
-/// last_char`), i.e. the byte value in the content stream — not by the Unicode
-/// codepoint the code decodes to. [`calculate_text_width`] indexes by the decoded
-/// codepoint (`ch as u32`), which is correct only when code == codepoint (ASCII /
-/// WinAnsi fonts). For custom-encoded fonts (Type1 with `Differences`, embedded
-/// Computer Modern in LaTeX PDFs, ToUnicode remaps) the codepoint diverges from
-/// the code, so the wrong slot — or `missing_width` — is read, desyncing glyph
-/// advance and scrambling word order once fragments are sorted by position
-/// (issue #302).
-///
-/// `decoded` is the already-decoded text for this run; it is only consulted for
-/// composite (Type0) fonts, whose multi-byte codes cannot be indexed byte-wise
-/// and whose width path is unchanged here to avoid regressing CJK extraction.
-/// Unscaled text-space advance of a run (before `Th`), including the text-state
-/// spacing parameters (ISO 32000-1 §9.4.4): the glyph displacement is
-/// `w0/1000 * Tfs + Tc + Tw`, so `char_space` (`Tc`) is added once per glyph and
-/// `word_space` (`Tw`) once per *single-byte* space (code 32, §9.3.3). Both are
-/// unscaled text-space units, added directly (not multiplied by the font size);
-/// the caller's `advance_pen` applies `Th`.
+/// Whether the font selects vertical writing through its named or embedded CMap.
+fn is_vertical_font(font: &FontInfo) -> bool {
+    font.encoding
+        .as_deref()
+        .is_some_and(|name| name.ends_with("-V"))
+        || matches!(&font.cid_encoding, Some(crate::text::encoding_cmap::CidEncoding::Cmap(map)) if map.wmode == 1)
+}
+
 /// Decode a Type0 text-showing string's raw bytes into CIDs, for CID-indexed
 /// `/W` width lookup (issue #496). Mirrors the code-length/lookup rules
 /// `decode_text_with_font` already uses for Unicode decoding, but stops at
@@ -4433,18 +5038,18 @@ fn calculate_text_width(text: &str, font_size: f64, font_info: Option<&FontInfo>
 /// those cases guessing would select unrelated `/W` entries, so the caller
 /// retains the legacy fallback.
 fn cids_for_codes<'a>(codes: &'a [u8], font: &FontInfo) -> Option<Vec<(&'a [u8], u32)>> {
-    use crate::text::encoding_cmap::CidEncoding;
-
-    if matches!(font.cid_encoding, Some(CidEncoding::Utf16Be))
-        || font
-            .encoding
-            .as_deref()
-            .is_some_and(|name| name.ends_with("-V"))
-        || matches!(&font.cid_encoding, Some(CidEncoding::Cmap(cmap)) if cmap.wmode == 1)
-    {
+    if is_vertical_font(font) {
         return None;
     }
-    let identity = font.encoding.as_deref() == Some("Identity-H");
+    source_cids_for_codes(codes, font)
+}
+
+fn source_cids_for_codes<'a>(codes: &'a [u8], font: &FontInfo) -> Option<Vec<(&'a [u8], u32)>> {
+    use crate::text::encoding_cmap::CidEncoding;
+    if matches!(font.cid_encoding, Some(CidEncoding::Utf16Be)) {
+        return None;
+    }
+    let identity = matches!(font.encoding.as_deref(), Some("Identity-H" | "Identity-V"));
     if font.cid_encoding.is_none() && !identity {
         return None;
     }
@@ -4478,44 +5083,81 @@ fn cids_for_codes<'a>(codes: &'a [u8], font: &FontInfo) -> Option<Vec<(&'a [u8],
 
 /// Certify one horizontal source glyph with a declared zero advance. Do not
 /// turn missing widths, fallback metrics or decoded Unicode into that evidence.
-fn is_explicit_zero_width_glyph(codes: &[u8], font: &FontInfo) -> bool {
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum GlyphZeroWidthStatus {
+    ExplicitZero,
+    ExplicitNonZero,
+    UnknownMetrics,
+}
+
+/// Certify one horizontal source glyph with a declared zero advance (issue #649).
+/// When metrics are unavailable or unresolvable (e.g. malformed Type0 /DescendantFonts),
+/// return `UnknownMetrics` so safe fallback heuristics can be evaluated (issue #663).
+fn glyph_zero_width_status(codes: &[u8], font: &FontInfo) -> GlyphZeroWidthStatus {
     if font.font_type == "Type0" || font.descendant_font.is_some() {
         // Identity-H codes are exactly two bytes; cids_for_codes intentionally
         // tolerates a short tail for legacy extraction, not for this inference.
         if font.encoding.as_deref() == Some("Identity-H") && codes.len() != 2 {
-            return false;
+            return GlyphZeroWidthStatus::ExplicitNonZero;
         }
         let Some(cids) = cids_for_codes(codes, font) else {
-            return false;
+            return GlyphZeroWidthStatus::UnknownMetrics;
         };
         let [(_, cid)] = cids.as_slice() else {
-            return false;
+            return GlyphZeroWidthStatus::ExplicitNonZero;
         };
-        return font
-            .descendant_font
-            .as_deref()
-            .unwrap_or(font)
-            .metrics
-            .cid_widths
-            .as_ref()
-            .is_some_and(|widths| widths.width_for(*cid) == 0.0);
+        let target_font = font.descendant_font.as_deref().unwrap_or(font);
+        let Some(widths) = target_font.metrics.cid_widths.as_ref() else {
+            return GlyphZeroWidthStatus::UnknownMetrics;
+        };
+        if widths.width_for(*cid) == 0.0 {
+            GlyphZeroWidthStatus::ExplicitZero
+        } else {
+            GlyphZeroWidthStatus::ExplicitNonZero
+        }
+    } else {
+        let [code] = codes else {
+            return GlyphZeroWidthStatus::ExplicitNonZero;
+        };
+        let code = u32::from(*code);
+        let first = font.metrics.first_char.unwrap_or(0);
+        let last = font.metrics.last_char.unwrap_or(255);
+        if code < first || code > last {
+            return GlyphZeroWidthStatus::UnknownMetrics;
+        }
+        let Some(widths) = font.metrics.widths.as_ref() else {
+            return GlyphZeroWidthStatus::UnknownMetrics;
+        };
+        match widths.get((code - first) as usize) {
+            Some(&0.0) => GlyphZeroWidthStatus::ExplicitZero,
+            Some(_) => GlyphZeroWidthStatus::ExplicitNonZero,
+            None => GlyphZeroWidthStatus::UnknownMetrics,
+        }
     }
-    let [code] = codes else {
-        return false;
-    };
-    let code = u32::from(*code);
-    let first = font.metrics.first_char.unwrap_or(0);
-    let last = font.metrics.last_char.unwrap_or(255);
-    if code < first || code > last {
-        return false;
-    }
-    font.metrics
-        .widths
-        .as_ref()
-        .and_then(|widths| widths.get((code - first) as usize))
-        .is_some_and(|width| *width == 0.0)
 }
 
+/// Compute advance width from the original character **codes**, not the decoded
+/// Unicode text.
+///
+/// A simple font's `Widths` array is indexed by character code (`first_char..=
+/// last_char`), i.e. the byte value in the content stream — not by the Unicode
+/// codepoint the code decodes to. [`calculate_text_width`] indexes by the decoded
+/// codepoint (`ch as u32`), which is correct only when code == codepoint (ASCII /
+/// WinAnsi fonts). For custom-encoded fonts (Type1 with `Differences`, embedded
+/// Computer Modern in LaTeX PDFs, ToUnicode remaps) the codepoint diverges from
+/// the code, so the wrong slot — or `missing_width` — is read, desyncing glyph
+/// advance and scrambling word order once fragments are sorted by position
+/// (issue #302).
+///
+/// `decoded` is the already-decoded text for this run; it is only consulted for
+/// composite (Type0) fonts, whose multi-byte codes cannot be indexed byte-wise
+/// and whose width path is unchanged here to avoid regressing CJK extraction.
+/// Unscaled text-space advance of a run (before `Th`), including the text-state
+/// spacing parameters (ISO 32000-1 §9.4.4): the glyph displacement is
+/// `w0/1000 * Tfs + Tc + Tw`, so `char_space` (`Tc`) is added once per glyph and
+/// `word_space` (`Tw`) once per *single-byte* space (code 32, §9.3.3). Both are
+/// unscaled text-space units, added directly (not multiplied by the font size);
+/// the caller's `advance_pen` applies `Th`.
 fn calculate_text_width_from_codes(
     codes: &[u8],
     decoded: &str,
@@ -4623,6 +5265,9 @@ fn calculate_text_width_from_codes(
                 .sum::<f64>();
             return total_width + spacing(codes);
         }
+        if let Some(width) = font.metrics.missing_width {
+            return codes.len() as f64 * width / 1000.0 * font_size + spacing(codes);
+        }
     }
 
     // No metrics: one fallback width per code (byte), the simple-font glyph count.
@@ -4670,6 +5315,15 @@ pub fn sanitize_extracted_text(text: &str) -> String {
 pub fn sanitize_extracted_text_with_policy(
     text: &str,
     carriage_return_handling: CarriageReturnHandling,
+) -> String {
+    sanitize_extracted_text_with_options(text, carriage_return_handling, false)
+}
+
+/// Sanitize extracted text with explicit carriage-return and space normalization policies.
+pub fn sanitize_extracted_text_with_options(
+    text: &str,
+    carriage_return_handling: CarriageReturnHandling,
+    normalize_non_breaking_spaces: bool,
 ) -> String {
     if text.is_empty() {
         return String::new();
@@ -4752,6 +5406,14 @@ pub fn sanitize_extracted_text_with_policy(
                 result.push(ch);
                 // Reset space tracking on newlines but not tabs.
                 last_was_space = ch == '\t';
+            }
+
+            // Non-breaking spaces (U+00A0, U+202F) when normalization is enabled (#687)
+            '\u{00a0}' | '\u{202f}' if normalize_non_breaking_spaces => {
+                if !last_was_space {
+                    result.push(' ');
+                    last_was_space = true;
+                }
             }
 
             // Regular space - collapse multiples

@@ -2,7 +2,7 @@ use crate::document::Document;
 use crate::error::{PdfError, Result};
 use crate::objects::{Dictionary, Object, ObjectId};
 use crate::text::fonts::embedding::CjkFontType;
-use crate::text::fonts::truetype::CmapSubtable;
+use crate::text::fonts::truetype::{CmapSubtable, TrueTypeFont};
 use crate::writer::{ObjectStreamConfig, ObjectStreamWriter, XRefStreamWriter};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -100,7 +100,7 @@ impl WriterConfig {
 /// only `Object::String` payloads (metadata, dict entries, array
 /// elements). The show-text `(text) Tj` payloads inside content
 /// streams take an independent path (`Op::ShowText` bytes are produced
-/// by `text::encoding::escape_show_text_literal_bytes`, which DOES
+/// by `text::encoding::encode_show_text_literal`, which DOES
 /// escape the high byte range `0x80..=0xFF` as `\NNN` octal because
 /// those payloads carry WinAnsi-encoded text whose bytes must survive
 /// 7-bit-safe intermediaries). The two helpers solve different
@@ -138,6 +138,9 @@ pub struct PdfWriter<W: Write> {
     page_ids: Vec<ObjectId>,       // page IDs for form field references
     // Configuration
     config: WriterConfig,
+    // Lazily allocated and scoped to this writer; no global compressor cache.
+    #[cfg(feature = "compression")]
+    page_compressor: Option<flate2::write::ZlibEncoder<Vec<u8>>>,
     // Characters used in document, bucketed by font name (issue #204).
     // The writer uses this to subset each custom font with only its
     // own characters — a single global set caused unused fonts to be
@@ -205,6 +208,8 @@ impl<W: Write> PdfWriter<W> {
             form_field_ids: Vec::new(),
             page_ids: Vec::new(),
             config,
+            #[cfg(feature = "compression")]
+            page_compressor: None,
             document_used_chars_by_font: std::collections::HashMap::new(),
             buffered_objects: HashMap::new(),
             compressed_object_map: HashMap::new(),
@@ -225,9 +230,7 @@ impl<W: Write> PdfWriter<W> {
         }
 
         // Store used characters for font subsetting
-        if !document.used_characters_by_font.is_empty() {
-            self.document_used_chars_by_font = document.used_characters_by_font.clone();
-        }
+        self.capture_custom_font_usage(document);
 
         #[cfg(feature = "recipient-encryption")]
         if let Some(ref recipients) = document.recipient_encryption {
@@ -530,7 +533,7 @@ impl<W: Write> PdfWriter<W> {
         self.prev_xref_offset = Some(prev_xref);
         // A source file need not end with whitespace after %%EOF.
         self.write_bytes(b"\n")?;
-        self.document_used_chars_by_font = document.used_characters_by_font.clone();
+        self.capture_custom_font_usage(document);
         let fonts = self.write_fonts(document)?;
         self.write_pages_preserving_metadata(
             document,
@@ -885,7 +888,7 @@ impl<W: Write> PdfWriter<W> {
         // large documents can grow without reshuffling the catalog.
         if let Some(page_labels) = &document.page_labels {
             let labels_id = self.allocate_object_id()?;
-            self.write_object(labels_id, Object::Dictionary(page_labels.to_dict()))?;
+            self.write_object(labels_id, Object::Dictionary(page_labels.try_to_dict()?))?;
             catalog.set("PageLabels", Object::Reference(labels_id));
         }
 
@@ -932,11 +935,9 @@ impl<W: Write> PdfWriter<W> {
         page: &crate::page::Page,
         preserved_font_map: &HashMap<String, String>,
     ) -> Result<()> {
-        let mut page_copy = page.clone();
-        // Issue #395: drive the preserved-content font rewrite from the same
-        // collision-only map used for the resource-dict rename.
-        page_copy.preserved_font_rewrite_map = preserved_font_map.clone();
-        let content = page_copy.generate_content()?;
+        // Use the same collision-only map as the resource dictionary without
+        // modifying or cloning the caller's page (including its fonts/images).
+        let content = page.generate_content_with_font_map(preserved_font_map)?;
 
         // Create stream with compression if enabled
         #[cfg(feature = "compression")]
@@ -945,13 +946,19 @@ impl<W: Write> PdfWriter<W> {
             let mut stream = Stream::new(content);
             // Only compress if config allows it
             if self.config.compress_streams {
-                stream.compress_flate()?;
+                // Resetting compressor history has a fixed cost: measurements
+                // regress for short/image-only streams and one-page documents.
+                // Retain the fresh-encoder path for those cases; reuse only for
+                // multipage documents with at least 2 KiB of page operators.
+                if self.page_ids.len() > 1 && stream.data().len() >= 2048 {
+                    stream.compress_flate_with_encoder(&mut self.page_compressor)?;
+                } else {
+                    stream.compress_flate()?;
+                }
             }
 
-            self.write_object(
-                content_id,
-                Object::Stream(stream.dictionary().clone(), stream.data().to_vec()),
-            )?;
+            let (dictionary, data) = stream.into_parts();
+            self.write_object(content_id, Object::Stream(dictionary, data))?;
         }
 
         #[cfg(not(feature = "compression"))]
@@ -1338,6 +1345,17 @@ impl<W: Write> PdfWriter<W> {
         Ok(())
     }
 
+    /// Only registered custom fonts consume these sets at serialization time.
+    /// Keep all names in Document: fonts may be registered after pages are added.
+    fn capture_custom_font_usage(&mut self, document: &Document) {
+        self.document_used_chars_by_font = document
+            .used_characters_by_font
+            .iter()
+            .filter(|(name, _)| document.has_custom_font(name))
+            .map(|(name, chars)| (name.clone(), chars.clone()))
+            .collect();
+    }
+
     fn write_fonts(&mut self, document: &Document) -> Result<HashMap<String, ObjectId>> {
         let mut font_refs = HashMap::new();
 
@@ -1457,28 +1475,25 @@ impl<W: Write> PdfWriter<W> {
         // emits raw CFF for OpenType/CFF fonts, so OpenType font files are
         // embedded with /CIDFontType0C. TrueType fonts keep the SFNT wrapper.
         // IMPORTANT: We need the ORIGINAL font for width calculations, not the subset.
-        let (font_data_to_embed, subset_glyph_mapping, original_font_for_widths) =
-            if font.data.len() > 100_000 && !used_chars.is_empty() {
-                match crate::text::fonts::truetype_subsetter::subset_font(
-                    font.data.clone(),
-                    &used_chars,
-                ) {
-                    Ok(subset_result) => (
-                        subset_result.font_data,
-                        Some(subset_result.glyph_mapping),
-                        font.clone(),
-                    ),
-                    Err(_) => {
-                        if font.data.len() < 25_000_000 {
-                            (font.data.clone(), None, font.clone())
-                        } else {
-                            (Vec::new(), None, font.clone())
-                        }
+        let (font_data_to_embed, subset_glyph_mapping) = if font.data.len() > 100_000
+            && !used_chars.is_empty()
+        {
+            match crate::text::fonts::truetype_subsetter::subset_font(
+                font.data.clone(),
+                &used_chars,
+            ) {
+                Ok(subset_result) => (subset_result.font_data, Some(subset_result.glyph_mapping)),
+                Err(_) => {
+                    if font.data.len() < 25_000_000 {
+                        (font.data.clone(), None)
+                    } else {
+                        (Vec::new(), None)
                     }
                 }
-            } else {
-                (font.data.clone(), None, font.clone())
-            };
+            }
+        } else {
+            (font.data.clone(), None)
+        };
 
         if !font_data_to_embed.is_empty() {
             // Build the initial font-file dictionary carrying the format-specific
@@ -1580,18 +1595,24 @@ impl<W: Write> PdfWriter<W> {
 
         cid_font.set("FontDescriptor", Object::Reference(descriptor_id));
 
-        // Calculate a better default width based on font metrics
-        let default_width = self.calculate_default_width(font);
+        // Both width calculations use original glyph IDs, not subset IDs.
+        // Keep the parsed data local so it is released before writing the maps.
+        let (default_width, w_array) = {
+            let parsed = TrueTypeFont::parse(font.data.clone()).ok();
+            let cmaps = parsed.as_ref().and_then(|font| font.parse_cmap().ok());
+            let cmap = cmaps
+                .as_deref()
+                .and_then(CmapSubtable::select_best_or_first);
+            let widths = parsed
+                .as_ref()
+                .zip(cmap)
+                .and_then(|(font, cmap)| font.get_glyph_widths(&cmap.mappings).ok());
+            (
+                Self::default_width_from_widths(widths.as_ref()),
+                self.generate_width_array(cmap.zip(widths.as_ref()), subset_glyph_mapping.as_ref()),
+            )
+        };
         cid_font.set("DW", Object::Integer(default_width));
-
-        // Generate proper width array from font metrics
-        // IMPORTANT: Use the ORIGINAL font for width calculations, not the subset
-        // But pass the subset mapping to know which characters we're using
-        let w_array = self.generate_width_array(
-            &original_font_for_widths,
-            default_width,
-            subset_glyph_mapping.as_ref(),
-        );
         cid_font.set("W", Object::Array(w_array));
 
         // CIDToGIDMap - Only required for CIDFontType2 (TrueType)
@@ -1877,130 +1898,104 @@ impl<W: Write> PdfWriter<W> {
         Ok(font_id)
     }
 
-    /// Calculate default width based on common characters
+    /// Calculate default width based on common characters.
     fn calculate_default_width(&self, font: &crate::fonts::Font) -> i64 {
-        use crate::text::fonts::truetype::TrueTypeFont;
+        let parsed = TrueTypeFont::parse(font.data.clone()).ok();
+        let cmaps = parsed.as_ref().and_then(|font| font.parse_cmap().ok());
+        let widths = parsed
+            .as_ref()
+            .zip(
+                cmaps
+                    .as_deref()
+                    .and_then(CmapSubtable::select_best_or_first),
+            )
+            .and_then(|(font, cmap)| font.get_glyph_widths(&cmap.mappings).ok());
+        Self::default_width_from_widths(widths.as_ref())
+    }
 
-        // Try to calculate from actual font metrics
-        if let Ok(tt_font) = TrueTypeFont::parse(font.data.clone()) {
-            if let Ok(cmap_tables) = tt_font.parse_cmap() {
-                if let Some(cmap) = CmapSubtable::select_best_or_first(&cmap_tables) {
-                    if let Ok(widths) = tt_font.get_glyph_widths(&cmap.mappings) {
-                        // NOTE: get_glyph_widths already returns widths in PDF units (1000 per em)
-
-                        // Calculate average width of common Latin characters
-                        let common_chars =
-                            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
-                        let mut total_width = 0;
-                        let mut count = 0;
-
-                        for ch in common_chars.chars() {
-                            let unicode = ch as u32;
-                            if let Some(&pdf_width) = widths.get(&unicode) {
-                                total_width += pdf_width as i64;
-                                count += 1;
-                            }
-                        }
-
-                        if count > 0 {
-                            return total_width / count;
-                        }
-                    }
+    fn default_width_from_widths(widths: Option<&HashMap<u32, u16>>) -> i64 {
+        if let Some(widths) = widths {
+            let common_chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
+            let mut total_width = 0;
+            let mut count = 0;
+            for ch in common_chars.chars() {
+                if let Some(&pdf_width) = widths.get(&(ch as u32)) {
+                    total_width += pdf_width as i64;
+                    count += 1;
                 }
             }
+            if count > 0 {
+                return total_width / count;
+            }
         }
-
-        // Fallback default if we can't calculate
         500
     }
 
-    /// Generate width array for CID font
+    /// Generate width array for CID font.
     fn generate_width_array(
         &self,
-        font: &crate::fonts::Font,
-        _default_width: i64,
+        metrics: Option<(&CmapSubtable, &HashMap<u32, u16>)>,
         subset_mapping: Option<&HashMap<u32, u16>>,
     ) -> Vec<Object> {
-        use crate::text::fonts::truetype::TrueTypeFont;
-
         let mut w_array = Vec::new();
-
-        // Try to get actual glyph widths from the font
-        if let Ok(tt_font) = TrueTypeFont::parse(font.data.clone()) {
-            // IMPORTANT: Always use ORIGINAL mappings for width calculation
-            // The subset_mapping has NEW GlyphIDs which don't correspond to the right glyphs
-            // in the original font's width table
-            let char_to_glyph = {
-                // Parse cmap to get original mappings
-                if let Ok(cmap_tables) = tt_font.parse_cmap() {
-                    if let Some(cmap) = CmapSubtable::select_best_or_first(&cmap_tables) {
-                        // If we have subset_mapping, filter to only include used characters
-                        if let Some(subset_map) = subset_mapping {
-                            let mut filtered = HashMap::new();
-                            for unicode in subset_map.keys() {
-                                // Get the ORIGINAL GlyphID for this Unicode
-                                if let Some(&orig_glyph) = cmap.mappings.get(unicode) {
-                                    filtered.insert(*unicode, orig_glyph);
-                                }
-                            }
-                            filtered
-                        } else {
-                            cmap.mappings.clone()
-                        }
-                    } else {
-                        HashMap::new()
-                    }
-                } else {
-                    HashMap::new()
-                }
+        if let Some((cmap, widths)) = metrics {
+            // No selected mappings requires fallback; a successful empty width
+            // result for a nonempty selection must instead emit an empty /W.
+            let has_mapped_characters = if let Some(subset) = subset_mapping {
+                subset
+                    .keys()
+                    .any(|unicode| cmap.mappings.contains_key(unicode))
+            } else {
+                !cmap.mappings.is_empty()
             };
+            if has_mapped_characters {
+                // Widths were computed using original glyph IDs. Subset
+                // values are remapped IDs; only its Unicode keys matter here.
+                let mut sorted_chars: Vec<_> = if let Some(subset) = subset_mapping {
+                    subset
+                        .keys()
+                        .filter_map(|unicode| widths.get_key_value(unicode))
+                        .collect()
+                } else {
+                    widths.iter().collect()
+                };
+                sorted_chars.sort_by_key(|(unicode, _)| *unicode);
 
-            if !char_to_glyph.is_empty() {
-                // Get actual widths from the font
-                if let Ok(widths) = tt_font.get_glyph_widths(&char_to_glyph) {
-                    // NOTE: get_glyph_widths already returns widths scaled to PDF units (1000 per em)
-                    // So we DON'T need to scale them again here
+                let mut i = 0;
+                while i < sorted_chars.len() {
+                    let start_unicode = *sorted_chars[i].0;
+                    // Width is already in PDF units from get_glyph_widths
+                    let pdf_width = *sorted_chars[i].1 as i64;
 
-                    // Group consecutive characters with same width for efficiency
-                    let mut sorted_chars: Vec<_> = widths.iter().collect();
-                    sorted_chars.sort_by_key(|(unicode, _)| *unicode);
-
-                    let mut i = 0;
-                    while i < sorted_chars.len() {
-                        let start_unicode = *sorted_chars[i].0;
-                        // Width is already in PDF units from get_glyph_widths
-                        let pdf_width = *sorted_chars[i].1 as i64;
-
-                        // Find consecutive characters with same width
-                        let mut end_unicode = start_unicode;
-                        let mut j = i + 1;
-                        while j < sorted_chars.len() && *sorted_chars[j].0 == end_unicode + 1 {
-                            let next_pdf_width = *sorted_chars[j].1 as i64;
-                            if next_pdf_width == pdf_width {
-                                end_unicode = *sorted_chars[j].0;
-                                j += 1;
-                            } else {
-                                break;
-                            }
-                        }
-
-                        // Add to W array
-                        if start_unicode == end_unicode {
-                            // Single character
-                            w_array.push(Object::Integer(start_unicode as i64));
-                            w_array.push(Object::Array(vec![Object::Integer(pdf_width)]));
+                    // Find consecutive characters with same width
+                    let mut end_unicode = start_unicode;
+                    let mut j = i + 1;
+                    while j < sorted_chars.len() && *sorted_chars[j].0 == end_unicode + 1 {
+                        let next_pdf_width = *sorted_chars[j].1 as i64;
+                        if next_pdf_width == pdf_width {
+                            end_unicode = *sorted_chars[j].0;
+                            j += 1;
                         } else {
-                            // Range of characters
-                            w_array.push(Object::Integer(start_unicode as i64));
-                            w_array.push(Object::Integer(end_unicode as i64));
-                            w_array.push(Object::Integer(pdf_width));
+                            break;
                         }
-
-                        i = j;
                     }
 
-                    return w_array;
+                    // Add to W array
+                    if start_unicode == end_unicode {
+                        // Single character
+                        w_array.push(Object::Integer(start_unicode as i64));
+                        w_array.push(Object::Array(vec![Object::Integer(pdf_width)]));
+                    } else {
+                        // Range of characters
+                        w_array.push(Object::Integer(start_unicode as i64));
+                        w_array.push(Object::Integer(end_unicode as i64));
+                        w_array.push(Object::Integer(pdf_width));
+                    }
+
+                    i = j;
                 }
+
+                return w_array;
             }
         }
 
@@ -2337,6 +2332,26 @@ impl<W: Write> PdfWriter<W> {
         self.write_pages_preserving_metadata(document, font_refs, &[])
     }
 
+    /// Keep every reserved standard name available to untyped Raw operators.
+    /// Custom/CID registrations retain precedence over the injected Type1 stubs.
+    fn page_font_resources(font_refs: &HashMap<String, ObjectId>) -> Dictionary {
+        let mut fonts = Dictionary::with_capacity(
+            crate::writer::INJECTED_BASE_FONT_KEYS.len() + font_refs.len(),
+        );
+        for name in crate::writer::INJECTED_BASE_FONT_KEYS {
+            let mut font = Dictionary::with_capacity(4);
+            font.set("Type", Object::Name("Font".to_string()));
+            font.set("Subtype", Object::Name("Type1".to_string()));
+            font.set("BaseFont", Object::Name(name.to_string()));
+            font.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
+            fonts.set(name, Object::Dictionary(font));
+        }
+        for (name, id) in font_refs {
+            fonts.set(name, Object::Reference(*id));
+        }
+        fonts
+    }
+
     fn write_pages_preserving_metadata(
         &mut self,
         document: &Document,
@@ -2380,6 +2395,23 @@ impl<W: Write> PdfWriter<W> {
             .map(Self::struct_parent_keys)
             .unwrap_or_default();
 
+        // Share only when at least two pages can reuse the dictionary unchanged.
+        // Keep this state local to this write: object IDs belong to one output.
+        let shared_font_resources = if document
+            .pages
+            .iter()
+            .filter(|page| page.get_preserved_resources().is_none())
+            .take(2)
+            .count()
+            == 2
+        {
+            let id = self.allocate_object_id()?;
+            self.write_object(id, Object::Dictionary(Self::page_font_resources(font_refs)))?;
+            Some(id)
+        } else {
+            None
+        };
+
         // Write individual pages with font references
         for (i, page) in document.pages.iter().enumerate() {
             let page_id = page_ids[i];
@@ -2397,6 +2429,7 @@ impl<W: Write> PdfWriter<W> {
                 page,
                 struct_parent_keys.get(&i).copied(),
                 font_refs,
+                shared_font_resources,
                 &preserved_font_map,
                 originals.get(i).map(|(_, dict)| dict),
             )?;
@@ -2424,6 +2457,7 @@ impl<W: Write> PdfWriter<W> {
         page: &crate::page::Page,
         struct_parent_key: Option<i64>,
         font_refs: &HashMap<String, ObjectId>,
+        shared_font_resources: Option<ObjectId>,
         preserved_font_map: &HashMap<String, String>,
         original: Option<&Dictionary>,
     ) -> Result<()> {
@@ -2470,120 +2504,13 @@ impl<W: Write> PdfWriter<W> {
             Dictionary::new()
         };
 
-        // Add font resources
-        let mut font_dict = Dictionary::new();
-
-        // Add ALL standard PDF fonts (Type1) with WinAnsiEncoding
-        // This fixes the text rendering issue in dashboards where HelveticaBold was missing
-
-        // Helvetica family
-        let mut helvetica_dict = Dictionary::new();
-        helvetica_dict.set("Type", Object::Name("Font".to_string()));
-        helvetica_dict.set("Subtype", Object::Name("Type1".to_string()));
-        helvetica_dict.set("BaseFont", Object::Name("Helvetica".to_string()));
-        helvetica_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set("Helvetica", Object::Dictionary(helvetica_dict));
-
-        let mut helvetica_bold_dict = Dictionary::new();
-        helvetica_bold_dict.set("Type", Object::Name("Font".to_string()));
-        helvetica_bold_dict.set("Subtype", Object::Name("Type1".to_string()));
-        helvetica_bold_dict.set("BaseFont", Object::Name("Helvetica-Bold".to_string()));
-        helvetica_bold_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set("Helvetica-Bold", Object::Dictionary(helvetica_bold_dict));
-
-        let mut helvetica_oblique_dict = Dictionary::new();
-        helvetica_oblique_dict.set("Type", Object::Name("Font".to_string()));
-        helvetica_oblique_dict.set("Subtype", Object::Name("Type1".to_string()));
-        helvetica_oblique_dict.set("BaseFont", Object::Name("Helvetica-Oblique".to_string()));
-        helvetica_oblique_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set(
-            "Helvetica-Oblique",
-            Object::Dictionary(helvetica_oblique_dict),
-        );
-
-        let mut helvetica_bold_oblique_dict = Dictionary::new();
-        helvetica_bold_oblique_dict.set("Type", Object::Name("Font".to_string()));
-        helvetica_bold_oblique_dict.set("Subtype", Object::Name("Type1".to_string()));
-        helvetica_bold_oblique_dict.set(
-            "BaseFont",
-            Object::Name("Helvetica-BoldOblique".to_string()),
-        );
-        helvetica_bold_oblique_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set(
-            "Helvetica-BoldOblique",
-            Object::Dictionary(helvetica_bold_oblique_dict),
-        );
-
-        // Times family
-        let mut times_dict = Dictionary::new();
-        times_dict.set("Type", Object::Name("Font".to_string()));
-        times_dict.set("Subtype", Object::Name("Type1".to_string()));
-        times_dict.set("BaseFont", Object::Name("Times-Roman".to_string()));
-        times_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set("Times-Roman", Object::Dictionary(times_dict));
-
-        let mut times_bold_dict = Dictionary::new();
-        times_bold_dict.set("Type", Object::Name("Font".to_string()));
-        times_bold_dict.set("Subtype", Object::Name("Type1".to_string()));
-        times_bold_dict.set("BaseFont", Object::Name("Times-Bold".to_string()));
-        times_bold_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set("Times-Bold", Object::Dictionary(times_bold_dict));
-
-        let mut times_italic_dict = Dictionary::new();
-        times_italic_dict.set("Type", Object::Name("Font".to_string()));
-        times_italic_dict.set("Subtype", Object::Name("Type1".to_string()));
-        times_italic_dict.set("BaseFont", Object::Name("Times-Italic".to_string()));
-        times_italic_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set("Times-Italic", Object::Dictionary(times_italic_dict));
-
-        let mut times_bold_italic_dict = Dictionary::new();
-        times_bold_italic_dict.set("Type", Object::Name("Font".to_string()));
-        times_bold_italic_dict.set("Subtype", Object::Name("Type1".to_string()));
-        times_bold_italic_dict.set("BaseFont", Object::Name("Times-BoldItalic".to_string()));
-        times_bold_italic_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set(
-            "Times-BoldItalic",
-            Object::Dictionary(times_bold_italic_dict),
-        );
-
-        // Courier family
-        let mut courier_dict = Dictionary::new();
-        courier_dict.set("Type", Object::Name("Font".to_string()));
-        courier_dict.set("Subtype", Object::Name("Type1".to_string()));
-        courier_dict.set("BaseFont", Object::Name("Courier".to_string()));
-        courier_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set("Courier", Object::Dictionary(courier_dict));
-
-        let mut courier_bold_dict = Dictionary::new();
-        courier_bold_dict.set("Type", Object::Name("Font".to_string()));
-        courier_bold_dict.set("Subtype", Object::Name("Type1".to_string()));
-        courier_bold_dict.set("BaseFont", Object::Name("Courier-Bold".to_string()));
-        courier_bold_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set("Courier-Bold", Object::Dictionary(courier_bold_dict));
-
-        let mut courier_oblique_dict = Dictionary::new();
-        courier_oblique_dict.set("Type", Object::Name("Font".to_string()));
-        courier_oblique_dict.set("Subtype", Object::Name("Type1".to_string()));
-        courier_oblique_dict.set("BaseFont", Object::Name("Courier-Oblique".to_string()));
-        courier_oblique_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set("Courier-Oblique", Object::Dictionary(courier_oblique_dict));
-
-        let mut courier_bold_oblique_dict = Dictionary::new();
-        courier_bold_oblique_dict.set("Type", Object::Name("Font".to_string()));
-        courier_bold_oblique_dict.set("Subtype", Object::Name("Type1".to_string()));
-        courier_bold_oblique_dict.set("BaseFont", Object::Name("Courier-BoldOblique".to_string()));
-        courier_bold_oblique_dict.set("Encoding", Object::Name("WinAnsiEncoding".to_string()));
-        font_dict.set(
-            "Courier-BoldOblique",
-            Object::Dictionary(courier_bold_oblique_dict),
-        );
-
-        // Add custom fonts (Type0 fonts for Unicode support)
-        for (font_name, font_id) in font_refs {
-            font_dict.set(font_name, Object::Reference(*font_id));
-        }
-
-        resources.set("Font", Object::Dictionary(font_dict));
+        // Imported resources need a private dictionary for collision-aware merging.
+        // Ordinary pages can reference the immutable document-wide dictionary.
+        let fonts = match shared_font_resources {
+            Some(id) if page.get_preserved_resources().is_none() => Object::Reference(id),
+            _ => Object::Dictionary(Self::page_font_resources(font_refs)),
+        };
+        resources.set("Font", fonts);
 
         // Add images and Form XObjects as XObjects
         let has_images = !page.images().is_empty();
@@ -3046,6 +2973,34 @@ impl<W: Write> PdfWriter<W> {
                 annot_dict.set("AP", Object::Dictionary(updated_ap));
             }
 
+            // Attachment payloads must be indirect EmbeddedFile streams, not
+            // inline dictionaries. Preserve an explicitly supplied /UF mapping;
+            // otherwise both filename variants refer to the same payload.
+            if let Some(Object::Dictionary(spec)) = annot_dict.get("FS") {
+                if let Some(Object::Dictionary(embedded)) = spec.get("EF") {
+                    for (_, file) in embedded.iter() {
+                        if let Object::Stream(dictionary, _) = file {
+                            if let Some(Object::Name(mime)) = dictionary.get("Subtype") {
+                                if mime.contains('\0') || mime.contains("#00") {
+                                    return Err(PdfError::InvalidOperation(
+                                        "attachment MIME name cannot contain NUL".into(),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    let mut embedded = self.externalize_streams_in_dict(embedded)?;
+                    if embedded.get("UF").is_none() {
+                        if let Some(reference @ Object::Reference(_)) = embedded.get("F") {
+                            embedded.set("UF", reference.clone());
+                        }
+                    }
+                    let mut spec = spec.clone();
+                    spec.set("EF", Object::Dictionary(embedded));
+                    annot_dict.set("FS", Object::Dictionary(spec));
+                }
+            }
+
             self.write_object(annot_id, Object::Dictionary(annot_dict))?;
             annot_refs.push(Object::Reference(annot_id));
 
@@ -3093,6 +3048,8 @@ impl PdfWriter<BufWriter<std::fs::File>> {
             form_field_ids: Vec::new(),
             page_ids: Vec::new(),
             config: WriterConfig::default(),
+            #[cfg(feature = "compression")]
+            page_compressor: None,
             document_used_chars_by_font: std::collections::HashMap::new(),
             buffered_objects: HashMap::new(),
             compressed_object_map: HashMap::new(),
@@ -3494,8 +3451,7 @@ impl<W: Write> PdfWriter<W> {
         self.xref_positions.insert(id, self.current_position);
 
         // Pre-format header to count exact bytes once
-        let header = format!("{} {} obj\n", id.number(), id.generation());
-        self.write_bytes(header.as_bytes())?;
+        self.write_formatted(format_args!("{} {} obj\n", id.number(), id.generation()))?;
 
         self.write_object_value(&object)?;
 
@@ -3507,13 +3463,8 @@ impl<W: Write> PdfWriter<W> {
         match object {
             Object::Null => self.write_bytes(b"null")?,
             Object::Boolean(b) => self.write_bytes(if *b { b"true" } else { b"false" })?,
-            Object::Integer(i) => self.write_bytes(i.to_string().as_bytes())?,
-            Object::Real(f) => self.write_bytes(
-                format!("{f:.6}")
-                    .trim_end_matches('0')
-                    .trim_end_matches('.')
-                    .as_bytes(),
-            )?,
+            Object::Integer(i) => self.write_formatted(format_args!("{i}"))?,
+            Object::Real(f) => self.write_bytes(format_real(*f, &mut [0; 384])?)?,
             Object::String(s) => {
                 // ISO 32000-1 §7.3.4.2: inside a literal string, the
                 // characters `\`, `(` and `)` MUST be escaped (as `\\`,
@@ -3531,7 +3482,7 @@ impl<W: Write> PdfWriter<W> {
                 // Write as PDF hex string <AABB...> for byte-perfect binary data
                 self.write_bytes(b"<")?;
                 for byte in bytes {
-                    self.write_bytes(format!("{byte:02X}").as_bytes())?;
+                    self.write_bytes(&hex_byte(*byte))?;
                 }
                 self.write_bytes(b">")?;
             }
@@ -3580,8 +3531,7 @@ impl<W: Write> PdfWriter<W> {
                 self.write_bytes(b"\nendstream")?;
             }
             Object::Reference(id) => {
-                let ref_str = format!("{} {} R", id.number(), id.generation());
-                self.write_bytes(ref_str.as_bytes())?;
+                self.write_formatted(format_args!("{} {} R", id.number(), id.generation()))?;
             }
         }
         Ok(())
@@ -3592,13 +3542,8 @@ impl<W: Write> PdfWriter<W> {
         match object {
             Object::Null => buffer.extend_from_slice(b"null"),
             Object::Boolean(b) => buffer.extend_from_slice(if *b { b"true" } else { b"false" }),
-            Object::Integer(i) => buffer.extend_from_slice(i.to_string().as_bytes()),
-            Object::Real(f) => buffer.extend_from_slice(
-                format!("{f:.6}")
-                    .trim_end_matches('0')
-                    .trim_end_matches('.')
-                    .as_bytes(),
-            ),
+            Object::Integer(i) => write!(buffer, "{i}")?,
+            Object::Real(f) => buffer.extend_from_slice(format_real(*f, &mut [0; 384])?),
             Object::String(s) => {
                 // Same escape rules as the streaming `write_object_value`
                 // path — see ISO 32000-1 §7.3.4.2.
@@ -3609,7 +3554,7 @@ impl<W: Write> PdfWriter<W> {
             Object::ByteString(bytes) => {
                 buffer.push(b'<');
                 for byte in bytes {
-                    buffer.extend_from_slice(format!("{byte:02X}").as_bytes());
+                    buffer.extend_from_slice(&hex_byte(*byte));
                 }
                 buffer.push(b'>');
             }
@@ -3649,8 +3594,7 @@ impl<W: Write> PdfWriter<W> {
                 ));
             }
             Object::Reference(id) => {
-                let ref_str = format!("{} {} R", id.number(), id.generation());
-                buffer.extend_from_slice(ref_str.as_bytes());
+                write!(buffer, "{} {} R", id.number(), id.generation())?;
             }
         }
         Ok(())
@@ -3684,7 +3628,8 @@ impl<W: Write> PdfWriter<W> {
 
         // Write each object stream to the PDF
         for mut stream in streams {
-            let stream_id = stream.stream_id;
+            let stream_id = self.allocate_object_id()?;
+            stream.stream_id = stream_id;
 
             // Generate compressed stream data
             let compressed_data = stream.generate_stream_data(6)?;
@@ -4032,6 +3977,16 @@ impl<W: Write> PdfWriter<W> {
         Ok(())
     }
 
+    /// Stack storage suffices for the bounded integers and references at these
+    /// call sites. Position accounting still goes through write_bytes.
+    fn write_formatted(&mut self, args: std::fmt::Arguments<'_>) -> Result<()> {
+        let mut storage = [0; 64];
+        let mut cursor = std::io::Cursor::new(storage.as_mut_slice());
+        cursor.write_fmt(args)?;
+        let len = cursor.position() as usize;
+        self.write_bytes(&storage[..len])
+    }
+
     fn write_bytes(&mut self, data: &[u8]) -> Result<()> {
         self.writer.write_all(data)?;
         self.current_position += data.len() as u64;
@@ -4200,6 +4155,27 @@ fn format_pdf_date(date: DateTime<Utc>) -> String {
 
     // For UTC, the offset is always +00'00
     format!("{formatted}+00'00")
+}
+
+/// Preserve Rust's fixed-six-decimal formatting and historical trimming,
+/// including negative zero and non-finite values. Even f64::MAX needs fewer
+/// than 384 bytes with sign, decimal point and six fractional digits.
+fn format_real(value: f64, storage: &mut [u8; 384]) -> Result<&[u8]> {
+    let mut cursor = std::io::Cursor::new(storage.as_mut_slice());
+    write!(cursor, "{value:.6}")?;
+    let mut len = cursor.position() as usize;
+    while len > 0 && storage[len - 1] == b'0' {
+        len -= 1;
+    }
+    if len > 0 && storage[len - 1] == b'.' {
+        len -= 1;
+    }
+    Ok(&storage[..len])
+}
+
+fn hex_byte(value: u8) -> [u8; 2] {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    [DIGITS[(value >> 4) as usize], DIGITS[(value & 15) as usize]]
 }
 
 #[cfg(test)]

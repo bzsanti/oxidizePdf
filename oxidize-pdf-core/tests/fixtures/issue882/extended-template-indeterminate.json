@@ -1,0 +1,70 @@
+{
+  "source": "ITU-T T.88 (2018) Figures 3(b)/50, Tables 2/5, 7.4.6.3",
+  "method": "One context-0 decision from the external ITU 2018 MQ encoder",
+  "oracle": "ITU MQ encoder calibrated against Annex H.2",
+  "reference_source_sha256": "2d791097946adbfd3dbc210ed9a0055a9d8367c2a9db7626959b32105c0054f0",
+  "generator": "scripts/jbig2/generate_extended_template.py",
+  "at_pairs": [
+    [
+      -2,
+      0
+    ],
+    [
+      0,
+      -2
+    ],
+    [
+      -2,
+      -1
+    ],
+    [
+      -1,
+      -2
+    ],
+    [
+      1,
+      -2
+    ],
+    [
+      2,
+      -1
+    ],
+    [
+      -3,
+      0
+    ],
+    [
+      -4,
+      0
+    ],
+    [
+      2,
+      -2
+    ],
+    [
+      3,
+      -1
+    ],
+    [
+      -2,
+      -2
+    ],
+    [
+      -3,
+      -1
+    ]
+  ],
+  "header_resolution": "12 pairs / 24 bytes; Figure 50, Tables 2/5, and ITU sample software agree",
+  "encoded_hex": "ff7fffac",
+  "encoded_sha256": "72d0e69c6a6d06fa24ba5fa6ba5d8b0a4205bf5033aac19aa7b37097545af41f",
+  "expected_dimensions": [
+    1,
+    1
+  ],
+  "expected_native_hex": "80",
+  "sha256": {
+    "globals": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "page": "7114f6d31d4b6c8b4cddfd6bbeb916ec0bf7558a8fb6a83fffa6966d5dc72e04"
+  },
+  "expected_pdf_hex": "7f"
+}

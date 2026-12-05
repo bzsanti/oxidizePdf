@@ -359,12 +359,69 @@ impl PreparedSignature {
     }
 }
 
+/// Options for an external RFC 3161 document timestamp. The caller owns token
+/// acquisition, message-imprint validation, trust and renewal policy.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocumentTimestampOptions {
+    /// Existing empty signature field or a new invisible field.
+    pub target: SignatureTarget,
+    /// Reserved DER token capacity in bytes (same bounds as CMS signing).
+    pub placeholder_bytes: usize,
+}
+
+impl DocumentTimestampOptions {
+    /// Prepare a new invisible field on the first page.
+    pub fn invisible(field_name: impl Into<String>) -> Self {
+        let options = SignaturePreparationOptions::invisible(field_name);
+        Self {
+            target: options.target,
+            placeholder_bytes: options.placeholder_bytes,
+        }
+    }
+
+    /// Use an existing empty signature field whose widgets all have zero rectangles.
+    pub fn existing(field_name: impl Into<String>) -> Self {
+        let options = SignaturePreparationOptions::existing(field_name);
+        Self {
+            target: options.target,
+            placeholder_bytes: options.placeholder_bytes,
+        }
+    }
+}
+
+/// Prepare `/Type /DocTimeStamp`, `/SubFilter /ETSI.RFC3161` with engine-owned
+/// ByteRange/Contents. Digest [`PreparedSignature::bytes_to_digest`] externally,
+/// obtain a timestamp token for that digest and pass its DER ContentInfo to
+/// [`PreparedSignature::finalize`]. Finalization checks only envelope/capacity,
+/// not RFC 3161 semantics, message imprint, trust or cryptographic validity.
+///
+/// Encryption and applicable FieldMDP locks are rejected. The dedicated invisible
+/// timestamp update is permitted under MDP P=1/P=2/P=3; this does not exempt
+/// approval signatures or arbitrary content and catalog edits. Every existing widget must have a valid
+/// zero rectangle, including widgets other than the selected one.
+pub fn prepare_document_timestamp(
+    base: &[u8],
+    options: &DocumentTimestampOptions,
+) -> SignatureResult<PreparedSignature> {
+    let rect = match &options.target {
+        SignatureTarget::New { rect, .. } | SignatureTarget::Existing { rect, .. } => rect,
+    };
+    if rect.is_some() {
+        return Err(invalid("document timestamps must be invisible"));
+    }
+    let mut signing = SignaturePreparationOptions::invisible("timestamp");
+    signing.target = options.target.clone();
+    signing.placeholder_bytes = options.placeholder_bytes;
+    signing.sub_filter = "ETSI.RFC3161".into();
+    prepare_incremental_signature_inner(base, &signing, None, true)
+}
+
 /// Prepare an incremental revision for an external CMS signer.
 pub fn prepare_incremental_signature(
     base: &[u8],
     options: &SignaturePreparationOptions,
 ) -> SignatureResult<PreparedSignature> {
-    prepare_incremental_signature_inner(base, options, None)
+    prepare_incremental_signature_inner(base, options, None, false)
 }
 
 /// Prepare an incremental revision with generated visible signature artwork.
@@ -377,13 +434,14 @@ pub fn prepare_incremental_signature_with_appearance(
     options: &SignaturePreparationOptions,
     appearance: &SignatureAppearance,
 ) -> SignatureResult<PreparedSignature> {
-    prepare_incremental_signature_inner(base, options, Some(appearance))
+    prepare_incremental_signature_inner(base, options, Some(appearance), false)
 }
 
 fn prepare_incremental_signature_inner(
     base: &[u8],
     options: &SignaturePreparationOptions,
     appearance: Option<&SignatureAppearance>,
+    document_timestamp: bool,
 ) -> SignatureResult<PreparedSignature> {
     let layout = validate_options(options, appearance)?;
     let mut reader =
@@ -397,7 +455,12 @@ fn prepare_incremental_signature_inner(
         .catalog()
         .map_err(|error| invalid(error.to_string()))?
         .clone();
-    ensure_modification_allowed(&mut reader, &catalog, IncrementalModification::AddSignature)?;
+    let modification = if document_timestamp {
+        IncrementalModification::DocumentTimestamp
+    } else {
+        IncrementalModification::AddSignature
+    };
+    ensure_modification_allowed(&mut reader, &catalog, modification)?;
     let target = &options.target;
     let target_field_name = match target {
         SignatureTarget::Existing { field_name, .. } | SignatureTarget::New { field_name, .. } => {
@@ -408,6 +471,9 @@ fn prepare_incremental_signature_inner(
     let mut update = IncrementalUpdate::from_base(base)?;
     let signature_id = update.allocate_id()?;
     let mut signature = signature_dictionary(options);
+    if document_timestamp {
+        signature.insert("Type".into(), name("DocTimeStamp"));
+    }
     signature.insert(
         "ByteRange".to_string(),
         PdfObject::Array(PdfArray(vec![
@@ -438,6 +504,9 @@ fn prepare_incremental_signature_inner(
                 .ok_or_else(|| invalid("signature field is not a dictionary"))?;
             if dictionary.contains_key("V") {
                 return Err(invalid("selected signature field is already signed"));
+            }
+            if document_timestamp {
+                ensure_timestamp_widgets_invisible(&mut reader, field, *widget_index)?;
             }
             dictionary.insert("V".to_string(), reference(signature_id));
             if rect.is_some() {
@@ -907,6 +976,58 @@ fn select_widget(
     Ok(widget)
 }
 
+/// The timestamp value belongs to the field, so every associated widget must
+/// remain invisible regardless of which widget the caller selected.
+fn ensure_timestamp_widgets_invisible(
+    reader: &mut PdfReader<Cursor<&[u8]>>,
+    field: (u32, u16),
+    widget_index: Option<usize>,
+) -> SignatureResult<()> {
+    // Preserve the target-selection contract, including out-of-range indices.
+    let selected = select_widget(reader, field, widget_index)?;
+    let dictionary = resolve_dictionary(reader, &reference(field), "timestamp field")?;
+    let mut widgets = vec![selected];
+    if dictionary
+        .get("Subtype")
+        .and_then(PdfObject::as_name)
+        .is_some_and(|name| name.0 == "Widget")
+        && selected != field
+    {
+        widgets.push(field);
+    }
+    if let Some(kids) = dictionary.get("Kids") {
+        for child in resolve_array(reader, kids, "timestamp field /Kids")? {
+            let child = child
+                .as_reference()
+                .ok_or_else(|| invalid("timestamp widgets must be indirect references"))?;
+            if child != selected {
+                widgets.push(child);
+            }
+        }
+    }
+    for widget in widgets {
+        let widget = resolve_dictionary(reader, &reference(widget), "timestamp widget")?;
+        if widget
+            .get("Subtype")
+            .and_then(PdfObject::as_name)
+            .is_none_or(|name| name.0 != "Widget")
+            || widget.contains_key("Kids")
+        {
+            return Err(invalid(
+                "timestamp field children must be widget annotations",
+            ));
+        }
+        let rect = widget
+            .get("Rect")
+            .ok_or_else(|| invalid("timestamp widget requires a zero rectangle"))?;
+        let rect = resolve_array(reader, rect, "timestamp widget /Rect")?;
+        if rect.len() != 4 || rect.iter().any(|value| value.as_real() != Some(0.0)) {
+            return Err(invalid("every timestamp widget must have a zero rectangle"));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug)]
 struct NamedField {
     id: (u32, u16),
@@ -975,110 +1096,8 @@ pub(super) fn ensure_fieldmdp_allows_signature(
     reader: &mut PdfReader<Cursor<&[u8]>>,
     target: &str,
 ) -> SignatureResult<()> {
-    for id in reader.object_references() {
-        // Match DocMDP discovery: an unreferenced classic xref entry at byte
-        // zero is not an object and cannot establish a FieldMDP policy.
-        if reader.object_storage_offset(id.0) == Some(0) {
-            continue;
-        }
-        let object = reader
-            .get_object(id.0, id.1)
-            .map_err(|error| invalid(format!("inspect FieldMDP signature: {error}")))?
-            .clone();
-        let Some(signature) = object.as_dict() else {
-            continue;
-        };
-        if signature.get_type() != Some("Sig")
-            || !signature.contains_key("ByteRange")
-            || !signature.contains_key("Contents")
-        {
-            continue;
-        }
-        ensure_signature_definition_is_covered(reader, id, signature)?;
-        let Some(references) = signature.get("Reference") else {
-            continue;
-        };
-        for transform in resolve_array(reader, references, "signature /Reference")? {
-            let transform = resolve_dictionary(reader, &transform, "FieldMDP transform")?;
-            if transform
-                .get("TransformMethod")
-                .and_then(PdfObject::as_name)
-                .is_none_or(|method| method.0 != "FieldMDP")
-            {
-                continue;
-            }
-            let params = transform
-                .get("TransformParams")
-                .ok_or_else(|| invalid("FieldMDP transform has no /TransformParams"))?;
-            let params = resolve_dictionary(reader, params, "FieldMDP /TransformParams")?;
-            let action = params
-                .get("Action")
-                .and_then(PdfObject::as_name)
-                .ok_or_else(|| invalid("FieldMDP /TransformParams requires /Action"))?;
-            let fields = match params.get("Fields") {
-                None => Vec::new(),
-                Some(value) => resolve_array(reader, value, "FieldMDP /Fields")?
-                    .into_iter()
-                    .map(|field| {
-                        field
-                            .as_string()
-                            .map(|value| value.to_text())
-                            .ok_or_else(|| invalid("FieldMDP /Fields must contain strings"))
-                    })
-                    .collect::<SignatureResult<Vec<_>>>()?,
-            };
-            let locked = match action.0.as_str() {
-                "All" if fields.is_empty() => true,
-                "Include" => fields.iter().any(|field| field == target),
-                "Exclude" => !fields.iter().any(|field| field == target),
-                "All" => return Err(invalid("FieldMDP /All must not specify /Fields")),
-                other => return Err(invalid(format!("unsupported FieldMDP action /{other}"))),
-            };
-            if locked {
-                return Err(invalid(format!(
-                    "FieldMDP locks signature field {target:?}"
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn ensure_signature_definition_is_covered(
-    reader: &PdfReader<Cursor<&[u8]>>,
-    id: (u32, u16),
-    signature: &PdfDictionary,
-) -> SignatureResult<()> {
-    let values = signature
-        .get("ByteRange")
-        .and_then(PdfObject::as_array)
-        .ok_or_else(|| invalid("FieldMDP signature requires an array /ByteRange"))?
-        .0
-        .iter()
-        .map(|value| {
-            value
-                .as_integer()
-                .ok_or_else(|| invalid("FieldMDP /ByteRange must contain integers"))
-        })
-        .collect::<SignatureResult<Vec<_>>>()?;
-    let byte_range = super::ByteRange::from_array(&values)
-        .map_err(|error| invalid(format!("invalid FieldMDP /ByteRange: {error}")))?;
-    byte_range
-        .validate()
-        .map_err(|error| invalid(format!("invalid FieldMDP /ByteRange: {error}")))?;
-    let offset = reader
-        .object_storage_offset(id.0)
-        .ok_or_else(|| invalid("cannot locate FieldMDP signature definition"))?;
-    if !byte_range.ranges().iter().any(|(start, length)| {
-        start
-            .checked_add(*length)
-            .is_some_and(|end| offset >= *start && offset < end)
-    }) {
-        return Err(invalid(
-            "latest FieldMDP signature definition is outside its signed byte ranges",
-        ));
-    }
-    Ok(())
+    super::permissions::ensure_field_modifications_allowed(reader, &[target])
+        .map_err(|error| invalid(error.to_string()))
 }
 
 fn resolve_dictionary(

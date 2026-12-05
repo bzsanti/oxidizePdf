@@ -1,0 +1,7 @@
+{
+  "generator": "Python stdlib zlib.compress",
+  "zlib_version": "1.3",
+  "payload": "bytes((i*37+i//17)%256 for i in range(50000))",
+  "encoded_sha256": "d438dc4edfb84175e0c0f472b2a5f78156265fdc82fea79bd48a8ff96fe2b71f",
+  "decoded_sha256": "96e074b212cbf5fcc489d031d5801fee30ecaf57b3e6436182f05f2289d2379a"
+}
