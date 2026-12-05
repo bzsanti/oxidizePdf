@@ -2,7 +2,7 @@
 //! The transport owns HTTPS validation, timeouts, and redirects. It must not
 //! forward credentials to redirects or log credentials and image bodies.
 
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -30,12 +30,12 @@ pub enum VlmProtocol {
 pub struct VlmHttpResponse {
     /// HTTP status code.
     pub status: u16,
-    /// Response bytes.
-    pub body: Vec<u8>,
+    /// Response stream. Implementations should avoid buffering it in memory.
+    pub body: Box<dyn Read + Send>,
 }
 
 /// Synchronous HTTP boundary. Implementations must verify HTTPS certificates,
-/// honor the timeout, and not forward credentials when following redirects.
+/// honor the timeout and response limit, and not forward credentials on redirects.
 pub trait VlmTransport: Send + Sync {
     /// Send JSON to the configured endpoint.
     fn post_json(
@@ -44,8 +44,11 @@ pub trait VlmTransport: Send + Sync {
         headers: &[(&str, &str)],
         body: &[u8],
         timeout: Duration,
+        max_response_bytes: usize,
     ) -> OcrResult<VlmHttpResponse>;
 }
+
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
 /// Endpoint, model, protocol, and resource limits.
 #[derive(Clone, Debug)]
@@ -78,6 +81,21 @@ impl VlmOcrConfig {
             max_image_bytes: 20 * 1024 * 1024,
             max_image_pixels: 40_000_000,
         }
+    }
+
+    /// Configured HTTPS endpoint.
+    pub fn endpoint(&self) -> &str {
+        &self.endpoint
+    }
+
+    /// Configured model name.
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+
+    /// Configured wire protocol.
+    pub fn protocol(&self) -> VlmProtocol {
+        self.protocol
     }
 
     /// Limit output tokens.
@@ -131,7 +149,8 @@ impl VlmOcrConfig {
 /// confidence or pixel bounds. Confidence is zero and fragments are empty.
 /// Set the OCR minimum confidence to zero explicitly. Preprocess and crop
 /// images before sending them. Image bytes leave the host for the configured
-/// external service.
+/// external service. Because the result has no positioned words,
+/// `PdfOcrConverter` cannot build a searchable text layer from this provider.
 pub struct VlmOcrProvider<T: VlmTransport> {
     config: VlmOcrConfig,
     api_key: Zeroizing<String>,
@@ -241,12 +260,18 @@ impl<T: VlmTransport> VlmOcrProvider<T> {
             200..=299 => {}
             _ => return Err(OcrError::ProcessingFailed("VLM rejected request".into())),
         }
-        if response.body.len() > 1024 * 1024 {
+        let mut body = Vec::new();
+        response
+            .body
+            .take((MAX_RESPONSE_BYTES + 1) as u64)
+            .read_to_end(&mut body)
+            .map_err(|_| OcrError::NetworkError("could not read VLM response".into()))?;
+        if body.len() > MAX_RESPONSE_BYTES {
             return Err(OcrError::ProcessingFailed(
                 "VLM response exceeds 1 MiB".into(),
             ));
         }
-        let value: Value = serde_json::from_slice(&response.body)
+        let value: Value = serde_json::from_slice(&body)
             .map_err(|_| OcrError::ProcessingFailed("VLM returned invalid JSON".into()))?;
         let text = match self.config.protocol {
             VlmProtocol::OpenAiChatCompletions => {
@@ -259,12 +284,33 @@ impl<T: VlmTransport> VlmOcrProvider<T> {
                         "VLM response was incomplete".into(),
                     ));
                 }
-                choice["message"]["content"]
-                    .as_str()
-                    .ok_or_else(|| {
+                let message = &choice["message"];
+                if message["refusal"].as_str().is_some()
+                    || message["content"]
+                        .as_array()
+                        .is_some_and(|parts| parts.iter().any(|part| part["type"] == "refusal"))
+                {
+                    return Err(OcrError::ProcessingFailed("VLM refused the request".into()));
+                }
+                if let Some(text) = message["content"].as_str() {
+                    text.to_owned()
+                } else {
+                    let parts = message["content"].as_array().ok_or_else(|| {
                         OcrError::ProcessingFailed("VLM returned no text content".into())
-                    })?
-                    .to_owned()
+                    })?;
+                    let mut text = String::new();
+                    for part in parts {
+                        if part["type"] != "text" {
+                            return Err(OcrError::ProcessingFailed(
+                                "VLM returned unsupported content".into(),
+                            ));
+                        }
+                        text.push_str(part["text"].as_str().ok_or_else(|| {
+                            OcrError::ProcessingFailed("VLM returned malformed text".into())
+                        })?);
+                    }
+                    text
+                }
             }
             VlmProtocol::AnthropicMessages => {
                 if value["stop_reason"] != "end_turn" {
@@ -283,7 +329,7 @@ impl<T: VlmTransport> VlmOcrProvider<T> {
                 if blocks.is_empty() {
                     return Err(OcrError::ProcessingFailed("VLM returned no text".into()));
                 }
-                blocks.join("\n")
+                blocks.concat()
             }
         };
         if text.trim().is_empty() {
@@ -351,6 +397,7 @@ impl<T: VlmTransport> OcrProvider for VlmOcrProvider<T> {
             &headers,
             &body,
             Duration::from_secs(u64::from(options.timeout_seconds)),
+            MAX_RESPONSE_BYTES,
         )?;
         let text = self.parse_response(response)?;
         Ok(OcrProcessingResult::new(

@@ -455,7 +455,7 @@ external-images = ["dep:image"]
 # OCR features (opt-in: pulls `rusty-tesseract`, which requires the C `tesseract` binary on PATH)
 ocr-tesseract = ["dep:rusty-tesseract", "external-images"]
 ocr-vlm = ["dep:base64", "dep:serde_json", "dep:url", "external-images"]
-ocr-full = ["ocr-tesseract"]
+ocr-full = ["ocr-tesseract", "ocr-vlm"]
 
 # Performance features
 performance = ["dep:rayon", "compression"]

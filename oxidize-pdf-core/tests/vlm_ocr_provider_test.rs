@@ -6,10 +6,14 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+use oxidize_pdf::graphics::Image;
+use oxidize_pdf::operations::page_analysis::AnalysisOptions;
+use oxidize_pdf::operations::pdf_ocr_converter::{ConversionOptions, PdfOcrConverter};
 use oxidize_pdf::text::{
     OcrEngine, OcrError, OcrOptions, OcrProvider, OcrResult, VlmHttpResponse, VlmOcrConfig,
     VlmOcrProvider, VlmTransport,
 };
+use oxidize_pdf::{Document, Page};
 use serde_json::{json, Value};
 
 #[derive(Clone, Debug)]
@@ -18,6 +22,7 @@ struct CapturedRequest {
     headers: Vec<(String, String)>,
     body: Value,
     timeout: Duration,
+    max_response_bytes: usize,
 }
 
 struct FakeTransport {
@@ -33,6 +38,7 @@ impl VlmTransport for FakeTransport {
         headers: &[(&str, &str)],
         body: &[u8],
         timeout: Duration,
+        max_response_bytes: usize,
     ) -> OcrResult<VlmHttpResponse> {
         self.captured.lock().unwrap().push(CapturedRequest {
             endpoint: endpoint.into(),
@@ -42,10 +48,11 @@ impl VlmTransport for FakeTransport {
                 .collect(),
             body: serde_json::from_slice(body).unwrap(),
             timeout,
+            max_response_bytes,
         });
         Ok(VlmHttpResponse {
             status: self.status,
-            body: serde_json::to_vec(&self.response).unwrap(),
+            body: Box::new(Cursor::new(serde_json::to_vec(&self.response).unwrap())),
         })
     }
 }
@@ -123,6 +130,7 @@ fn openai_request_carries_exact_png_and_returns_text() {
         "https://vision.example/v1/chat/completions"
     );
     assert_eq!(request.timeout, Duration::from_secs(7));
+    assert_eq!(request.max_response_bytes, 1024 * 1024);
     assert!(request
         .headers
         .contains(&("authorization".into(), "Bearer test-secret".into())));
@@ -156,7 +164,7 @@ fn anthropic_request_uses_image_block_and_extracts_text() {
     .unwrap();
     assert_eq!(
         provider.process_image(&image, &options()).unwrap().text,
-        "H\nI"
+        "HI"
     );
     let requests = captured.lock().unwrap();
     let request = &requests[0];
@@ -214,6 +222,44 @@ fn jpeg_is_sent_with_matching_media_type() {
             .unwrap(),
         jpeg
     );
+}
+
+#[test]
+fn openai_text_parts_are_concatenated_and_refusal_is_rejected() {
+    let image = known_text_png();
+    let (transport, _) = fake_transport(
+        200,
+        json!({"choices":[{"finish_reason":"stop","message":{"content":[
+            {"type":"text","text":"H"},{"type":"text","text":"I"}
+        ]}}]}),
+    );
+    let provider = VlmOcrProvider::new(
+        VlmOcrConfig::openai("https://vision.example/api", "model"),
+        "secret",
+        transport,
+    )
+    .unwrap();
+    assert_eq!(
+        provider.process_image(&image, &options()).unwrap().text,
+        "HI"
+    );
+
+    let (transport, _) = fake_transport(
+        200,
+        json!({"choices":[{"finish_reason":"stop","message":{
+            "content":"HI","refusal":"cannot process image"
+        }}]}),
+    );
+    let provider = VlmOcrProvider::new(
+        VlmOcrConfig::openai("https://vision.example/api", "model"),
+        "secret",
+        transport,
+    )
+    .unwrap();
+    assert!(matches!(
+        provider.process_image(&image, &options()),
+        Err(OcrError::ProcessingFailed(_))
+    ));
 }
 
 #[test]
@@ -346,4 +392,64 @@ fn malformed_image_and_empty_answer_fail_explicitly() {
         provider.process_image(&known_text_png(), &options()),
         Err(OcrError::ProcessingFailed(_))
     ));
+}
+
+#[test]
+fn oversized_response_is_rejected_at_the_read_boundary() {
+    let response = json!({"choices":[{"finish_reason":"stop","message":{
+        "content":"X".repeat(1024 * 1024)
+    }}]});
+    let (transport, captured) = fake_transport(200, response);
+    let provider = VlmOcrProvider::new(
+        VlmOcrConfig::openai("https://vision.example/api", "model"),
+        "secret",
+        transport,
+    )
+    .unwrap();
+    assert!(matches!(
+        provider.process_image(&known_text_png(), &options()),
+        Err(OcrError::ProcessingFailed(_))
+    ));
+    assert_eq!(captured.lock().unwrap()[0].max_response_bytes, 1024 * 1024);
+}
+
+#[test]
+fn searchable_pdf_conversion_rejects_unpositioned_vlm_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("scan.pdf");
+    let output = directory.path().join("searchable.pdf");
+    let mut document = Document::new();
+    let mut page = Page::new(16.0, 8.0);
+    page.add_image("Scan", Image::from_png_data(known_text_png()).unwrap());
+    page.draw_image("Scan", 0.0, 0.0, 16.0, 8.0).unwrap();
+    document.add_page(page);
+    document.save(&input).unwrap();
+
+    let (transport, captured) = fake_transport(
+        200,
+        json!({"choices":[{"finish_reason":"stop","message":{"content":"HI"}}]}),
+    );
+    let provider = VlmOcrProvider::new(
+        VlmOcrConfig::openai("https://vision.example/api", "model"),
+        "secret",
+        transport,
+    )
+    .unwrap();
+    let conversion = ConversionOptions {
+        min_confidence: 0.0,
+        ocr_options: options(),
+        ..Default::default()
+    };
+    let error = PdfOcrConverter::with_analysis_options(AnalysisOptions {
+        min_image_size: 1,
+        ..Default::default()
+    })
+    .convert_to_searchable_pdf(&input, &output, &provider, &conversion)
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("without positioned words"),
+        "{error}"
+    );
+    assert!(!output.exists());
+    assert_eq!(captured.lock().unwrap().len(), 1);
 }
