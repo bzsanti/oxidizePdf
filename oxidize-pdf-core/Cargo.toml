@@ -105,6 +105,8 @@ toml = "0.9.11"
 tempfile = "3.8"
 rusty-tesseract = { version = "1.1.10", optional = true }
 image = { workspace = true, features = ["png", "jpeg"], optional = true }
+base64 = { version = "0.22", optional = true }
+url = { version = "2.5", optional = true }
 tiktoken-rs = { version = "0.12.0", optional = true }
 
 # Platform-specific
@@ -452,6 +454,7 @@ external-images = ["dep:image"]
 
 # OCR features (opt-in: pulls `rusty-tesseract`, which requires the C `tesseract` binary on PATH)
 ocr-tesseract = ["dep:rusty-tesseract", "external-images"]
+ocr-vlm = ["dep:base64", "dep:serde_json", "dep:url", "external-images"]
 ocr-full = ["ocr-tesseract"]
 
 # Performance features
