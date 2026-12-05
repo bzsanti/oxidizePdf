@@ -952,6 +952,9 @@ pub enum OcrEngine {
     Aws,
     /// Google Cloud Vision OCR
     GoogleCloud,
+    /// Vision language model OCR (opt-in `ocr-vlm` feature)
+    #[cfg(feature = "ocr-vlm")]
+    Vlm,
 }
 
 impl OcrEngine {
@@ -963,6 +966,8 @@ impl OcrEngine {
             OcrEngine::Azure => "Azure Computer Vision",
             OcrEngine::Aws => "AWS Textract",
             OcrEngine::GoogleCloud => "Google Cloud Vision",
+            #[cfg(feature = "ocr-vlm")]
+            OcrEngine::Vlm => "Vision language model",
         }
     }
 
@@ -977,6 +982,8 @@ impl OcrEngine {
             OcrEngine::Azure => matches!(format, ImageFormat::Jpeg | ImageFormat::Png),
             OcrEngine::Aws => matches!(format, ImageFormat::Jpeg | ImageFormat::Png),
             OcrEngine::GoogleCloud => matches!(format, ImageFormat::Jpeg | ImageFormat::Png),
+            #[cfg(feature = "ocr-vlm")]
+            OcrEngine::Vlm => matches!(format, ImageFormat::Jpeg | ImageFormat::Png),
         }
     }
 }
