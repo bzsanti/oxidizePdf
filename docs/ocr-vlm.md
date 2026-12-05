@@ -31,6 +31,11 @@ as high confidence. Image preprocessing and region cropping must happen
 before the call. Remote recognition can expose document contents to the
 selected provider; callers control when to use it.
 
+Because the response has no positioned words, PdfOcrConverter rejects it
+instead of reporting a searchable PDF without a text layer. OCRia-nano-1 is a
+local LiteParse OCR backend with a different integration path; it does not use
+this VLM endpoint protocol.
+
 The mock-transport tests verify request image bytes, text extraction,
 authentication and failure behavior without calling a remote service. They do
 not measure recognition accuracy. Native extraction and OmniDocBench results
