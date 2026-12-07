@@ -219,16 +219,6 @@ impl PdfOcrConverter {
                             ))
                         })?;
                     if result.confidence >= options.min_confidence {
-                        if !result.text.trim().is_empty()
-                            && !result
-                                .fragments
-                                .iter()
-                                .any(|fragment| fragment.fragment_type == FragmentType::Word)
-                        {
-                            return Err(PdfError::InvalidStructure(format!(
-                                "OCR provider returned text without positioned words for page {page_num}"
-                            )));
-                        }
                         for fragment in result
                             .fragments
                             .iter()

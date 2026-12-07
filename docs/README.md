@@ -3,9 +3,6 @@
 The project overview is in the [root README](../README.md). This directory
 contains guides, plans, and recorded validation.
 
-The [VLM OCR guide](ocr-vlm.md) describes the optional provider and its
-transport, confidence, and privacy boundaries.
-
 | Directory | Contents |
 | --- | --- |
 | [architecture](architecture/) | Architecture and dependency decisions. |
