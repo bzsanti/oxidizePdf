@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "dataset_revision": "f5f559bddf50e36f7f9899d842d0006f13ce8afc",
+  "library": "oxidize-pdf",
+  "version": "5.7.0",
+  "total_annotations": 981,
+  "mask_list_entries": 380,
+  "excluded_masked": 345,
+  "evaluated": 636,
+  "extraction_errors": 0,
+  "mean_normalized_edit_similarity": 0.49331489110832755
+}

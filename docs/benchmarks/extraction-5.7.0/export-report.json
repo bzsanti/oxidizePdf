@@ -1,0 +1,18 @@
+{
+  "evaluated": 981,
+  "extraction_config": {
+    "api": "PlainTextExtractor::preserve_layout",
+    "line_break_mode": "PreserveAll",
+    "newline_threshold": 10.0,
+    "preserve_layout": true,
+    "space_threshold": 0.3,
+    "tj_space_threshold": 0.17
+  },
+  "extraction_errors": 0,
+  "failures": [],
+  "serialization": {
+    "appended_newline": false,
+    "encoding": "UTF-8",
+    "id": "rust-split-whitespace-v1"
+  }
+}
