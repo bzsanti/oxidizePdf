@@ -1,0 +1,64 @@
+{
+  "protocol": "pdf-reading-v1",
+  "started_at": "2026-12-04T03:13:25.663829+00:00",
+  "packages": {
+    "oxidize-pdf": {
+      "version": "5.7.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index"
+    }
+  },
+  "source_sha256": {
+    "benchmark/generation/Cargo.toml": "13c78ba9d9b8089cf48e90599b1f7b45e567f4ad6d8ecebb8f348965cc5a9fb2",
+    "benchmark/generation/Cargo.lock": "6bce779fde225f6848e2eff796c2aca506f1e68416709ded2f8f2329daf3c4f0",
+    "benchmark/generation/src/main.rs": "743b3287f234eaeece97d17a18bf39b14449f697e82c1a97168503bb4f1d6af4",
+    "benchmark/scripts/generation_benchmark.py": "7b16d5799c714d0f6ab2f6375ab918aabef5a1da3bec88fb898e7f0ef994ed4d"
+  },
+  "binary_sha256": "eba206bc3dc5805f690b9dffa20ef322ae2fcc4a2d37912db9bb38a8190a66e7",
+  "environment": {
+    "os": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "cpu": "Intel(R) Core(TM) i7-3770 CPU @ 3.40GHz",
+    "logical_cpus": 8,
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)\nbinary: rustc\ncommit-hash: ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96\ncommit-date: 2026-05-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.96.0\nLLVM version: 22.1.2\n",
+    "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+    "profile": "release",
+    "rustflags": "",
+    "load_before": [
+      2.02490234375,
+      2.47314453125,
+      2.35595703125
+    ],
+    "qpdf": "qpdf version 11.9.0\nRun qpdf --copyright to see copyright and license information.",
+    "pdftotext": "pdftotext version 24.02.0\nCopyright 2005-2024 The Poppler Developers - http://poppler.freedesktop.org\nCopyright 1996-2011, 2022 Glyph & Cog, LLC"
+  },
+  "samples_per_case": 20,
+  "scenario_documents": {
+    "invoice-1p": [
+      1,
+      1000
+    ],
+    "report-10p": [
+      10,
+      100
+    ]
+  },
+  "ordering": "seed603-shuffled-complete-blocks",
+  "warmup_documents_per_process": 3,
+  "timing_scope": "in-memory parse+page-count+text-extraction+drop; excludes input IO/startup/warmup/validation",
+  "rss_scope": "GNU time process peak KiB, includes runtime/warmup/representative-output IO; not incremental allocation",
+  "configuration": "fixed pdf-writer 0.15.0 PDFs, Helvetica 10pt, A4, 22 lines/page; oxidize-pdf default parser",
+  "limitations": "Synthetic text-only reading on a shared host; includes parsing and extraction, excludes disk IO and OCR. No historical reading measurements are inferred. Batch-average p95 is not request tail latency.",
+  "input_sha256": {
+    "invoice-1p": "6cbc04689df550c334a1f9cf2acda22cb0418dd26296b5b4b691e4ff305a80e3",
+    "report-10p": "a1eff4f84276ea43fe636787db7e9a1faa6581af46a7b67dda316a9c70b00926"
+  }
+}

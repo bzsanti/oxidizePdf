@@ -66,6 +66,9 @@ Most PDF libraries give you a wall of text. oxidize-pdf gives you **structured, 
 (medians, oxidize-pdf 5.1.5, synthetic text-only workloads on an Intel i7-3770).
 See the [protocol, environment and comparison](docs/reports/2026-09-28-generation-performance.md).
 
+**Text extraction evidence**: the [oxidize-pdf 5.7.0 OmniDocBench record](docs/benchmarks/extraction-5.7.0/README.md)
+includes the evaluator's per-page numerical results, protocol, hashes and limitations.
+
 ## Quick Start
 
 ```toml
