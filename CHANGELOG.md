@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+## [5.7.1] - 2026-12-11
+
+### Fixed
+
+- Preserve semantic chunk text across key-value pairs and sentence boundaries:
+  an oversized `KeyValue` chunk keeps its key, and sentence splitting now breaks
+  only at punctuation followed by whitespace or the end of input, including
+  closing quotes and brackets, so URLs and decimal values stay intact (#897).
+  This is the core blocker found while exposing `SemanticChunker` in the Python
+  bridge (#710).
+
+### Development
+
+- Restore the MIT `oxidizePdf` command-line tool as the unpublished
+  `oxidize-pdf-cli` workspace member, gated by its own CI job with independent
+  PDF validators (#885, #894).
+
+See [5.7.1 release notes](docs/releases/5.7.1.md) for scope and compatibility.
+
 ## [5.7.0] - 2026-12-03
 
 ### Added
@@ -3533,15 +3552,3 @@ The API is now stable and will follow semantic versioning going forward.
 - Limited to JPEG images (PNG support planned)
 - Text extraction limited to simple encoding
 - No font embedding support yet
-
-## [Unreleased]
-
-### Planned
-- PNG image support
-- XRef stream parsing for PDF 1.5+ compatibility
-- TrueType/OpenType font embedding
-- PDF forms and annotations
-- Digital signatures
-- Encryption/decryption support
-- PDF/A compliance
-- Advanced text extraction with CMap/ToUnicode support
