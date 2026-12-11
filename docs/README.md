@@ -13,10 +13,11 @@ contains guides, plans, and recorded validation.
 | [reports](reports/) | Reviews, investigations, and validation summaries. |
 | [site](site/) | Documentation site content. |
 
-The active decoding plan is [issue #882](plans/2026-11-19-issue-882-jbig2-ccitt-complete-decoding-tdd.md).
-Older plans record their original work; their opening status notes indicate
-when an implementation was subsequently merged or when external validation
-remains pending.
+The [issue #882 decoding plan](plans/2026-11-19-issue-882-jbig2-ccitt-complete-decoding-tdd.md)
+records the implementation now merged into `develop`, including its validation
+evidence and remaining codec limitations. Older plans record their original
+work; their opening status notes indicate when an implementation was
+subsequently merged or when external validation remains pending.
 
 Historical reports and manifests may name captured `.log` files. These logs
 were removed from the current tree on 2026-11-21. The manifests describe the

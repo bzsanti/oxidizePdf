@@ -24,7 +24,7 @@ workflows or continue into structure-aware chunks for AI/RAG applications.
 
 ```toml
 [dependencies]
-oxidize-pdf = "5.6.1"
+oxidize-pdf = "5.7.0"
 ```
 
 Structure-aware RAG remains a first-class workflow:
@@ -73,7 +73,7 @@ includes the evaluator's per-page numerical results, protocol, hashes and limita
 
 ```toml
 [dependencies]
-oxidize-pdf = "5.6.1"
+oxidize-pdf = "5.7.0"
 ```
 
 ### RAG Pipeline
