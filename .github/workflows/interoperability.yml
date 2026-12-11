@@ -206,9 +206,9 @@ jobs:
       - name: Validate actual OCR selection bounds and visible preservation
         run: cargo test --locked -p oxidize-pdf --test issue_708_ocr_geometry_test -- --ignored
 
-      # Only the Poppler cases run here. The glyph-string case stays #[ignore] until
-      # #902 lands: readers that do not resolve /ActualText (pypdf, pdfminer) currently
-      # recover "caf? ?? ?" because encode_invisible_glyphs writes '?' for non-ASCII.
+      # Poppler-dependent cases of the #902 reader matrix. The CMap-decoding cases, which
+      # verify that the glyph string itself carries the text for readers that ignore
+      # /ActualText (pypdf, pdfminer), run in the ordinary suite via cargo test --all.
       - name: Validate OCR layer selection for the reported regions
         run: >
           cargo test --locked -p oxidize-pdf
