@@ -1,4 +1,17 @@
 //! Lossless incremental OCR text layers for existing PDFs.
+//!
+//! The appended text runs are invisible (`3 Tr`) and use a synthetic Identity-H Type0
+//! font with a `/ToUnicode` CMap instead of a standard-14 face. A base-14 font is limited
+//! to a single-byte code page, so caller-supplied text outside it could only be written
+//! as `/ActualText` plus a `?` placeholder in the glyph string; readers that decode the
+//! content stream without consulting `/ActualText` (pypdf, pdfminer.six) then recover the
+//! placeholders instead of the text. With Identity-H every codepoint gets a CID and the
+//! CMap maps each CID back to its UTF-16 sequence, including surrogate pairs for astral
+//! characters, so both reader strategies yield the same string.
+//!
+//! The font carries no glyph data: the layer is never rendered, and `OcrLayerFragment`
+//! regions stay authoritative because the font metrics are uniform (1000-unit advance,
+//! 750/-250 extents), which makes the mapped text box equal the requested region.
 
 use super::incremental_update::IncrementalUpdate;
 use crate::error::{PdfError, Result};
@@ -109,8 +122,28 @@ impl<'a> IncrementalOcrLayerEditor<'a> {
             let parsed_page = document
                 .get_page(requested.page_index)
                 .map_err(|error| invalid(format!("read page {}: {error}", requested.page_index)))?;
+            let font_plan = OcrFontPlan::from_fragments(&requested.fragments);
+            // Allocation order is fixed so the same request yields the same objects.
             let font_id = update.allocate_id()?;
-            update.replace(font_id, PdfObject::Dictionary(ocr_font_dictionary()))?;
+            let descendant_id = update.allocate_id()?;
+            let descriptor_id = update.allocate_id()?;
+            let to_unicode_id = update.allocate_id()?;
+            update.replace(
+                font_id,
+                PdfObject::Dictionary(ocr_type0_font(descendant_id, to_unicode_id)),
+            )?;
+            update.replace(
+                descendant_id,
+                PdfObject::Dictionary(ocr_cid_font(descriptor_id)),
+            )?;
+            update.replace(descriptor_id, PdfObject::Dictionary(ocr_font_descriptor()))?;
+            update.replace(
+                to_unicode_id,
+                PdfObject::Stream(PdfStream {
+                    dict: PdfDictionary::new(),
+                    data: font_plan.to_unicode_cmap(),
+                }),
+            )?;
             // Content arrays are one graphics program. Save the initial state before
             // existing streams, then restore it before positioning the new layer.
             let guard_id = update.allocate_id()?;
@@ -124,7 +157,7 @@ impl<'a> IncrementalOcrLayerEditor<'a> {
             let stream_id = update.allocate_id()?;
             let stream = PdfStream {
                 dict: ocr_stream_dictionary(&requested.language),
-                data: build_ocr_content(requested, parsed_page.rotation)?,
+                data: build_ocr_content(requested, parsed_page.rotation, &font_plan)?,
             };
             update.replace(stream_id, PdfObject::Stream(stream))?;
 
@@ -235,11 +268,7 @@ fn build_plan(
             skipped.push(requested.page_index);
         } else if !requested.fragments.is_empty() {
             for fragment in &requested.fragments {
-                text_transform(
-                    fragment,
-                    page.rotation,
-                    &encode_invisible_glyphs(&fragment.text),
-                )?;
+                text_transform(fragment, page.rotation, fragment.text.chars().count())?;
             }
             merged_resources(&page, document, (u32::MAX, 0))?;
             append_content_reference(page.get_contents(), (u32::MAX, 0))?;
@@ -341,13 +370,164 @@ fn append_content_reference(
     }
 }
 
-fn ocr_font_dictionary() -> PdfDictionary {
+/// Metrics of the synthetic invisible font. A uniform 1000-unit advance keeps the
+/// measured word geometry independent of the text, and the ascent/descent pair sums to
+/// 1000 so the em box equals the fragment region height. The layer renders nothing
+/// (`3 Tr`), so no glyph outlines are embedded and `/ToUnicode` is what carries meaning.
+const OCR_ASCENT: f64 = 750.0;
+const OCR_DESCENT: f64 = -250.0;
+const OCR_GLYPH_WIDTH: f64 = 1000.0;
+const OCR_BASE_FONT: &str = "OxidizeOCR-Regular";
+/// ISO 32000-1 Appendix C.12: a bfchar or bfrange array holds at most 100 entries.
+const BFCHAR_CHUNK: usize = 100;
+
+/// Page-scoped CID table for one OCR layer.
+///
+/// Characters are assigned CIDs `1..=` in first-appearance order, and `/ToUnicode`
+/// maps each CID back to its UTF-16 sequence (a surrogate pair for astral characters).
+/// Readers that resolve `/ActualText` and readers that decode the glyph string through
+/// the CMap therefore reach the same text.
+struct OcrFontPlan {
+    chars: Vec<char>,
+}
+
+impl OcrFontPlan {
+    fn from_fragments(fragments: &[OcrLayerFragment]) -> Self {
+        let mut chars: Vec<char> = Vec::new();
+        for fragment in fragments {
+            for character in fragment.text.chars() {
+                if !chars.contains(&character) {
+                    chars.push(character);
+                }
+            }
+        }
+        Self { chars }
+    }
+
+    fn cid(&self, character: char) -> u16 {
+        self.chars
+            .iter()
+            .position(|known| *known == character)
+            .map(|index| index as u16 + 1)
+            .unwrap_or(0)
+    }
+
+    /// The Identity-H string operand for a fragment: one 2-byte CID per character.
+    fn glyph_string(&self, text: &str) -> String {
+        let mut output = String::from("<");
+        for character in text.chars() {
+            output.push_str(&format!("{:04X}", self.cid(character)));
+        }
+        output.push('>');
+        output
+    }
+
+    /// CMap stream content mapping every assigned CID back to UTF-16.
+    fn to_unicode_cmap(&self) -> Vec<u8> {
+        let mut output = String::new();
+        output.push_str(
+            "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+             /CMapName /OxidizeOCR-UCS2 def\n/CMapType 2 def\n\
+             1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+        );
+        for chunk in self.chars.chunks(BFCHAR_CHUNK) {
+            output.push_str(&format!("{} beginbfchar\n", chunk.len()));
+            for character in chunk {
+                let destination: String = character
+                    .to_string()
+                    .encode_utf16()
+                    .map(|unit| format!("{unit:04X}"))
+                    .collect();
+                output.push_str(&format!(
+                    "<{:04X}> <{}>\n",
+                    self.cid(*character),
+                    destination
+                ));
+            }
+            output.push_str("endbfchar\n");
+        }
+        output.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+        output.into_bytes()
+    }
+}
+
+/// The Type0 parent. `/Encoding /Identity-H` means the content string is a sequence of
+/// 2-byte CIDs, which is what makes non-ASCII text representable without a code page.
+fn ocr_type0_font(descendant: (u32, u16), to_unicode: (u32, u16)) -> PdfDictionary {
     let mut font = PdfDictionary::new();
     font.insert("Type".to_string(), name("Font"));
-    font.insert("Subtype".to_string(), name("Type1"));
-    font.insert("BaseFont".to_string(), name("Helvetica"));
-    font.insert("Encoding".to_string(), name("WinAnsiEncoding"));
+    font.insert("Subtype".to_string(), name("Type0"));
+    font.insert("BaseFont".to_string(), name(OCR_BASE_FONT));
+    font.insert("Encoding".to_string(), name("Identity-H"));
+    font.insert(
+        "DescendantFonts".to_string(),
+        PdfObject::Array(PdfArray(vec![PdfObject::Reference(
+            descendant.0,
+            descendant.1,
+        )])),
+    );
+    font.insert(
+        "ToUnicode".to_string(),
+        PdfObject::Reference(to_unicode.0, to_unicode.1),
+    );
     font
+}
+
+fn ocr_cid_font(descriptor: (u32, u16)) -> PdfDictionary {
+    let mut system_info = PdfDictionary::new();
+    system_info.insert(
+        "Registry".to_string(),
+        PdfObject::String(crate::parser::objects::PdfString(b"Adobe".to_vec())),
+    );
+    system_info.insert(
+        "Ordering".to_string(),
+        PdfObject::String(crate::parser::objects::PdfString(b"Identity".to_vec())),
+    );
+    system_info.insert("Supplement".to_string(), PdfObject::Integer(0));
+
+    let mut font = PdfDictionary::new();
+    font.insert("Type".to_string(), name("Font"));
+    font.insert("Subtype".to_string(), name("CIDFontType2"));
+    font.insert("BaseFont".to_string(), name(OCR_BASE_FONT));
+    font.insert(
+        "CIDSystemInfo".to_string(),
+        PdfObject::Dictionary(system_info),
+    );
+    font.insert("CIDToGIDMap".to_string(), name("Identity"));
+    font.insert(
+        "FontDescriptor".to_string(),
+        PdfObject::Reference(descriptor.0, descriptor.1),
+    );
+    font.insert("DW".to_string(), PdfObject::Integer(1000));
+    font
+}
+
+fn ocr_font_descriptor() -> PdfDictionary {
+    let font_bbox = PdfArray(vec![
+        PdfObject::Integer(0),
+        PdfObject::Integer(OCR_DESCENT as i64),
+        PdfObject::Integer(OCR_GLYPH_WIDTH as i64),
+        PdfObject::Integer(OCR_ASCENT as i64),
+    ]);
+    let mut descriptor = PdfDictionary::new();
+    descriptor.insert("Type".to_string(), name("FontDescriptor"));
+    descriptor.insert("FontName".to_string(), name(OCR_BASE_FONT));
+    // Flag 4 = Symbolic: no standard encoding is implied, the CMap is authoritative.
+    descriptor.insert("Flags".to_string(), PdfObject::Integer(4));
+    descriptor.insert("FontBBox".to_string(), PdfObject::Array(font_bbox));
+    descriptor.insert("ItalicAngle".to_string(), PdfObject::Integer(0));
+    descriptor.insert("Ascent".to_string(), PdfObject::Integer(OCR_ASCENT as i64));
+    descriptor.insert(
+        "Descent".to_string(),
+        PdfObject::Integer(OCR_DESCENT as i64),
+    );
+    descriptor.insert(
+        "CapHeight".to_string(),
+        PdfObject::Integer(OCR_ASCENT as i64),
+    );
+    descriptor.insert("StemV".to_string(), PdfObject::Integer(80));
+    descriptor
 }
 
 fn ocr_stream_dictionary(language: &str) -> PdfDictionary {
@@ -362,7 +542,11 @@ fn ocr_stream_dictionary(language: &str) -> PdfDictionary {
     dictionary
 }
 
-fn build_ocr_content(page: &OcrLayerPage, rotation: i32) -> Result<Vec<u8>> {
+fn build_ocr_content(
+    page: &OcrLayerPage,
+    rotation: i32,
+    font_plan: &OcrFontPlan,
+) -> Result<Vec<u8>> {
     let mut content = Vec::new();
     content.extend_from_slice(b"Q\nq\nBT\n/OxidizeOCR 1 Tf\n3 Tr\n0 Tc\n0 Tw\n0 Ts\n");
     for (index, fragment) in page.fragments.iter().enumerate() {
@@ -375,13 +559,12 @@ fn build_ocr_content(page: &OcrLayerPage, rotation: i32) -> Result<Vec<u8>> {
             fragment.text.clone()
         };
         let actual_text = encode_actual_text(&logical_text);
-        let glyphs = encode_invisible_glyphs(&fragment.text);
-        let escaped_glyphs = escape_literal(&glyphs);
+        let glyph_string = font_plan.glyph_string(&fragment.text);
         let OcrTextTransform {
             font_size,
             horizontal_scale,
             matrix,
-        } = text_transform(fragment, rotation, &glyphs)?;
+        } = text_transform(fragment, rotation, fragment.text.chars().count())?;
         let crate::coordinate_system::TransformMatrix {
             a,
             b,
@@ -392,7 +575,7 @@ fn build_ocr_content(page: &OcrLayerPage, rotation: i32) -> Result<Vec<u8>> {
         } = matrix;
         content.extend_from_slice(
             format!(
-                "/Span << /ActualText {} /Lang ({}) /OxidizeConfidence {:.6} /OxidizeRegion [{:.6} {:.6} {:.6} {:.6}] /OxidizeReadingOrder {} >> BDC\n/OxidizeOCR {} Tf\n{} Tz\n{a} {b} {c} {d} {} {} Tm\n({}) Tj\nEMC\n",
+                "/Span << /ActualText {} /Lang ({}) /OxidizeConfidence {:.6} /OxidizeRegion [{:.6} {:.6} {:.6} {:.6}] /OxidizeReadingOrder {} >> BDC\n/OxidizeOCR {} Tf\n{} Tz\n{a} {b} {c} {d} {} {} Tm\n{} Tj\nEMC\n",
                 actual_text,
                 escape_literal(page.language.as_bytes()),
                 fragment.confidence,
@@ -405,7 +588,7 @@ fn build_ocr_content(page: &OcrLayerPage, rotation: i32) -> Result<Vec<u8>> {
                 horizontal_scale,
                 tx,
                 ty,
-                escaped_glyphs,
+                glyph_string,
             )
             .as_bytes(),
         );
@@ -423,25 +606,22 @@ struct OcrTextTransform {
 fn text_transform(
     fragment: &OcrLayerFragment,
     rotation: i32,
-    glyphs: &[u8],
+    glyph_count: usize,
 ) -> Result<OcrTextTransform> {
+    if glyph_count == 0 {
+        return Err(invalid("OCR fragment has no glyphs to position"));
+    }
     let [x, y, width, height] = fragment.region;
-    let metrics = crate::text::Font::Helvetica
-        .get_metrics()
-        .expect("standard font metrics");
     let rotation = rotation.rem_euclid(360);
     let (text_width, text_height) = if matches!(rotation, 90 | 270) {
         (height, width)
     } else {
         (width, height)
     };
-    let font_size = text_height * 1000.0 / f64::from(metrics.ascender - metrics.descender);
-    let advance: f64 = glyphs
-        .iter()
-        .map(|byte| f64::from(metrics.get_char_width(*byte)))
-        .sum();
+    let font_size = text_height * 1000.0 / (OCR_ASCENT - OCR_DESCENT);
+    let advance = OCR_GLYPH_WIDTH * f64::from(glyph_count as u32);
     let horizontal_scale = text_width / (advance * font_size / 1000.0) * 100.0;
-    let descent = -f64::from(metrics.descender) * font_size / 1000.0;
+    let descent = -OCR_DESCENT * font_size / 1000.0;
     let (a, b, c, d, tx, ty) = match rotation {
         0 => (1, 0, 0, 1, x, y + descent),
         90 => (0, 1, -1, 0, x + width - descent, y),
@@ -480,18 +660,6 @@ fn encode_actual_text(text: &str) -> String {
     }
     output.push('>');
     output
-}
-
-fn encode_invisible_glyphs(text: &str) -> Vec<u8> {
-    text.chars()
-        .map(|character| {
-            if character.is_ascii() {
-                character as u8
-            } else {
-                b'?'
-            }
-        })
-        .collect()
 }
 
 fn escape_literal(bytes: &[u8]) -> String {
