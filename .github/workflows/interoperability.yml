@@ -214,6 +214,15 @@ jobs:
           cargo test --locked -p oxidize-pdf
           --test issue_902_ocr_layer_reader_matrix_test -- --ignored poppler
 
+      # Reader-side contracts for #910 and #911. Both prove the emitted file is correct, so
+      # the fixes belong in extraction; the ignored defect markers for those issues stay out
+      # of CI until they are implemented.
+      - name: Validate OCR reading order and word boxes with Poppler
+        run: >
+          cargo test --locked -p oxidize-pdf
+          --test issue_910_rotated_reading_order_test
+          --test issue_911_word_geometry_retention_test -- --ignored poppler
+
       - name: Validate incremental signature appearances
         run: >
           cargo test -p oxidize-pdf
