@@ -59,7 +59,7 @@ x509-cert = { version = "0.2", optional = true }     # X.509 certificate parsing
 const-oid = { version = "0.9", optional = true }     # OID constants
 der = { version = "0.7", optional = true }           # DER encoding/decoding
 spki = { version = "0.7", optional = true }          # SubjectPublicKeyInfo parsing
-rsa = { version = "0.9", optional = true }           # RSA signature verification
+rsa = { version = "0.10", optional = true }          # RSA OAEP and signature verification
 crypto-bigint = { version = "0.7.10", optional = true } # RUSTSEC-2026-0387 security floor
 ecdsa = { version = "0.17", optional = true }        # ECDSA signature verification
 p256 = { version = "0.14", optional = true }         # NIST P-256 curve
@@ -475,6 +475,7 @@ signatures = [
     "dep:der",
     "dep:spki",
     "dep:rsa",
+    "rsa/pkcs1v15",
     "dep:ecdsa",
     "dep:crypto-bigint",
     "dep:p256",
