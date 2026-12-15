@@ -1,0 +1,485 @@
+# comando: CC=false CXX=false cargo check --locked -p oxidize-pdf --features signatures
+# rama: wip/rsa-010-attempt, base feat/recipient-encryption (a491aaf9), 2026-12-15
+# Cargo.lock con rsa duplicada: 0.9.10 via oxidize-webpki 0.1.1 + 0.10.0 directa
+    Checking oxidize-pdf v5.6.1 (/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/oxidize-pdf-core)
+warning: use of deprecated type alias `rsa::RsaPublicKey`: use `rsa::PublicKey` instead
+   --> oxidize-pdf-core/src/signatures/verification.rs:375:22
+    |
+375 |     let public_key = RsaPublicKey::from_public_key_der(spki_der).map_err(|e| {
+    |                      ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated type alias `rsa::RsaPublicKey`: use `rsa::PublicKey` instead
+   --> oxidize-pdf-core/src/signatures/verification.rs:371:14
+    |
+371 |     use rsa::RsaPublicKey;
+    |              ^^^^^^^^^^^^
+
+error[E0599]: the associated function or constant `from_public_key_der` exists for struct `rsa::PublicKey`, but its trait bounds were not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:375:36
+    |
+375 |     let public_key = RsaPublicKey::from_public_key_der(spki_der).map_err(|e| {
+    |                                    ^^^^^^^^^^^^^^^^^^^ associated function or constant cannot be called on `rsa::PublicKey` due to unsatisfied trait bounds
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/public_key.rs:20:1
+    |
+ 20 | pub struct PublicKey {
+    | -------------------- doesn't satisfy `<_ as TryFrom<SubjectPublicKeyInfo<AnyRef<'a>, BitStringRef<'a>>>>::Error = Error`, `_: TryFrom<SubjectPublicKeyInfo<AnyRef<'a>, BitStringRef<'a>>>` or `rsa::PublicKey: spki::DecodePublicKey`
+    |
+note: if you're trying to build a new `rsa::PublicKey` consider using one of the following associated functions:
+      rsa::PublicKey::new
+      rsa::PublicKey::new_with_size_limits
+      rsa::PublicKey::new_with_max_size
+      rsa::PublicKey::new_unchecked
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/public_key.rs:89:5
+    |
+ 89 |       pub fn new(n: BoxedUint, e: BoxedUint) -> Result<Self> {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+105 | /     pub fn new_with_size_limits(
+106 | |         n: BoxedUint,
+107 | |         e: BoxedUint,
+108 | |         size_range_bits: RangeInclusive<usize>,
+109 | |     ) -> Result<Self> {
+    | |_____________________^
+...
+132 |       pub fn new_with_max_size(n: BoxedUint, e: BoxedUint, max_size: usize) -> Result<Self> {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+143 |       pub fn new_unchecked(n: BoxedUint, e: BoxedUint) -> Self {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: the following trait bounds were not satisfied:
+            `<rsa::PublicKey as TryFrom<spki::SubjectPublicKeyInfo<der::AnyRef<'a>, der::asn1::BitStringRef<'a>>>>::Error = spki::Error`
+            which is required by `rsa::PublicKey: spki::DecodePublicKey`
+            `rsa::PublicKey: TryFrom<spki::SubjectPublicKeyInfo<der::AnyRef<'a>, der::asn1::BitStringRef<'a>>>`
+            which is required by `rsa::PublicKey: spki::DecodePublicKey`
+            `<&rsa::PublicKey as TryFrom<spki::SubjectPublicKeyInfo<der::AnyRef<'a>, der::asn1::BitStringRef<'a>>>>::Error = spki::Error`
+            which is required by `&rsa::PublicKey: spki::DecodePublicKey`
+            `&rsa::PublicKey: TryFrom<spki::SubjectPublicKeyInfo<der::AnyRef<'a>, der::asn1::BitStringRef<'a>>>`
+            which is required by `&rsa::PublicKey: spki::DecodePublicKey`
+            `<&mut rsa::PublicKey as TryFrom<spki::SubjectPublicKeyInfo<der::AnyRef<'a>, der::asn1::BitStringRef<'a>>>>::Error = spki::Error`
+            which is required by `&mut rsa::PublicKey: spki::DecodePublicKey`
+            `&mut rsa::PublicKey: TryFrom<spki::SubjectPublicKeyInfo<der::AnyRef<'a>, der::asn1::BitStringRef<'a>>>`
+            which is required by `&mut rsa::PublicKey: spki::DecodePublicKey`
+note: there are multiple different versions of crate `spki` in the dependency graph
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/spki-0.8.1/src/traits.rs:25:1
+    |
+ 25 | pub trait DecodePublicKey: Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is the expected trait
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/spki-0.7.3/src/traits.rs:25:1
+    |
+ 25 | pub trait DecodePublicKey: Sized {
+    | -------------------------------- this is the found trait
+    = help: you can use `cargo tree` to explore your dependency tree
+
+error[E0277]: the trait bound `CoreWrapper<CtVariableCoreWrapper<..., ..., ...>>: FixedOutput` is not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:391:33
+    |
+391 |             let verifying_key = VerifyingKey::<Sha256>::new(public_key);
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `rsa::signature::digest::FixedOutput` is not implemented for `CoreWrapper<CtVariableCoreWrapper<Sha256VarCore, UInt<..., ...>, ...>>`
+note: there are multiple different versions of crate `digest` in the dependency graph
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/lib.rs:96:1
+    |
+ 96 | pub trait FixedOutput: Update + OutputSizeUser + Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is the expected trait
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7/src/lib.rs:93:1
+    |
+ 93 | pub trait FixedOutput: Update + OutputSizeUser + Sized {
+    | ------------------------------------------------------ this is the found trait
+    = help: you can use `cargo tree` to explore your dependency tree
+    = help: the following other types implement trait `rsa::signature::digest::FixedOutput`:
+              Sha224
+              Sha256
+              Sha384
+              Sha512
+              Sha512_224
+              Sha512_256
+              XofFixedWrapper<T, S>
+              hmac::Hmac<D>
+            and 3 others
+    = note: there are multiple different versions of crate `digest` in the dependency graph
+    = help: you can use `cargo tree` to explore your dependency tree
+    = note: required for `CoreWrapper<CtVariableCoreWrapper<Sha256VarCore, UInt<..., ...>, ...>>` to implement `rsa::sha2::Digest`
+note: required by a bound in `rsa::pkcs1v15::VerifyingKey`
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/pkcs1v15/verifying_key.rs:29:8
+    |
+ 27 | pub struct VerifyingKey<D>
+    |            ------------ required by a bound in this struct
+ 28 | where
+ 29 |     D: Digest,
+    |        ^^^^^^ required by this bound in `VerifyingKey`
+    = note: the full name for the type has been written to '/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/target/debug/deps/oxidize_pdf-03de8c872dec33c5.long-type-6793502939108345787.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `CoreWrapper<CtVariableCoreWrapper<..., ..., ...>>: HashMarker` is not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:391:33
+    |
+391 |             let verifying_key = VerifyingKey::<Sha256>::new(public_key);
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `rsa::signature::digest::HashMarker` is not implemented for `CoreWrapper<CtVariableCoreWrapper<Sha256VarCore, UInt<..., ...>, ...>>`
+note: there are multiple different versions of crate `digest` in the dependency graph
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/digest.rs:10:1
+    |
+ 10 | pub trait HashMarker {}
+    | ^^^^^^^^^^^^^^^^^^^^ this is the expected trait
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7/src/digest.rs:8:1
+    |
+  8 | pub trait HashMarker {}
+    | -------------------- this is the found trait
+    = help: you can use `cargo tree` to explore your dependency tree
+    = help: the following other types implement trait `rsa::signature::digest::HashMarker`:
+              CtOutWrapper<T, OutSize>
+              Sha224
+              Sha256
+              Sha384
+              Sha512
+              Sha512_224
+              Sha512_256
+              XofFixedWrapper<T, S>
+            and 2 others
+    = note: there are multiple different versions of crate `digest` in the dependency graph
+    = help: you can use `cargo tree` to explore your dependency tree
+    = note: required for `CoreWrapper<CtVariableCoreWrapper<Sha256VarCore, UInt<..., ...>, ...>>` to implement `rsa::sha2::Digest`
+note: required by a bound in `rsa::pkcs1v15::VerifyingKey`
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/pkcs1v15/verifying_key.rs:29:8
+    |
+ 27 | pub struct VerifyingKey<D>
+    |            ------------ required by a bound in this struct
+ 28 | where
+ 29 |     D: Digest,
+    |        ^^^^^^ required by this bound in `VerifyingKey`
+    = note: the full name for the type has been written to '/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/target/debug/deps/oxidize_pdf-03de8c872dec33c5.long-type-6793502939108345787.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0599]: the associated function or constant `new` exists for struct `VerifyingKey<CoreWrapper<CtVariableCoreWrapper<..., ..., ...>>>`, but its trait bounds were not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:391:57
+    |
+391 |             let verifying_key = VerifyingKey::<Sha256>::new(public_key);
+    |                                                         ^^^ associated function or constant cannot be called due to unsatisfied trait bounds
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7/src/core_api/wrapper.rs:24:1
+    |
+ 24 | pub struct CoreWrapper<T>
+    | ------------------------- doesn't satisfy 5 bounds
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/pkcs1v15/verifying_key.rs:27:1
+    |
+ 27 | pub struct VerifyingKey<D>
+    | -------------------------- doesn't satisfy 5 bounds
+    |
+    = note: the following trait bounds were not satisfied:
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>: rsa::pkcs8::AssociatedOid`
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>: rsa::signature::digest::FixedOutput`
+            which is required by `CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>: rsa::sha2::Digest`
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>: rsa::signature::digest::Update`
+            which is required by `CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>: rsa::sha2::Digest`
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>: rsa::signature::digest::HashMarker`
+            which is required by `CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>: rsa::sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::digest::FixedOutput`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: std::default::Default`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::digest::Update`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::digest::HashMarker`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::digest::FixedOutput`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: std::default::Default`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::digest::Update`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::digest::HashMarker`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::digest::FixedOutput`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: std::default::Default`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::digest::Update`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::digest::HashMarker`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha256VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha256>>>: sha2::Digest`
+    = note: the full name for the type has been written to '/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/target/debug/deps/oxidize_pdf-03de8c872dec33c5.long-type-3726260425370266789.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `CoreWrapper<CtVariableCoreWrapper<..., ..., ...>>: FixedOutput` is not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:401:33
+    |
+401 |             let verifying_key = VerifyingKey::<Sha384>::new(public_key);
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `rsa::signature::digest::FixedOutput` is not implemented for `CoreWrapper<CtVariableCoreWrapper<Sha512VarCore, UInt<..., ...>, ...>>`
+note: there are multiple different versions of crate `digest` in the dependency graph
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/lib.rs:96:1
+    |
+ 96 | pub trait FixedOutput: Update + OutputSizeUser + Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is the expected trait
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7/src/lib.rs:93:1
+    |
+ 93 | pub trait FixedOutput: Update + OutputSizeUser + Sized {
+    | ------------------------------------------------------ this is the found trait
+    = help: you can use `cargo tree` to explore your dependency tree
+    = help: the following other types implement trait `rsa::signature::digest::FixedOutput`:
+              Sha224
+              Sha256
+              Sha384
+              Sha512
+              Sha512_224
+              Sha512_256
+              XofFixedWrapper<T, S>
+              hmac::Hmac<D>
+            and 3 others
+    = note: there are multiple different versions of crate `digest` in the dependency graph
+    = help: you can use `cargo tree` to explore your dependency tree
+    = note: required for `CoreWrapper<CtVariableCoreWrapper<Sha512VarCore, UInt<..., ...>, ...>>` to implement `rsa::sha2::Digest`
+note: required by a bound in `rsa::pkcs1v15::VerifyingKey`
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/pkcs1v15/verifying_key.rs:29:8
+    |
+ 27 | pub struct VerifyingKey<D>
+    |            ------------ required by a bound in this struct
+ 28 | where
+ 29 |     D: Digest,
+    |        ^^^^^^ required by this bound in `VerifyingKey`
+    = note: the full name for the type has been written to '/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/target/debug/deps/oxidize_pdf-03de8c872dec33c5.long-type-9951213221396518425.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `CoreWrapper<CtVariableCoreWrapper<..., ..., ...>>: HashMarker` is not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:401:33
+    |
+401 |             let verifying_key = VerifyingKey::<Sha384>::new(public_key);
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `rsa::signature::digest::HashMarker` is not implemented for `CoreWrapper<CtVariableCoreWrapper<Sha512VarCore, UInt<..., ...>, ...>>`
+note: there are multiple different versions of crate `digest` in the dependency graph
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/digest.rs:10:1
+    |
+ 10 | pub trait HashMarker {}
+    | ^^^^^^^^^^^^^^^^^^^^ this is the expected trait
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7/src/digest.rs:8:1
+    |
+  8 | pub trait HashMarker {}
+    | -------------------- this is the found trait
+    = help: you can use `cargo tree` to explore your dependency tree
+    = help: the following other types implement trait `rsa::signature::digest::HashMarker`:
+              CtOutWrapper<T, OutSize>
+              Sha224
+              Sha256
+              Sha384
+              Sha512
+              Sha512_224
+              Sha512_256
+              XofFixedWrapper<T, S>
+            and 2 others
+    = note: there are multiple different versions of crate `digest` in the dependency graph
+    = help: you can use `cargo tree` to explore your dependency tree
+    = note: required for `CoreWrapper<CtVariableCoreWrapper<Sha512VarCore, UInt<..., ...>, ...>>` to implement `rsa::sha2::Digest`
+note: required by a bound in `rsa::pkcs1v15::VerifyingKey`
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/pkcs1v15/verifying_key.rs:29:8
+    |
+ 27 | pub struct VerifyingKey<D>
+    |            ------------ required by a bound in this struct
+ 28 | where
+ 29 |     D: Digest,
+    |        ^^^^^^ required by this bound in `VerifyingKey`
+    = note: the full name for the type has been written to '/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/target/debug/deps/oxidize_pdf-03de8c872dec33c5.long-type-9951213221396518425.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0599]: the associated function or constant `new` exists for struct `VerifyingKey<CoreWrapper<CtVariableCoreWrapper<..., ..., ...>>>`, but its trait bounds were not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:401:57
+    |
+401 |             let verifying_key = VerifyingKey::<Sha384>::new(public_key);
+    |                                                         ^^^ associated function or constant cannot be called due to unsatisfied trait bounds
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7/src/core_api/wrapper.rs:24:1
+    |
+ 24 | pub struct CoreWrapper<T>
+    | ------------------------- doesn't satisfy 5 bounds
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/pkcs1v15/verifying_key.rs:27:1
+    |
+ 27 | pub struct VerifyingKey<D>
+    | -------------------------- doesn't satisfy 5 bounds
+    |
+    = note: the following trait bounds were not satisfied:
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>: rsa::pkcs8::AssociatedOid`
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>: rsa::signature::digest::FixedOutput`
+            which is required by `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>: rsa::sha2::Digest`
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>: rsa::signature::digest::Update`
+            which is required by `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>: rsa::sha2::Digest`
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>: rsa::signature::digest::HashMarker`
+            which is required by `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>: rsa::sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::digest::FixedOutput`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: std::default::Default`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::digest::Update`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::digest::HashMarker`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::digest::FixedOutput`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: std::default::Default`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::digest::Update`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::digest::HashMarker`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::digest::FixedOutput`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: std::default::Default`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::digest::Update`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::digest::HashMarker`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B1>, B0>, B0>, B0>, B0>, sha2::OidSha384>>>: sha2::Digest`
+    = note: the full name for the type has been written to '/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/target/debug/deps/oxidize_pdf-03de8c872dec33c5.long-type-4556231604405060091.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `CoreWrapper<CtVariableCoreWrapper<..., ..., ...>>: FixedOutput` is not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:411:33
+    |
+411 |             let verifying_key = VerifyingKey::<Sha512>::new(public_key);
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `rsa::signature::digest::FixedOutput` is not implemented for `CoreWrapper<CtVariableCoreWrapper<Sha512VarCore, UInt<..., ...>, ...>>`
+note: there are multiple different versions of crate `digest` in the dependency graph
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/lib.rs:96:1
+    |
+ 96 | pub trait FixedOutput: Update + OutputSizeUser + Sized {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is the expected trait
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7/src/lib.rs:93:1
+    |
+ 93 | pub trait FixedOutput: Update + OutputSizeUser + Sized {
+    | ------------------------------------------------------ this is the found trait
+    = help: you can use `cargo tree` to explore your dependency tree
+    = help: the following other types implement trait `rsa::signature::digest::FixedOutput`:
+              Sha224
+              Sha256
+              Sha384
+              Sha512
+              Sha512_224
+              Sha512_256
+              XofFixedWrapper<T, S>
+              hmac::Hmac<D>
+            and 3 others
+    = note: there are multiple different versions of crate `digest` in the dependency graph
+    = help: you can use `cargo tree` to explore your dependency tree
+    = note: required for `CoreWrapper<CtVariableCoreWrapper<Sha512VarCore, UInt<..., ...>, ...>>` to implement `rsa::sha2::Digest`
+note: required by a bound in `rsa::pkcs1v15::VerifyingKey`
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/pkcs1v15/verifying_key.rs:29:8
+    |
+ 27 | pub struct VerifyingKey<D>
+    |            ------------ required by a bound in this struct
+ 28 | where
+ 29 |     D: Digest,
+    |        ^^^^^^ required by this bound in `VerifyingKey`
+    = note: the full name for the type has been written to '/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/target/debug/deps/oxidize_pdf-03de8c872dec33c5.long-type-10754235446652599513.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `CoreWrapper<CtVariableCoreWrapper<..., ..., ...>>: HashMarker` is not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:411:33
+    |
+411 |             let verifying_key = VerifyingKey::<Sha512>::new(public_key);
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `rsa::signature::digest::HashMarker` is not implemented for `CoreWrapper<CtVariableCoreWrapper<Sha512VarCore, UInt<..., ...>, ...>>`
+note: there are multiple different versions of crate `digest` in the dependency graph
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/src/digest.rs:10:1
+    |
+ 10 | pub trait HashMarker {}
+    | ^^^^^^^^^^^^^^^^^^^^ this is the expected trait
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7/src/digest.rs:8:1
+    |
+  8 | pub trait HashMarker {}
+    | -------------------- this is the found trait
+    = help: you can use `cargo tree` to explore your dependency tree
+    = help: the following other types implement trait `rsa::signature::digest::HashMarker`:
+              CtOutWrapper<T, OutSize>
+              Sha224
+              Sha256
+              Sha384
+              Sha512
+              Sha512_224
+              Sha512_256
+              XofFixedWrapper<T, S>
+            and 2 others
+    = note: there are multiple different versions of crate `digest` in the dependency graph
+    = help: you can use `cargo tree` to explore your dependency tree
+    = note: required for `CoreWrapper<CtVariableCoreWrapper<Sha512VarCore, UInt<..., ...>, ...>>` to implement `rsa::sha2::Digest`
+note: required by a bound in `rsa::pkcs1v15::VerifyingKey`
+   --> /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/pkcs1v15/verifying_key.rs:29:8
+    |
+ 27 | pub struct VerifyingKey<D>
+    |            ------------ required by a bound in this struct
+ 28 | where
+ 29 |     D: Digest,
+    |        ^^^^^^ required by this bound in `VerifyingKey`
+    = note: the full name for the type has been written to '/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/target/debug/deps/oxidize_pdf-03de8c872dec33c5.long-type-10754235446652599513.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0599]: the associated function or constant `new` exists for struct `VerifyingKey<CoreWrapper<CtVariableCoreWrapper<..., ..., ...>>>`, but its trait bounds were not satisfied
+   --> oxidize-pdf-core/src/signatures/verification.rs:411:57
+    |
+411 |             let verifying_key = VerifyingKey::<Sha512>::new(public_key);
+    |                                                         ^^^ associated function or constant cannot be called due to unsatisfied trait bounds
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.10.7/src/core_api/wrapper.rs:24:1
+    |
+ 24 | pub struct CoreWrapper<T>
+    | ------------------------- doesn't satisfy 5 bounds
+    |
+   ::: /home/santi/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rsa-0.10.0/src/pkcs1v15/verifying_key.rs:27:1
+    |
+ 27 | pub struct VerifyingKey<D>
+    | -------------------------- doesn't satisfy 5 bounds
+    |
+    = note: the following trait bounds were not satisfied:
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>: rsa::pkcs8::AssociatedOid`
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>: rsa::signature::digest::FixedOutput`
+            which is required by `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>: rsa::sha2::Digest`
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>: rsa::signature::digest::Update`
+            which is required by `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>: rsa::sha2::Digest`
+            `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>: rsa::signature::digest::HashMarker`
+            which is required by `CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>: rsa::sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::digest::FixedOutput`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: std::default::Default`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::digest::Update`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::digest::HashMarker`
+            which is required by `rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::digest::FixedOutput`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: std::default::Default`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::digest::Update`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::digest::HashMarker`
+            which is required by `&rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::digest::FixedOutput`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: std::default::Default`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::digest::Update`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+            `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::digest::HashMarker`
+            which is required by `&mut rsa::pkcs1v15::VerifyingKey<CoreWrapper<CtVariableCoreWrapper<sha2::Sha512VarCore, UInt<UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>, B0>, sha2::OidSha512>>>: sha2::Digest`
+    = note: the full name for the type has been written to '/home/santi/repos/BelowZero/oxidizePdf/oxidize-pdf/target/debug/deps/oxidize_pdf-03de8c872dec33c5.long-type-8258976102169105420.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+Some errors have detailed explanations: E0277, E0599.
+For more information about an error, try `rustc --explain E0277`.
+warning: `oxidize-pdf` (lib) generated 2 warnings
+error: could not compile `oxidize-pdf` (lib) due to 10 previous errors; 2 warnings emitted
