@@ -1,0 +1,126 @@
+# cargo-audit baseline for the CI gate proposed in #906
+# fecha: 2026-12-15 · rama base: develop 6dfc7576 · Cargo.lock 347d0ab05c6878efbb300fdb20fc3e4473762efd
+# comando: cargo audit --no-fetch  (base de advisories local, 1617 entradas)
+
+      Loaded 1617 security advisories (from /home/santi/.cargo/advisory-db)
+    Scanning Cargo.lock for vulnerabilities (388 crate dependencies)
+Crate:     crossbeam-epoch
+Version:   0.9.18
+Title:     Invalid pointer dereference in `fmt::Pointer` impl for `Atomic` and `Shared` when the underlying pointer is invalid
+Date:      2026-07-06
+ID:        RUSTSEC-2026-0204
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0204
+Solution:  Upgrade to >=0.9.20
+
+Crate:     curve25519-dalek
+Version:   4.1.3
+Title:     Scalar Multiplication Arithmetic Bug in AVX-512 Backend
+Date:      2026-11-29
+ID:        RUSTSEC-2026-0620
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0620
+Solution:  Upgrade to >=5.1.0
+
+Crate:     rsa
+Version:   0.9.10
+Title:     Marvin Attack: potential key recovery through timing sidechannels
+Date:      2023-11-22
+ID:        RUSTSEC-2023-0071
+URL:       https://rustsec.org/advisories/RUSTSEC-2023-0071
+Severity:  5.9 (medium)
+Solution:  Upgrade to >=0.10.0
+
+Crate:     rustls
+Version:   0.23.40
+Title:     `Debug` impls for client session values expose TLS secrets
+Date:      2026-10-14
+ID:        RUSTSEC-2026-0346
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0346
+Severity:  4 (medium)
+Solution:  Upgrade to >=0.23.46
+
+Crate:     rustls
+Version:   0.23.40
+Title:     Unauthenticated ServerHello can downgrade later connections to classical key exchange
+Date:      2026-10-14
+ID:        RUSTSEC-2026-0349
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0349
+Severity:  3.7 (low)
+Solution:  Upgrade to >=0.23.46
+
+Crate:     rustls
+Version:   0.23.40
+Title:     Brotli certificate decompression can allocate up to 1 GiB before authentication
+Date:      2026-10-14
+ID:        RUSTSEC-2026-0348
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0348
+Severity:  3.7 (low)
+Solution:  Upgrade to >=0.23.46
+
+Crate:     rustls
+Version:   0.23.40
+Title:     TLS 1.3 handshake messages incorrectly accepted across encryption level boundaries
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0285
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0285
+Severity:  5.3 (medium)
+Solution:  Upgrade to >=0.23.45
+
+Crate:     url
+Version:   2.5.8
+Title:     Stack overflow in `Url::origin()` on nested `blob:` URLs
+Date:      2026-11-20
+ID:        RUSTSEC-2026-0592
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0592
+Solution:  Upgrade to >=2.5.9
+
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+
+Crate:     paste
+Version:   1.0.15
+Warning:   unmaintained
+Title:     paste - no longer maintained
+Date:      2024-10-07
+ID:        RUSTSEC-2024-0436
+URL:       https://rustsec.org/advisories/RUSTSEC-2024-0436
+
+Crate:     anyhow
+Version:   1.0.102
+Warning:   unsound
+Title:     Unsoundness in `Error::downcast_mut()`
+Date:      2026-06-25
+ID:        RUSTSEC-2026-0190
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0190
+
+Crate:     rustix
+Version:   1.1.4
+Warning:   unsound
+Title:     xattr functions mark unwritten bytes as initialized when given a zero-length buffer
+Date:      2026-10-27
+ID:        RUSTSEC-2026-0486
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0486
+
+Crate:     chacha20
+Version:   0.10.0
+Warning:   yanked
+
+Crate:     ecdsa
+Version:   0.17.0
+Warning:   yanked
+
+Crate:     pin-project-lite
+Version:   0.2.17
+Warning:   yanked
+
+Crate:     spin
+Version:   0.9.8
+Warning:   yanked
+
+error: 8 vulnerabilities found!
+warning: 8 allowed warnings found
+exit=1
