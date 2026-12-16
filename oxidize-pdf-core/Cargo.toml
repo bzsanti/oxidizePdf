@@ -64,6 +64,7 @@ const-oid = { version = "0.9", optional = true }     # OID constants
 der = { version = "0.7", optional = true }           # DER encoding/decoding
 spki = { version = "0.8", optional = true }          # SubjectPublicKeyInfo parsing (rsa 0.10 generation)
 rsa = { version = "0.10", features = ["pkcs1v15"], optional = true } # RSA signature verification (RUSTSEC-2023-0071 patched in 0.10)
+getrandom = { version = "0.4", optional = true } # SysRng for recipient key wrapping (rand_core 0.10 ecosystem)
 crypto-bigint = { version = "0.7.11", optional = true } # RUSTSEC-2026-0387 floor; required by rsa 0.10
 ecdsa = { version = "0.17", optional = true }        # ECDSA signature verification
 p256 = { version = "0.14", optional = true }         # NIST P-256 curve
@@ -467,6 +468,8 @@ multilingual-fixtures = []  # Enable tests that require UDHR multilingual fixtur
 internal-testing = []  # Enable `_for_test` introspection helpers used by integration tests (kept out of production ABI)
 
 # Digital signature verification features
+recipient-encryption = ["dep:cms", "dep:x509-cert", "dep:der", "dep:spki", "dep:const-oid", "dep:rsa", "dep:getrandom", "aes/zeroize"]
+
 signatures = [
     "dep:cms",
     "dep:x509-cert",
