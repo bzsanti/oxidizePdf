@@ -35,7 +35,13 @@ FORBIDDEN = (
 )
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".jsonl", ".py", ".rs", ".toml", ".yml", ".yaml", ".log"}
 # Files that legitimately record the rule and its examples.
-EXEMPT = {Path("docs/reports/README.md"), Path("scripts/check_docs_hygiene.py")}
+# Exact paths only, each justified: the rule document quotes the forbidden shapes, and the
+# checker and its contract tests carry them as detection fixtures.
+EXEMPT = {
+    Path("docs/reports/README.md"),
+    Path("scripts/check_docs_hygiene.py"),
+    Path("scripts/test_docs_hygiene.py"),
+}
 
 
 def changed_files(base_ref: str) -> list[Path]:
