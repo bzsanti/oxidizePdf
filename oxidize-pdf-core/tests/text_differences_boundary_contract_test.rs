@@ -3,7 +3,6 @@
 mod contract;
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 use std::path::PathBuf;
 fn root() -> PathBuf {
@@ -86,10 +85,7 @@ fn fifteen_independently_verified_fixtures_match_frozen_hashes() {
     for case in cases {
         let path = case["path"].as_str().unwrap();
         assert_eq!(
-            format!(
-                "{:x}",
-                Sha256::digest(std::fs::read(root().join(path)).unwrap())
-            ),
+            sha_hex::sha256_hex(std::fs::read(root().join(path)).unwrap()),
             case["sha256"].as_str().unwrap(),
             "{path}"
         );
@@ -117,3 +113,6 @@ fn invalid_counter_recovery_must_not_alias_valid_byte_mappings() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

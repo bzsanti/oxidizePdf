@@ -98,11 +98,12 @@ must not be presented as verification of already published wheels. After the
 core is released, the binding must pin the compliant release and repeat this
 gate on its final lockfile before publication.
 
-Security advisory review (2026-09-25):
+Security advisory review (2026-09-25, superseded 2026-12-16):
 [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html)
-still lists `rsa` 0.9.10 as unpatched for private-key timing leakage. This
-adapter handles only public keys, messages and signatures; it exposes no
-private-key operation. That scope analysis is not a claim that the crate is
-advisory-free. The locked Dalek versions include the fixes for
+formerly left `rsa` 0.9.10 unpatched for private-key timing leakage. The
+signatures stack now resolves a single `rsa` 0.10.0 (#905), the patched
+release, so the scope argument below is no longer the load-bearing control.
+This adapter handles only public keys, messages and signatures; it exposes no
+private-key operation. The locked Dalek versions include the fixes for
 [RUSTSEC-2024-0344](https://rustsec.org/advisories/RUSTSEC-2024-0344.html)
 and [RUSTSEC-2022-0093](https://rustsec.org/advisories/RUSTSEC-2022-0093.html).

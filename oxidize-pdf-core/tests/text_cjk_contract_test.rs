@@ -6,7 +6,6 @@ use contract::assembler::stream_obj;
 use contract::{cmap, extract, pdf};
 use oxidize_pdf::fonts::ResolvedFontResource;
 use oxidize_pdf::parser::{ParseOptions, PdfDocument, PdfReader};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 const SAMPLES: &str = include_str!("fixtures/text_contracts/cjk/samples.tsv");
 const FONT: &[u8] = include_bytes!("fixtures/text_contracts/fonts/ContractSansSubset-Regular.ttf");
@@ -73,7 +72,7 @@ fn cjk_samples_have_pinned_identity_and_distinct_collections() {
         serde_json::from_str(include_str!("fixtures/text_contracts/cjk/provenance.json")).unwrap();
     assert_eq!(
         manifest["samples_sha256"].as_str().unwrap(),
-        format!("{:x}", Sha256::digest(SAMPLES.as_bytes()))
+        crate::sha_hex::sha256_hex(SAMPLES.as_bytes())
     );
     let rows: Vec<Vec<_>> = SAMPLES
         .lines()
@@ -398,7 +397,7 @@ fn kr_extended_official_maps_preserve_identity_and_unicode_authority() {
     .unwrap();
     assert_eq!(
         manifest["samples_sha256"].as_str().unwrap(),
-        format!("{:x}", Sha256::digest(samples.as_bytes()))
+        crate::sha_hex::sha256_hex(samples.as_bytes())
     );
     let mut maps = std::collections::BTreeSet::new();
     for line in samples.lines().skip(1) {
@@ -460,3 +459,6 @@ fn kr_extended_official_maps_preserve_identity_and_unicode_authority() {
         expected
     );
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

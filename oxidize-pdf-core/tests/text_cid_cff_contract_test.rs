@@ -5,7 +5,6 @@ use contract::assembler::stream_obj;
 use contract::{cmap, extract, pdf};
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 const FONT: &[u8] = include_bytes!("fixtures/text_contracts/fonts/ContractCID.cff");
 fn cid_cff_pdf(remap: bool, vertical: bool, content: &[u8]) -> Vec<u8> {
@@ -50,7 +49,7 @@ fn cid_keyed_cff_matches_its_independently_generated_program() {
     .unwrap();
     assert_eq!(
         reference["sha256"].as_str(),
-        Some(format!("{:x}", Sha256::digest(FONT)).as_str())
+        Some(crate::sha_hex::sha256_hex(FONT).as_str())
     );
     assert_eq!(
         reference["charset_by_gid"],
@@ -250,3 +249,6 @@ fn invalid_cff_program_is_rejected_without_discarding_explicit_text_metadata() {
         );
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

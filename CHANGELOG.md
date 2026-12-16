@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+### Fixed
+
+- Move RSA signature verification to `rsa 0.10` with the matching RustCrypto
+  digest-0.11 generation (`digest 0.11`, `signature 3`, `sha2 0.11`, `spki 0.8`,
+  `pkcs1 0.8`, `crypto-bigint 0.7.12`), so the dependency graph carries a
+  single patched `rsa` and clears RUSTSEC-2023-0071; the CMS/X.509 quartet
+  stays on its published generation because `cms` has no stable release for
+  the new one (#905).
+
 ## [5.7.0] - 2026-12-03
 
 ### Added

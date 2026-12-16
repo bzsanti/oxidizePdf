@@ -10,7 +10,10 @@
 pub mod colorspace_inspect;
 pub mod pdf_assembler;
 pub mod rag_helpers;
+pub mod sha_hex;
 pub mod synthetic_pdf;
+
+pub use sha_hex::sha256_hex;
 
 /// Count the number of /Type /Page entries in PDF bytes (excluding /Type /Pages).
 pub fn count_pages(bytes: &[u8]) -> usize {

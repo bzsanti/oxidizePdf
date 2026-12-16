@@ -6,7 +6,6 @@ mod contract;
 use contract::assembler::stream_obj;
 use contract::{cmap, extract, pdf};
 use oxidize_pdf::parser::ParseOptions;
-use sha2::{Digest, Sha256};
 const FONT: &[u8] = include_bytes!("fixtures/text_contracts/fonts/ContractExpert.cff");
 const TABLE: &str = include_str!("fixtures/text_contracts/MacExpertEncoding.tsv");
 fn expert_pdf(content: &[u8], unicode: Option<Vec<u8>>) -> Vec<u8> {
@@ -38,11 +37,11 @@ fn expert_program_and_independent_name_inventory_are_pinned() {
     .unwrap();
     assert_eq!(
         reference["sha256"].as_str(),
-        Some(format!("{:x}", Sha256::digest(FONT)).as_str())
+        Some(crate::sha_hex::sha256_hex(FONT).as_str())
     );
     assert_eq!(
         reference["oracle_sha256"].as_str(),
-        Some(format!("{:x}", Sha256::digest(TABLE)).as_str())
+        Some(crate::sha_hex::sha256_hex(TABLE).as_str())
     );
     assert_eq!(FONT[0], 1, "CFF version 1");
 }
@@ -137,3 +136,6 @@ fn all_macexpert_codes_follow_agl_or_explicit_undefined_recovery() {
     assert_eq!((assigned, undefined), (165, 91));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;
