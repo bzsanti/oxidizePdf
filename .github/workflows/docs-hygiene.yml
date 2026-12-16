@@ -24,6 +24,9 @@ permissions:
 jobs:
   hygiene:
     name: No client data, no local paths, no bulk blobs
+    # Release branches re-send to main everything already checked on develop. Against a main
+    # base the diff is cumulative, so the prospective rules would report drops that predate them.
+    if: github.base_ref != 'main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

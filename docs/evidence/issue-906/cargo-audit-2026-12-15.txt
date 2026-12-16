@@ -2,7 +2,7 @@
 # fecha: 2026-12-15 · rama base: develop 6dfc7576 · Cargo.lock 347d0ab05c6878efbb300fdb20fc3e4473762efd
 # comando: cargo audit --no-fetch  (base de advisories local, 1617 entradas)
 
-      Loaded 1617 security advisories (from /home/santi/.cargo/advisory-db)
+      Loaded 1617 security advisories (from $CARGO_HOME/advisory-db)
     Scanning Cargo.lock for vulnerabilities (388 crate dependencies)
 Crate:     crossbeam-epoch
 Version:   0.9.18
