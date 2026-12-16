@@ -1,8 +1,10 @@
 //! Certificate recipient encryption: Adobe.PubSec, adbe.pkcs7.s5, AESV3.
 //!
-//! Experimental candidate pending security acceptance (#642). `rsa 0.9.10`
-//! has the unresolved timing advisory RUSTSEC-2023-0071. OAEP with blinding
-//! does not establish exemption. Do not expose this as a decryption service.
+//! Experimental candidate pending security acceptance (#642). The RSA
+//! dependency is `rsa 0.10`, the release RUSTSEC-2023-0071 marks as patched
+//! (#905), and key recovery uses `decrypt_blinded`. That removes the dependency
+//! finding; it is not the independent assessment this capability still lacks.
+//! Do not expose it as a network-facing decryption service.
 //!
 //! Feature `recipient-encryption`. Certificates are DER X.509 with RSA keys
 //! (2048–4096 bits); private keys are unencrypted PKCS#8 DER. Key transport is
@@ -521,4 +523,191 @@ fn envelope(bytes: &[u8]) -> Result<EnvelopedData> {
         }
     }
     Ok(value)
+}
+
+#[cfg(all(test, feature = "recipient-encryption"))]
+mod bound_tests {
+    //! Boundary and failure-shape tests for the recipient profile (security review of #642).
+    //!
+    //! In-module because `RecipientState` and `unlock` are crate-private: no public API lets a
+    //! test place a structurally valid CMS envelope whose wrapped key or ciphertext is corrupt,
+    //! which is exactly the shape needed to prove the two failure paths look identical.
+
+    use super::*;
+    use crate::parser::objects::{PdfArray, PdfObject, PdfString};
+    use crate::parser::PdfReader;
+    use crate::text::Font;
+    use crate::{Document, Page};
+    use std::io::Cursor;
+
+    const ALICE_CERT: &[u8] =
+        include_bytes!("../../tests/fixtures/recipient_encryption/alice.cert.der");
+    const ALICE_PRIVATE: &[u8] =
+        include_bytes!("../../tests/fixtures/recipient_encryption/alice.key.der");
+
+    fn layered_pdf() -> Vec<u8> {
+        let mut document = Document::new();
+        let mut page = Page::a4();
+        page.text()
+            .set_font(Font::Helvetica, 12.0)
+            .at(40.0, 700.0)
+            .write("recipient bound probe")
+            .expect("write text");
+        document.add_page(page);
+        document.set_recipient_encryption(
+            RecipientEncryption::new(ALICE_CERT, Permissions::all()).expect("policy"),
+        );
+        document.to_bytes().expect("serialize")
+    }
+
+    fn encryption_dict(bytes: &[u8]) -> PdfDictionary {
+        let mut reader = PdfReader::new(Cursor::new(bytes)).expect("open");
+        reader
+            .unlock_with_recipient(ALICE_CERT, ALICE_PRIVATE)
+            .expect("unlock");
+        let (number, generation) = reader.trailer().encrypt().unwrap().unwrap();
+        reader
+            .get_object(number, generation)
+            .expect("encryption dictionary")
+            .as_dict()
+            .expect("dictionary")
+            .clone()
+    }
+
+    fn recipient_blob(dictionary: &PdfDictionary) -> Vec<u8> {
+        dictionary
+            .get("CF")
+            .and_then(|value| value.as_dict())
+            .and_then(|cf| cf.get("DefaultCryptFilter"))
+            .and_then(|filter| filter.as_dict())
+            .and_then(|filter| filter.get("Recipients"))
+            .and_then(|recipients| recipients.as_array())
+            .and_then(|array| array.0.first())
+            .and_then(|value| value.as_string())
+            .map(|string| string.as_bytes().to_vec())
+            .expect("recipient container")
+    }
+
+    fn dictionary_with_recipients(base: &PdfDictionary, blobs: Vec<Vec<u8>>) -> PdfDictionary {
+        let mut dictionary = base.clone();
+        let mut cf = dictionary.get("CF").unwrap().as_dict().unwrap().clone();
+        let mut filter = cf
+            .get("DefaultCryptFilter")
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .clone();
+        filter.insert(
+            "Recipients".to_string(),
+            PdfObject::Array(PdfArray(
+                blobs
+                    .into_iter()
+                    .map(|blob| PdfObject::String(crate::parser::objects::PdfString::new(blob)))
+                    .collect(),
+            )),
+        );
+        cf.insert(
+            "DefaultCryptFilter".to_string(),
+            PdfObject::Dictionary(filter),
+        );
+        dictionary.insert("CF".to_string(), PdfObject::Dictionary(cf));
+        dictionary
+    }
+
+    #[test]
+    fn oversized_certificate_and_private_key_are_rejected_before_parsing() {
+        let mut oversized_cert = ALICE_CERT.to_vec();
+        oversized_cert.resize(MAX_DER + 1, 0);
+        let error = RecipientEncryption::new(&oversized_cert, Permissions::all())
+            .err()
+            .expect("an oversized certificate was accepted");
+        assert!(
+            error.to_string().contains("certificate size exceeds"),
+            "{error}"
+        );
+
+        let mut oversized_key = ALICE_PRIVATE.to_vec();
+        oversized_key.resize(16_385, 0);
+        let bytes = layered_pdf();
+        let mut reader = PdfReader::new(Cursor::new(&bytes)).expect("open");
+        let error = reader
+            .unlock_with_recipient(ALICE_CERT, &oversized_key)
+            .err()
+            .expect("an oversized private key was accepted");
+        assert!(
+            error.to_string().contains("private key size exceeds"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn oversized_container_and_recipient_count_are_bounded_on_read() {
+        let bytes = layered_pdf();
+        let dictionary = encryption_dict(&bytes);
+        let blob = recipient_blob(&dictionary);
+
+        let mut padded = blob.clone();
+        padded.resize(MAX_DER + 1, 0);
+        let oversize = dictionary_with_recipients(&dictionary, vec![padded]);
+        let error = RecipientState::parse(&oversize)
+            .err()
+            .expect("an oversized CMS container was accepted");
+        assert!(error.to_string().contains("CMS size exceeds"), "{error}");
+
+        let many = dictionary_with_recipients(
+            &dictionary,
+            (0..MAX_RECIPIENTS + 1).map(|_| blob.clone()).collect(),
+        );
+        let error = RecipientState::parse(&many)
+            .err()
+            .expect("33 recipient entries were accepted");
+        assert!(
+            error.to_string().contains("recipient count exceeds"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn key_recovery_and_content_failures_share_one_message() {
+        let bytes = layered_pdf();
+        let dictionary = encryption_dict(&bytes);
+        let blob = recipient_blob(&dictionary);
+
+        // DER OCTET STRING of length 256 (wrapped CEK) and of length 32 (CMS content).
+        let wrapped = blob
+            .windows(4)
+            .position(|window| window == [0x04, 0x82, 0x01, 0x00])
+            .expect("256-byte octet string");
+        // encryptedContent is `[0] IMPLICIT OCTET STRING`, so the tag is 0x80, not 0x04.
+        let content = blob
+            .windows(2)
+            .position(|window| window == [0x80, 0x20])
+            .expect("32-byte implicit octet string for the CMS content");
+
+        let mut bad_wrapped = blob.clone();
+        bad_wrapped[wrapped + 4 + 200] ^= 0x01;
+        let mut bad_content = blob.clone();
+        bad_content[content + 2 + 16] ^= 0x01;
+
+        let mut messages = Vec::new();
+        for mutated in [bad_wrapped, bad_content] {
+            let state =
+                RecipientState::parse(&dictionary_with_recipients(&dictionary, vec![mutated]))
+                    .expect("the mutated container must stay structurally valid");
+            let error = state
+                .unlock(ALICE_CERT, ALICE_PRIVATE)
+                .err()
+                .expect("a corrupted recipient container recovered a key");
+            let text = error.to_string();
+            assert!(
+                !text.to_lowercase().contains("padding"),
+                "the error text discloses the failing stage: {text}"
+            );
+            messages.push(text);
+        }
+        assert_eq!(
+            messages[0], messages[1],
+            "OAEP failure and CMS content failure are distinguishable, which is an oracle"
+        );
+    }
 }
