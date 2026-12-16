@@ -1690,6 +1690,7 @@ dependencies = [
  "ecdsa",
  "fax 0.3.0",
  "flate2",
+ "getrandom 0.4.2",
  "image",
  "indicatif",
  "lazy_static",

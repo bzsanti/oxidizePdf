@@ -3890,10 +3890,11 @@ impl<W: Write> PdfWriter<W> {
             AuthEvent, CryptFilterManager, CryptFilterMethod, FunctionalCryptFilter,
             ObjectEncryptor, StandardSecurityHandler,
         };
-        use rsa::rand_core::{OsRng, RngCore};
+        use getrandom::SysRng;
+        use rsa::rand_core::TryRng;
         let (dict, key) = recipients.prepare()?;
         let mut file_id = vec![0; 16];
-        OsRng
+        SysRng
             .try_fill_bytes(&mut file_id)
             .map_err(|_| PdfError::EncryptionError("system randomness unavailable".into()))?;
         // Reuse only the AESV3 object cipher; no password derivation is involved.

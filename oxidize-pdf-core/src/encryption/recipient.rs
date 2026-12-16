@@ -28,14 +28,22 @@ use der::{
     Decode, Encode,
 };
 use rsa::{
-    pkcs1::{DecodeRsaPublicKey, RsaOaepParams},
+    pkcs1::{self, DecodeRsaPublicKey, RsaOaepParamsRef},
     pkcs8::DecodePrivateKey,
-    rand_core::{OsRng, RngCore},
+    rand_core::TryRng,
     traits::PublicKeyParts,
-    Oaep, RsaPrivateKey, RsaPublicKey,
+    Oaep, PrivateKey, PublicKey,
 };
+// rand_core 0.10 dropped the OsRng re-export; rsa 0.10's ecosystem takes the
+// system RNG from getrandom 0.4 (SysRng), matching the TryCryptoRng bound of
+// the encrypt/decrypt APIs.
+use getrandom::SysRng;
 use sha2::{Digest, Sha256};
-use spki::AlgorithmIdentifierOwned;
+// The CMS containers here are built with cms 0.2 (der 0.7 generation), so the
+// AlgorithmIdentifier type must come from cms-compatible spki 0.7 as
+// re-exported by x509-cert, not from the direct spki 0.8 dependency (rsa 0.10
+// chain). The two generations bridge only through fully-encoded DER bytes.
+use x509_cert::spki::AlgorithmIdentifierOwned;
 use x509_cert::{ext::pkix::KeyUsage, Certificate};
 use zeroize::Zeroizing;
 
@@ -53,13 +61,25 @@ fn err(message: &str) -> PdfError {
 fn der_err(_: impl std::fmt::Display) -> PdfError {
     err("invalid DER structure")
 }
+/// pkcs1 0.8 `RsaOaepParams` lives in the der 0.8 chain used by rsa 0.10, while
+/// the CMS containers here stay on der 0.7 (cms 0.2). Encode the fixed
+/// SHA-256/MGF1-SHA-256/empty-label parameters with the 0.8 types and re-decode
+/// the complete TLV as the 0.7 `Any`: the only point where the generations
+/// touch is fully encoded DER bytes.
+fn oaep_parameters_any() -> Result<Any> {
+    use pkcs1::der::Encode as _;
+    let bytes = RsaOaepParamsRef::new::<Sha256>()
+        .to_der()
+        .map_err(der_err)?;
+    Any::from_der(bytes.as_slice()).map_err(der_err)
+}
 fn identity(cert: &Certificate) -> IssuerAndSerialNumber {
     IssuerAndSerialNumber {
         issuer: cert.tbs_certificate.issuer.clone(),
         serial_number: cert.tbs_certificate.serial_number.clone(),
     }
 }
-fn certificate(bytes: &[u8]) -> Result<(Certificate, RsaPublicKey)> {
+fn certificate(bytes: &[u8]) -> Result<(Certificate, PublicKey)> {
     if bytes.is_empty() || bytes.len() > MAX_DER {
         return Err(err("certificate size exceeds profile bounds"));
     }
@@ -74,13 +94,13 @@ fn certificate(bytes: &[u8]) -> Result<(Certificate, RsaPublicKey)> {
     {
         return Err(err("only rsaEncryption certificate keys are supported"));
     }
-    let key = RsaPublicKey::from_pkcs1_der(
+    let key = PublicKey::from_pkcs1_der(
         spki.subject_public_key
             .as_bytes()
             .ok_or_else(|| err("invalid RSA bit string"))?,
     )
     .map_err(der_err)?;
-    if !(2048..=4096).contains(&key.n().bits()) {
+    if !(2048..=4096).contains(&key.n().bit_width()) {
         return Err(err("RSA modulus must be 2048–4096 bits"));
     }
     Ok((cert, key))
@@ -115,7 +135,7 @@ fn suitable(cert: &Certificate) -> Result<()> {
 /// The writer rechecks certificate validity and generates fresh key material.
 #[derive(Clone)]
 pub struct RecipientEncryption {
-    recipients: Vec<(Certificate, RsaPublicKey, Permissions)>,
+    recipients: Vec<(Certificate, PublicKey, Permissions)>,
 }
 impl RecipientEncryption {
     /// Start with one DER X.509 recipient certificate.
@@ -149,7 +169,7 @@ impl RecipientEncryption {
     }
     pub(crate) fn prepare(&self) -> Result<(Dictionary, EncryptionKey)> {
         let mut seed = Zeroizing::new([0u8; 20]);
-        OsRng
+        SysRng
             .try_fill_bytes(seed.as_mut())
             .map_err(|_| err("system randomness unavailable"))?;
         let mut recipients = Vec::new();
@@ -163,10 +183,10 @@ impl RecipientEncryption {
             payload.extend_from_slice(&p.to_be_bytes());
             let mut cek = Zeroizing::new([0u8; 32]);
             let mut iv = [0u8; 16];
-            OsRng
+            SysRng
                 .try_fill_bytes(cek.as_mut())
                 .map_err(|_| err("system randomness unavailable"))?;
-            OsRng
+            SysRng
                 .try_fill_bytes(&mut iv)
                 .map_err(|_| err("system randomness unavailable"))?;
             let mut buffer = Zeroizing::new([0u8; 32]);
@@ -177,16 +197,14 @@ impl RecipientEncryption {
                 .map_err(der_err)?
                 .to_vec();
             let wrapped = key
-                .encrypt(&mut OsRng, Oaep::new::<Sha256>(), cek.as_ref())
+                .encrypt(&mut SysRng, Oaep::<Sha256>::new(), cek.as_ref())
                 .map_err(|_| err("RSA-OAEP encryption failed"))?;
             let ktri = KeyTransRecipientInfo {
                 version: CmsVersion::V0,
                 rid: RecipientIdentifier::IssuerAndSerialNumber(identity(cert)),
                 key_enc_alg: AlgorithmIdentifierOwned {
                     oid: OAEP,
-                    parameters: Some(
-                        Any::encode_from(&RsaOaepParams::new::<Sha256>()).map_err(der_err)?,
-                    ),
+                    parameters: Some(oaep_parameters_any()?),
                 },
                 enc_key: OctetString::new(wrapped).map_err(der_err)?,
             };
@@ -347,6 +365,9 @@ impl RecipientState {
         Ok(Self { recipients })
     }
     pub(crate) fn unlock(&self, cert_der: &[u8], key_der: &[u8]) -> Result<(EncryptionKey, u32)> {
+        // PrivateKeyInfo/RsaPrivateKey refs decode with the der 0.8 trait
+        // (rsa 0.10 chain); the top-level der::Decode covers the 0.7 CMS types.
+        use pkcs1::der::Decode as _;
         // Expired certificates may still decrypt archived documents. Trust, validity
         // and KeyUsage are not an authentication decision when recovering a key.
         let (cert, public) = certificate(cert_der)?;
@@ -354,14 +375,15 @@ impl RecipientState {
             return Err(err("private key size exceeds profile bounds"));
         }
         // Bound the modulus before RSA parsing performs big-integer validation.
-        let pkcs8 = rsa::pkcs8::PrivateKeyInfo::from_der(key_der).map_err(der_err)?;
-        let pkcs1 = rsa::pkcs1::RsaPrivateKey::from_der(pkcs8.private_key).map_err(der_err)?;
+        let pkcs8 = rsa::pkcs8::PrivateKeyInfoRef::from_der(key_der).map_err(der_err)?;
+        let pkcs1 = rsa::pkcs1::RsaPrivateKeyRef::from_der(pkcs8.private_key.as_bytes())
+            .map_err(der_err)?;
         if !(256..=512).contains(&pkcs1.modulus.as_bytes().len()) {
             return Err(err("RSA modulus must be 2048–4096 bits"));
         }
-        let key = RsaPrivateKey::from_pkcs8_der(key_der)
+        let key = PrivateKey::from_pkcs8_der(key_der)
             .map_err(|_| err("invalid unencrypted PKCS#8 RSA key"))?;
-        if !(2048..=4096).contains(&key.n().bits()) {
+        if !(2048..=4096).contains(&key.n().bit_width()) {
             return Err(err("RSA modulus must be 2048–4096 bits"));
         }
         key.validate().map_err(|_| err("invalid RSA private key"))?;
@@ -381,8 +403,8 @@ impl RecipientState {
                     }
                     let cek = Zeroizing::new(
                         key.decrypt_blinded(
-                            &mut OsRng,
-                            Oaep::new::<Sha256>(),
+                            &mut SysRng,
+                            Oaep::<Sha256>::new(),
                             ktri.enc_key.as_bytes(),
                         )
                         .map_err(|_| err("recipient key recovery failed"))?,
@@ -423,6 +445,7 @@ impl RecipientState {
     }
 }
 fn envelope(bytes: &[u8]) -> Result<EnvelopedData> {
+    use pkcs1::der::Decode as _;
     if bytes.is_empty() || bytes.len() > MAX_DER {
         return Err(err("CMS size exceeds profile bounds"));
     }
@@ -458,7 +481,11 @@ fn envelope(bytes: &[u8]) -> Result<EnvelopedData> {
     {
         return Err(err("invalid CMS ciphertext or IV size"));
     }
-    let expected = RsaOaepParams::new::<Sha256>();
+    // Owned parameters on both sides: the Ref variants would tie the DER
+    // buffers to a shared lifetime through the field comparisons below.
+    let expected_der =
+        pkcs1::der::Encode::to_der(&RsaOaepParamsRef::new::<Sha256>()).map_err(der_err)?;
+    let expected = pkcs1::RsaOaepParamsOwned::from_der(&expected_der).map_err(der_err)?;
     for recipient in value.recip_infos.0.iter() {
         let RecipientInfo::Ktri(ktri) = recipient else {
             return Err(err("unsupported CMS recipient type"));
@@ -477,8 +504,8 @@ fn envelope(bytes: &[u8]) -> Result<EnvelopedData> {
             .ok_or_else(|| err("missing OAEP parameters"))?
             .to_der()
             .map_err(der_err)?;
-        let actual = RsaOaepParams::from_der(&params).map_err(der_err)?;
-        let null_or_absent = |v: Option<der::asn1::AnyRef<'_>>| v.is_none_or(|p| p.is_null());
+        let actual = pkcs1::RsaOaepParamsOwned::from_der(&params).map_err(der_err)?;
+        let null_or_absent = |v: Option<pkcs1::der::asn1::Any>| v.is_none_or(|p| p.is_null());
         if actual.hash.oid != expected.hash.oid
             || !null_or_absent(actual.hash.parameters)
             || actual.mask_gen.oid != expected.mask_gen.oid
