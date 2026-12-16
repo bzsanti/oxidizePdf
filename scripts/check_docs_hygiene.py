@@ -33,6 +33,11 @@ FORBIDDEN = (
     ("local machine path", re.compile(r"/home/[a-z0-9._-]+/")),
     ("credential-shaped value", re.compile(r"(?:ghp|github_pat)_[A-Za-z0-9]{20,}")),
 )
+# Run-output drops: measured on develop, 221 of 293 entries under docs/reports have no
+# reference anywhere outside the directory, while the ones that are load-bearing (oracle
+# corpora for tools/text_contracts) belong next to the code that reads them.
+RUN_DROP = re.compile(r"^docs/reports/[^/]*(?:evidence|session-close|handoff)[^/]*/")
+
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".jsonl", ".py", ".rs", ".toml", ".yml", ".yaml", ".log"}
 # Files that legitimately record the rule and its examples.
 # Exact paths only, each justified: the rule document quotes the forbidden shapes, and the
@@ -55,7 +60,16 @@ def changed_files(base_ref: str) -> list[Path]:
 
 
 def findings(path: Path) -> list[str]:
-    if path in EXEMPT or path.suffix not in TEXT_SUFFIXES:
+    if path in EXEMPT:
+        return []
+    if RUN_DROP.match(str(path)):
+        # Applies to every file type: the objection is to the drop itself.
+        return [
+            f"{path}: run output does not go in docs/reports; publish it on the PR or issue "
+            "with the command and sha256, or place oracle data next to its consumer "
+            "(tools/, oxidize-pdf-core/tests/fixtures/)"
+        ]
+    if path.suffix not in TEXT_SUFFIXES:
         return []
     if not path.exists():
         # A mistyped or already-deleted path must not read as a pass.
