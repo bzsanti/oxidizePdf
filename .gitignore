@@ -8,6 +8,7 @@ debug_*
 test_*
 !scripts/test_no_native_dependencies.py
 !scripts/test_certificate_binding.py
+!scripts/test_docs_hygiene.py
 __pycache__/
 !examples/src/test_*.rs
 /debug_cjk
