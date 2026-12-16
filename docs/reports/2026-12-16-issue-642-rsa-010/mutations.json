@@ -1,0 +1,24 @@
+[
+  {
+    "name": "constant-seed",
+    "file": "oxidize-pdf-core/src/encryption/recipient.rs",
+    "edit": "fixed seed 0x42 instead of SysRng fill",
+    "consumer_exit": 0,
+    "oracle_exit": 1,
+    "oracle_failure": "seed reused"
+  },
+  {
+    "name": "double-decrypt-object-stream",
+    "file": "oxidize-pdf-core/src/parser/reader.rs",
+    "edit": "decrypt_object_if_needed applied to plaintext ObjStm members",
+    "consumer_exit": 1,
+    "consumer_failure": "independent_pyhanko_fixtures_and_both_recipients FAILED"
+  },
+  {
+    "name": "retain-old-key",
+    "file": "oxidize-pdf-core/src/parser/encryption_handler.rs",
+    "edit": "removed pre-attempt encryption_key/p invalidation",
+    "consumer_exit": 1,
+    "consumer_failure": "assertion failed: !r.is_unlocked()"
+  }
+]
