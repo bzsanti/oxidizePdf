@@ -5,7 +5,6 @@ use contract::assembler::stream_obj;
 use contract::{cmap, extract, pdf};
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 const FULL: &[u8] = include_bytes!("fixtures/text_contracts/fonts/SourceSans3-Regular.ttf");
 const SUBSET: &[u8] =
@@ -59,7 +58,7 @@ fn full_and_subset_are_pinned_distinct_truetype_programs() {
         assert_eq!(&bytes[..4], &[0, 1, 0, 0], "{name}");
         assert_eq!(
             reference["sha256"][name].as_str(),
-            Some(format!("{:x}", Sha256::digest(bytes)).as_str()),
+            Some(crate::sha_hex::sha256_hex(bytes).as_str()),
             "{name}"
         );
         let n = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
@@ -151,3 +150,6 @@ fn full_and_subset_preserve_advance_and_explicit_space() {
         );
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

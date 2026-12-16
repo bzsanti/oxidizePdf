@@ -8,6 +8,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+### Fixed
+
+- Move RSA signature verification to `rsa 0.10` with the matching RustCrypto
+  digest-0.11 generation (`digest 0.11`, `signature 3`, `sha2 0.11`, `spki 0.8`,
+  `pkcs1 0.8`, `crypto-bigint 0.7.12`), so the dependency graph carries a
+  single patched `rsa` and clears RUSTSEC-2023-0071; the CMS/X.509 quartet
+  stays on its published generation because `cms` has no stable release for
+  the new one (#905).
+
+## [5.7.0] - 2026-12-03
+
+### Added
+
+- Expand bounded CCITT Group 3/4 and JBIG2 decoding through the supported PDF
+  filter paths, with explicit input, output and work budgets and typed failures
+  for malformed or incomplete streams (#882).
+- Add `PdfDocument::with_parse_scope` so independent reads on a retained
+  document receive a fresh bounded deadline while nested reads share the same
+  deadline. Object caches, cross-reference information and configured limits
+  remain intact (#888).
+
+### Fixed
+
+- Identify a signed field's `/Lock /P 1` as the reason for rejecting a later
+  signature when no `/Perms /DocMDP` restriction exists; genuine DocMDP
+  restrictions keep their own diagnostic (#886).
+- Treat direct or indirect `/Contents null` on an empty page as empty content,
+  while retaining typed errors for invalid non-null values and unresolved
+  references (#887).
+
+See [5.7.0 release notes](docs/releases/5.7.0.md) for scope and compatibility.
+
 ## [5.6.1] - 2026-11-16
 
 ### Fixed

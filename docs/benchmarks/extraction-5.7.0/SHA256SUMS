@@ -1,0 +1,10 @@
+8e1f7d3fdc14a899cb056b0cfa6c9d43e8d34a1d47680f961b6866b2855db474  docs/benchmarks/extraction-5.7.0/export-report.json
+c5ef8c5739e092110d9d7675a4543c6c4ecf168bd77a3c09e447c10060b0d4b5  docs/benchmarks/extraction-5.7.0/native-subset-pages.jsonl
+5bfb7af014217974db45dcac8275596f26dcbbfd6ed1cefbeea67f8d081caa23  docs/benchmarks/extraction-5.7.0/native-subset-summary.json
+3049808e75d5dc9a513ef44cdf70566633ca2aa7f9d9e2930970d69cc69fc09e  docs/benchmarks/extraction-5.7.0/official-metrics.json
+adcec89c055c5148ac093b961b770c6addbdac0c66c75959aa2c7e3cb6750695  docs/benchmarks/extraction-5.7.0/official-order-per-page.json
+43eda1dfadb579e677e883b4d8a0bf56f68cefa7e463e6cf2f3da2cfd0dbe4a0  docs/benchmarks/extraction-5.7.0/official-text-per-page.json
+9e189c0db3c329615ea3987563cbf240e3979da5f6e5e70d2f58e2b43dbfc88b  docs/benchmarks/extraction-5.7.0/reading-performance-manifest.json
+0d214ec4867ef4bd53bce140017fa099051f88c3f97592133365527a330e4a6c  docs/benchmarks/extraction-5.7.0/reading-performance-samples.jsonl
+95cc244ee0c9005c67963fd6049f5e5b9ad5b8e18a742c71f90ee7e43a7d5b68  docs/benchmarks/extraction-5.7.0/reading-performance-summary.json
+525423da2f4ec5a12f9c41a28e14f701bf2618701b8e66599ec980fdfab6aae7  docs/benchmarks/extraction-5.7.0/summary.json

@@ -1,7 +1,6 @@
 //! #666 F07: documented generic TrueType selector policy, not PDF symbolic decoding.
 //! Competing real subtables disagree on GID/width; FontTools independently reads them.
 use oxidize_pdf::text::fonts::{CmapSubtable, TrueTypeFont};
-use sha2::{Digest, Sha256};
 
 const PROGRAM: &[u8] = include_bytes!("fixtures/text_contracts/symbolic/competing/competing.ttf");
 
@@ -94,7 +93,7 @@ fn competing_program_matches_independent_fonttools_tables_and_hash() {
     ))
     .unwrap();
     assert_eq!(
-        format!("{:x}", Sha256::digest(PROGRAM)),
+        crate::sha_hex::sha256_hex(PROGRAM),
         reference["sha256"].as_str().unwrap()
     );
     let tables = font().parse_cmap().unwrap();
@@ -115,3 +114,6 @@ fn competing_program_matches_independent_fonttools_tables_and_hash() {
         assert_eq!(table.mappings.len(), if encoding == 10 { 2 } else { 1 });
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

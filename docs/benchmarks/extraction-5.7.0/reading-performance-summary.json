@@ -1,0 +1,72 @@
+{
+  "protocol": "pdf-reading-v1",
+  "started_at": "2026-12-04T03:13:25.663829+00:00",
+  "completed_at": "2026-12-04T03:13:33.744100+00:00",
+  "manifest_sha256": "9e189c0db3c329615ea3987563cbf240e3979da5f6e5e70d2f58e2b43dbfc88b",
+  "samples_sha256": "0d214ec4867ef4bd53bce140017fa099051f88c3f97592133365527a330e4a6c",
+  "environment": {
+    "os": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "cpu": "Intel(R) Core(TM) i7-3770 CPU @ 3.40GHz",
+    "logical_cpus": 8,
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)\nbinary: rustc\ncommit-hash: ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96\ncommit-date: 2026-05-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.96.0\nLLVM version: 22.1.2\n",
+    "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+    "profile": "release",
+    "rustflags": "",
+    "load_before": [
+      2.02490234375,
+      2.47314453125,
+      2.35595703125
+    ],
+    "qpdf": "qpdf version 11.9.0\nRun qpdf --copyright to see copyright and license information.",
+    "pdftotext": "pdftotext version 24.02.0\nCopyright 2005-2024 The Poppler Developers - http://poppler.freedesktop.org\nCopyright 1996-2011, 2022 Glyph & Cog, LLC"
+  },
+  "limitations": "Synthetic text-only reading on a shared host; includes parsing and extraction, excludes disk IO and OCR. No historical reading measurements are inferred. Batch-average p95 is not request tail latency.",
+  "rows": [
+    {
+      "library": "oxidize-pdf",
+      "version": "5.7.0",
+      "scenario": "invoice-1p",
+      "samples": 20,
+      "documents_per_sample": 1000,
+      "pages_per_document": 1,
+      "median_ms_per_document": 0.1850751615,
+      "p95_ms_per_document": 0.19947585999999998,
+      "median_documents_per_second": 5403.213971853751,
+      "median_pages_per_second": 5403.213971853751,
+      "throughput_median_ci95": [
+        5293.923035364825,
+        5451.892332894189
+      ],
+      "max_process_rss_kib": 11136,
+      "mean_output_bytes": 2206.0
+    },
+    {
+      "library": "oxidize-pdf",
+      "version": "5.7.0",
+      "scenario": "report-10p",
+      "samples": 20,
+      "documents_per_sample": 100,
+      "pages_per_document": 10,
+      "median_ms_per_document": 1.096350645,
+      "p95_ms_per_document": 1.34450406,
+      "median_documents_per_second": 912.1171743828518,
+      "median_pages_per_second": 9121.171743828518,
+      "throughput_median_ci95": [
+        865.964495065564,
+        942.2456581694107
+      ],
+      "max_process_rss_kib": 11520,
+      "mean_output_bytes": 18924.0
+    }
+  ]
+}

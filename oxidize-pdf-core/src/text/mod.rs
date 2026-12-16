@@ -25,8 +25,6 @@ pub mod table_detection;
 pub mod text_block;
 pub(crate) mod used_characters;
 pub mod validation;
-#[cfg(feature = "ocr-vlm")]
-pub mod vlm_provider;
 use used_characters::UsedCharacters;
 
 #[cfg(test)]
@@ -73,8 +71,6 @@ pub use validation::{MatchType, TextMatch, TextValidationResult, TextValidator};
 
 #[cfg(feature = "ocr-tesseract")]
 pub use tesseract_provider::{RustyTesseractConfig, RustyTesseractProvider};
-#[cfg(feature = "ocr-vlm")]
-pub use vlm_provider::{VlmHttpResponse, VlmOcrConfig, VlmOcrProvider, VlmProtocol, VlmTransport};
 
 use crate::error::Result;
 use crate::Color;

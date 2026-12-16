@@ -113,10 +113,6 @@ jobs:
         if: steps.reuse.outputs.hit != 'true' && matrix.rust == 'stable'
         run: cargo test -p oxidize-pdf --locked --features tiktoken --test issue_847_semantic_token_budget_test --test semantic_chunking_test --test issue_377_token_counter_test
 
-      - name: Verify VLM OCR adapter contracts
-        if: steps.reuse.outputs.hit != 'true' && matrix.rust == 'stable'
-        run: cargo test -p oxidize-pdf --locked --features ocr-vlm --test vlm_ocr_provider_test
-
       - name: Build documentation
         if: steps.reuse.outputs.hit != 'true'
         run: cargo doc --all --locked --no-deps

@@ -189,6 +189,14 @@ fn validate_jobs(jobs: &mut [Job]) -> Result<(), String> {
     Ok(())
 }
 
+/// Lowercase hex SHA-256: the digest-0.11 output type has no LowerHex impl.
+fn sha256_hex(data: impl AsRef<[u8]>) -> String {
+    Sha256::digest(data)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn file_hash(path: &Path) -> Result<String, String> {
     let mut file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut digest = Sha256::new();
@@ -196,7 +204,11 @@ fn file_hash(path: &Path) -> Result<String, String> {
     loop {
         let count = file.read(&mut buffer).map_err(|error| error.to_string())?;
         if count == 0 {
-            return Ok(format!("{:x}", digest.finalize()));
+            return Ok(digest
+                .finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>());
         }
         digest.update(&buffer[..count]);
     }
@@ -226,7 +238,11 @@ fn prediction_tree_hash(root: &Path) -> Result<String, String> {
         digest.update(file_hash(&path)?.as_bytes());
         digest.update([b'\n']);
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>())
 }
 
 fn git_sha(source_root: &Path) -> Option<String> {
@@ -345,13 +361,13 @@ fn run(jobs_path: &Path, output: &Path) -> Result<(), String> {
             "formula_cdm": "not_applicable: public API exposes no LaTeX formula recognition",
             "text_and_reading_order": "not_reportable: structural predictions contain tables only",
             "artifacts": {
-                "jobs_sha256": format!("{:x}", Sha256::digest(&jobs_bytes)),
+                "jobs_sha256": sha256_hex(&jobs_bytes),
                 "predictions_sha256": prediction_tree_hash(&staging_predictions)?,
                 "layout_sha256": file_hash(&staging_layout)?,
             },
             "identity": {
-                "compiled_adapter_sha256": format!("{:x}", Sha256::digest(include_bytes!("omnidocbench_structural_export.rs"))),
-                "compiled_lock_sha256": format!("{:x}", Sha256::digest(include_bytes!("../../Cargo.lock"))),
+                "compiled_adapter_sha256": sha256_hex(include_bytes!("omnidocbench_structural_export.rs")),
+                "compiled_lock_sha256": sha256_hex(include_bytes!("../../Cargo.lock")),
                 "executable_sha256": file_hash(&env::current_exe().map_err(|e| e.to_string())?)?,
                 "runtime_checkout_git_sha": git_sha(source_root),
                 "crate_version": env!("CARGO_PKG_VERSION"), "partition_api": "PdfDocument::partition",

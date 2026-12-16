@@ -489,13 +489,15 @@ This approach ensures:
 ## Project Structure
 
 ```
-oxidizePdf/
-├── oxidize-pdf-core/     # Core PDF library
-├── oxidize-pdf-cli/      # Command-line interface
-├── oxidize-pdf-api/      # REST API server
-├── test-suite/           # Integration tests
-├── docs/                 # Documentation
-├── .github/              # GitHub workflows
+oxidizePdf/                 # workspace members: core and cli
+├── oxidize-pdf-core/       # Core PDF library (the published crate)
+├── oxidize-pdf-cli/        # oxidizePdf CLI (publish = false, source-only)
+├── tests/                  # Root integration tests
+├── dev-tools/              # Standalone tools (iso-curator, pipeline-profiler)
+├── lints/                  # Custom dylint lints (excluded, nightly)
+├── fuzz/                   # Fuzzing harnesses (excluded, nightly)
+├── docs/                   # Documentation
+├── .github/                # GitHub workflows
 └── README.md
 ```
 
@@ -554,9 +556,10 @@ Triggered by version tags (`v*`):
 
 1. **Build & Test**: Full workspace validation
 2. **Publish to crates.io**:
-   - `oxidize-pdf` (core library)
-   - `oxidize-pdf-cli` (command-line tool)
-   - `oxidize-pdf-api` (REST API server)
+   - `oxidize-pdf` (core library) — the only published crate
+   - `oxidize-pdf-cli` is **not** published (`publish = false`); the `oxidizePdf`
+     binary ships from repository sources and is validated by the `CLI` workflow
+   - `oxidize-pdf-api` no longer exists in this repository
 3. **Create GitHub Release**: With generated changelog
 
 **Example**:

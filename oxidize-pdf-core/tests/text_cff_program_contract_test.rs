@@ -265,7 +265,6 @@ fn cid_cff_collection_unicode_direction_and_subset_matrix() {
 
 #[test]
 fn cid_cff_selection_fixtures_retain_frozen_identity() {
-    use sha2::{Digest, Sha256};
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/text_contracts/cff_selection");
     let manifest: serde_json::Value = serde_json::from_str(include_str!(
@@ -276,10 +275,7 @@ fn cid_cff_selection_fixtures_retain_frozen_identity() {
     assert_eq!(hashes.len(), 40);
     for (path, digest) in hashes {
         assert_eq!(
-            format!(
-                "{:x}",
-                Sha256::digest(std::fs::read(root.join(path)).unwrap())
-            ),
+            sha_hex::sha256_hex(std::fs::read(root.join(path)).unwrap()),
             digest.as_str().unwrap(),
             "{path}"
         );
@@ -307,3 +303,6 @@ fn name_keyed_opentype_cff_used_as_cidfont_keeps_identity_glyph_indices() {
     assert_eq!(font.glyph_id(65535), None);
     assert!(font.font_dict(0).is_none());
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

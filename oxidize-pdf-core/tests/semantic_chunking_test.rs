@@ -1,6 +1,6 @@
 use oxidize_pdf::pipeline::{
-    Element, ElementBBox, ElementData, ElementMetadata, SemanticChunkConfig, SemanticChunker,
-    TableElementData,
+    Element, ElementBBox, ElementData, ElementMetadata, KeyValueElementData, SemanticChunkConfig,
+    SemanticChunker, TableElementData,
 };
 
 fn para(text: &str, page: u32, y: f64) -> Element {
@@ -22,6 +22,14 @@ fn title(text: &str, page: u32, y: f64) -> Element {
             bbox: ElementBBox::new(50.0, y, 500.0, 24.0),
             ..Default::default()
         },
+    })
+}
+
+fn key_value() -> Element {
+    Element::KeyValue(KeyValueElementData {
+        key: "https".into(),
+        value: "//example.com/verify".into(),
+        metadata: ElementMetadata::default(),
     })
 }
 
@@ -87,6 +95,74 @@ fn test_semantic_chunk_table_stays_whole() {
         .filter(|c| c.elements().iter().any(|e| matches!(e, Element::Table(_))))
         .collect();
     assert_eq!(table_chunks.len(), 1);
+}
+
+#[test]
+fn test_oversized_key_value_keeps_key_and_value() {
+    let chunks =
+        SemanticChunker::new(SemanticChunkConfig::new(1).with_overlap(0)).chunk(&[key_value()]);
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(chunks[0].text(), "https: //example.com/verify");
+    assert!(matches!(chunks[0].elements(), [Element::KeyValue(_)]));
+    assert!(chunks[0].is_oversized());
+}
+
+#[cfg(feature = "tiktoken")]
+#[test]
+fn test_exact_counter_does_not_corrupt_oversized_key_value() {
+    use oxidize_pdf::pipeline::TiktokenCounter;
+    use std::sync::Arc;
+
+    let chunks = SemanticChunker::new(SemanticChunkConfig::new(4).with_overlap(0))
+        .with_token_counter(Arc::new(TiktokenCounter::cl100k_base()))
+        .chunk(&[key_value()]);
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(chunks[0].text(), "https: //example.com/verify");
+    assert_eq!(chunks[0].token_estimate(), 7);
+    assert!(chunks[0].is_oversized());
+}
+
+#[test]
+fn test_key_value_boundary_policy_keeps_all_content() {
+    let elements = [para("before", 0, 700.0), key_value()];
+    let config = SemanticChunkConfig::new(1).with_overlap(0);
+    let separate = SemanticChunker::new(config.clone()).chunk(&elements);
+    assert_eq!(separate.len(), 2);
+    assert_eq!(separate[0].text(), "before");
+    assert_eq!(separate[1].text(), "https: //example.com/verify");
+    assert!(separate[1].is_oversized());
+
+    let joined = SemanticChunker::new(SemanticChunkConfig {
+        respect_element_boundaries: false,
+        ..config
+    })
+    .chunk(&elements);
+    assert_eq!(joined.len(), 1);
+    assert_eq!(joined[0].text(), "before\nhttps: //example.com/verify");
+    assert!(joined[0].is_oversized());
+}
+
+#[test]
+fn test_oversized_paragraph_keeps_url_and_decimal_punctuation() {
+    for text in ["Open https://example.com/verify", "rate 3.14"] {
+        let chunks = SemanticChunker::new(SemanticChunkConfig::new(1).with_overlap(0))
+            .chunk(&[para(text, 0, 700.0)]);
+        assert_eq!(chunks.len(), 1, "{text}");
+        assert_eq!(chunks[0].text(), text);
+        assert!(chunks[0].is_oversized());
+    }
+}
+
+#[test]
+fn test_sentence_boundary_includes_closing_quote() {
+    let chunks = SemanticChunker::new(SemanticChunkConfig::new(3).with_overlap(0)).chunk(&[para(
+        "He said \"Hi.\" Next.",
+        0,
+        700.0,
+    )]);
+    assert_eq!(chunks.len(), 2);
+    assert_eq!(chunks[0].text(), "He said \"Hi.\"");
+    assert_eq!(chunks[1].text(), "Next.");
 }
 
 #[test]

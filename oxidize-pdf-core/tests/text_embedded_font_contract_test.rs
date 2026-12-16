@@ -5,7 +5,6 @@ use contract::assembler::stream_obj;
 use contract::{cmap, extract, pdf};
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 
 const FONT: &[u8] = include_bytes!("fixtures/text_contracts/fonts/SourceSans3-Regular.otf");
@@ -44,7 +43,7 @@ fn embedded_font_is_the_pinned_opentype_cff_program() {
     .unwrap();
     assert_eq!(
         provenance["sha256"]["SourceSans3-Regular.otf"].as_str(),
-        Some(format!("{:x}", Sha256::digest(FONT)).as_str())
+        Some(crate::sha_hex::sha256_hex(FONT).as_str())
     );
     assert_eq!(&FONT[..4], b"OTTO");
     let count = u16::from_be_bytes([FONT[4], FONT[5]]) as usize;
@@ -93,3 +92,6 @@ fn embedded_cff_advance_matches_declared_font_metrics() {
         b.y
     );
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

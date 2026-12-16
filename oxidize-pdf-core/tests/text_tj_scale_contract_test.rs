@@ -1,7 +1,6 @@
 //! #666/#672 geometry contract; inserted whitespace is a separate heuristic.
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 use std::path::PathBuf;
 fn cases() -> serde_json::Value {
@@ -82,10 +81,7 @@ fn fixture_hashes_are_frozen() {
     for case in cases {
         let path = case["path"].as_str().unwrap();
         assert_eq!(
-            format!(
-                "{:x}",
-                Sha256::digest(std::fs::read(root().join(path)).unwrap())
-            ),
+            sha_hex::sha256_hex(std::fs::read(root().join(path)).unwrap()),
             case["sha256"].as_str().unwrap(),
             "{path}"
         );
@@ -157,3 +153,6 @@ fn numeric_only_and_split_tj_adjustments_preserve_the_pen() {
         assert!((result.fragments[0].x - 103.).abs() < 0.00001);
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

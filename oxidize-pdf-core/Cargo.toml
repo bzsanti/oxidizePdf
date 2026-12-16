@@ -42,7 +42,7 @@ tracing = { workspace = true }
 
 # Hashing
 md5 = "0.8"
-sha2 = { version = "0.10", features = ["oid"] }
+sha2 = { version = "0.11", features = ["oid"] }
 
 # AES encryption (production-grade for R5/R6)
 aes = "0.8"
@@ -54,19 +54,23 @@ subtle = "2.6"                                # Constant-time comparison (preven
 zeroize = { version = "1.8", features = ["derive"] }  # Secure memory clearing (prevents memory dumps)
 
 # Digital Signature support (PKCS#7/CMS, X.509)
+# The cms/x509/der/const-oid quartet stays on its published generation: cms has
+# no stable release against der 0.8 yet (0.3.0 is rc only) and its types are
+# re-exported by the public signatures API. It pulls no rsa/digest/signature,
+# so the RSA chain below resolves to a single >=0.10 generation regardless.
 cms = { version = "0.2", optional = true }           # PKCS#7/CMS parsing (RustCrypto)
 x509-cert = { version = "0.2", optional = true }     # X.509 certificate parsing (RustCrypto)
 const-oid = { version = "0.9", optional = true }     # OID constants
 der = { version = "0.7", optional = true }           # DER encoding/decoding
-spki = { version = "0.7", optional = true }          # SubjectPublicKeyInfo parsing
-rsa = { version = "0.9", optional = true }           # RSA signature verification
-crypto-bigint = { version = "0.7.10", optional = true } # RUSTSEC-2026-0387 security floor
+spki = { version = "0.8", optional = true }          # SubjectPublicKeyInfo parsing (rsa 0.10 generation)
+rsa = { version = "0.10", features = ["pkcs1v15"], optional = true } # RSA signature verification (RUSTSEC-2023-0071 patched in 0.10)
+crypto-bigint = { version = "0.7.11", optional = true } # RUSTSEC-2026-0387 floor; required by rsa 0.10
 ecdsa = { version = "0.17", optional = true }        # ECDSA signature verification
 p256 = { version = "0.14", optional = true }         # NIST P-256 curve
 p384 = { version = "0.14", optional = true }         # NIST P-384 curve
 webpki-roots = { version = "1.0.10", optional = true }  # Mozilla CA bundle for certificate validation
 rustls-webpki = { version = "0.103.16", default-features = false, features = ["std"], optional = true }
-oxidize-webpki = { version = "0.1.1", optional = true }
+oxidize-webpki = { version = "0.2", optional = true }
 rustls-pki-types = { version = "1.0", optional = true }
 time = { version = "0.3", optional = true }          # Date/time for certificate validity checks
 
@@ -105,8 +109,6 @@ toml = "0.9.11"
 tempfile = "3.8"
 rusty-tesseract = { version = "1.1.10", optional = true }
 image = { workspace = true, features = ["png", "jpeg"], optional = true }
-base64 = { version = "0.22", optional = true }
-url = { version = "2.5", optional = true }
 tiktoken-rs = { version = "0.12.0", optional = true }
 
 # Platform-specific
@@ -454,8 +456,7 @@ external-images = ["dep:image"]
 
 # OCR features (opt-in: pulls `rusty-tesseract`, which requires the C `tesseract` binary on PATH)
 ocr-tesseract = ["dep:rusty-tesseract", "external-images"]
-ocr-vlm = ["dep:base64", "dep:serde_json", "dep:url", "external-images"]
-ocr-full = ["ocr-tesseract", "ocr-vlm"]
+ocr-full = ["ocr-tesseract"]
 
 # Performance features
 performance = ["dep:rayon", "compression"]

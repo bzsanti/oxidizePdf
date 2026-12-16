@@ -10,7 +10,8 @@ pub struct SemanticChunkConfig {
     /// Maximum overlap tokens between consecutive chunks. Whole trailing elements
     /// are retained only when they fit this limit and the next chunk budget.
     pub overlap_tokens: usize,
-    /// Whether to keep elements whole (don't split titles, tables, etc.).
+    /// Whether to flush before adding an atomic element that would exceed the
+    /// budget. Atomic elements remain whole even when this is false.
     pub respect_element_boundaries: bool,
 }
 
@@ -173,7 +174,8 @@ impl SemanticChunker {
             let mut joined_tokens =
                 self.appended_tokens(&current_elements, current_tokens, element);
 
-            // Non-splittable elements (Table, Title, Header, Footer, Image)
+            // Atomic elements stay whole. A key-value pair in particular must
+            // retain its key, which `Element::text()` alone would discard.
             if !is_splittable(element) {
                 // If adding this would overflow and we have content, flush first
                 if !current_elements.is_empty()
@@ -201,7 +203,7 @@ impl SemanticChunker {
                 continue;
             }
 
-            // Splittable elements (Paragraph, ListItem, CodeBlock, KeyValue)
+            // Splittable elements can be divided at sentence boundaries.
             if joined_tokens <= self.config.max_tokens {
                 // Fits in current chunk
                 current_tokens = joined_tokens;
@@ -316,7 +318,7 @@ impl SemanticChunker {
 fn is_splittable(element: &Element) -> bool {
     matches!(
         element,
-        Element::Paragraph(_) | Element::ListItem(_) | Element::CodeBlock(_) | Element::KeyValue(_)
+        Element::Paragraph(_) | Element::ListItem(_) | Element::CodeBlock(_)
     )
 }
 
@@ -325,9 +327,24 @@ fn split_sentences(text: &str) -> Vec<String> {
     let mut sentences = Vec::new();
     let mut current = String::new();
 
-    for ch in text.chars() {
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
         current.push(ch);
-        if (ch == '.' || ch == '!' || ch == '?') && !current.trim().is_empty() {
+        // A dot inside a URL, decimal, or identifier is not a sentence end.
+        if !matches!(ch, '.' | '!' | '?') {
+            continue;
+        }
+        let mut following = chars.clone();
+        while following
+            .peek()
+            .is_some_and(|next| is_closing_delimiter(*next))
+        {
+            following.next();
+        }
+        if following.peek().is_none_or(|next| next.is_whitespace()) && !current.trim().is_empty() {
+            while chars.peek().is_some_and(|next| is_closing_delimiter(*next)) {
+                current.push(chars.next().expect("peeked closing delimiter"));
+            }
             sentences.push(current.trim().to_string());
             current.clear();
         }
@@ -344,4 +361,8 @@ fn split_sentences(text: &str) -> Vec<String> {
     }
 
     sentences
+}
+
+fn is_closing_delimiter(ch: char) -> bool {
+    matches!(ch, '"' | '\'' | ')' | ']' | '}' | '”' | '’')
 }
