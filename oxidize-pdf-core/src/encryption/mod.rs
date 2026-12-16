@@ -7,8 +7,11 @@
 //!
 //! Experimental feature `recipient-encryption` implements Adobe.PubSec via
 //! `RecipientEncryption`: RSA-OAEP SHA-256 and AES-256-CBC. It provides
-//! confidentiality, not authenticated integrity. Security acceptance is pending
-//! (#642, RUSTSEC-2023-0071); this is not a supported-use declaration.
+//! confidentiality, not authenticated integrity. The dependency finding that
+//! originally blocked it (RUSTSEC-2023-0071 on `rsa 0.9`) is closed: this crate
+//! resolves `rsa 0.10` and recovers recipient keys blinded. What remains open is
+//! the independent security assessment of #642, so this is **not** a supported-use
+//! declaration.
 //! The legacy API remains unsupported.
 //! [`PublicKeySecurityHandler`] is retained for source compatibility, but all
 //! its cryptographic operations return an explicit error and permission checks

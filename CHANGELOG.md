@@ -8,7 +8,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+## [5.8.0] - 2026-12-16
+
+### Added
+
+- Experimental feature `recipient-encryption`: certificate-based recipient
+  encryption through the public writer and reader, as a bounded Adobe.PubSec /
+  `adbe.pkcs7.s5` profile with RSA-OAEP SHA-256 / MGF1-SHA-256 key transport and
+  AES-256-CBC content encryption. Supports up to 32 recipients with per-recipient
+  permissions, encrypts metadata, validates certificate key type, size, validity
+  and KeyUsage, and rejects every configuration outside the profile. Provides
+  confidentiality only: no authenticated integrity, no PKI chain or revocation
+  validation, no PAdES, and permission enforcement depends on the reader. This is
+  an experimental surface pending the independent security assessment of #642 and
+  is **not** a supported-use declaration (#642, PR #658).
+
 ### Fixed
+
+- Preserve semantic chunk text across key-value pairs and sentence boundaries:
+  an oversized `KeyValue` chunk keeps its key, and sentence splitting now breaks
+  only at punctuation followed by whitespace or the end of input, including
+  closing quotes and brackets, so URLs and decimal values stay intact (#897).
+- Incremental OCR layers carry their text in the glyph string, not only in
+  `/ActualText`. The layer font is now an Identity-H Type0 face with a
+  `/ToUnicode` CMap instead of base-14 Helvetica, which had written a literal `?`
+  for every non-ASCII character: readers that do not resolve `/ActualText`
+  (pypdf, pdfminer.six) recovered `caf? ?? ?` from a layer written for
+  `café 世界 😀`. Regions, confidence, reading order and `OcrLayerPlan` counters
+  are unchanged; a layered page now adds four font objects instead of one (#902).
+
+### Security
+
+- Move the signatures stack to `rsa 0.10` with the matching RustCrypto generation
+  (`digest 0.11`, `signature 3`, `sha2 0.11`, `spki 0.8`, `pkcs1 0.8`,
+  `crypto-bigint 0.7.12`) and `oxidize-webpki 0.2`, so `Cargo.lock` resolves a
+  single `rsa 0.10.0` and RUSTSEC-2023-0071 leaves the dependency graph. Two
+  older-generation clusters remain: `cms 0.2.3`/`x509-cert 0.2.5` keep `spki 0.7`,
+  and `ed25519-dalek 2.2.0` inside `oxidize-webpki` keeps `digest 0.10`,
+  `sha2 0.10` and `curve25519-dalek 4.1.3` (RUSTSEC-2026-0620, tracked by #906).
+  Recipient key recovery uses `decrypt_blinded` (#905, PR #914).
+
+### Tests and CI
+
+- Reader matrix for OCR layers: text reconstructed from the CID string plus the
+  embedded CMap, covering astral characters and CMaps beyond the 100-entry
+  `bfchar` block limit, with Poppler contracts in the Interoperability workflow
+  (#902, PR #908 and #909).
+- Committed reproductions with ignored acceptance markers for rotated reading
+  order (#910), per-word extraction geometry (#911) and shared annotation
+  references (#912) (PR #913).
+- In-module boundary tests for the recipient profile: oversized certificate,
+  private key and CMS container inputs rejected before parsing, recipient count
+  bounded on read, and OAEP failure indistinguishable from CMS content failure in
+  the error text (#642).
+- The coverage job now instruments `recipient-encryption`; its tests were passing
+  in another job while scoring as uncovered, which failed `codecov/patch` at
+  40.20 % (PR #658).
+- `docs-hygiene` workflow enforcing the public-repository content boundaries, and
+  38.6 MB of regenerable run output removed from `docs/reports` (PR #915, #917).
+
+### Development
+
+- Restore the MIT `oxidizePdf` command-line tool as the unpublished
+  `oxidize-pdf-cli` workspace member, gated by its own CI job with independent PDF
+  validators (#885, #894). `release.yml` still packages and publishes only
+  `oxidize-pdf`.
+- `docs/RELEASE_PROCESS.md` and `CONTRIBUTING.md` reconciled with the restored CLI,
+  which they still described as discontinued (PR #907).
+
+See [5.8.0 release notes](docs/releases/5.8.0.md) for scope and compatibility.
+
 
 - Move RSA signature verification to `rsa 0.10` with the matching RustCrypto
   digest-0.11 generation (`digest 0.11`, `signature 3`, `sha2 0.11`, `spki 0.8`,
@@ -3548,15 +3617,3 @@ The API is now stable and will follow semantic versioning going forward.
 - Limited to JPEG images (PNG support planned)
 - Text extraction limited to simple encoding
 - No font embedding support yet
-
-## [Unreleased]
-
-### Planned
-- PNG image support
-- XRef stream parsing for PDF 1.5+ compatibility
-- TrueType/OpenType font embedding
-- PDF forms and annotations
-- Digital signatures
-- Encryption/decryption support
-- PDF/A compliance
-- Advanced text extraction with CMap/ToUnicode support
