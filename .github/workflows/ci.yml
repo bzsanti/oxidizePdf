@@ -304,6 +304,9 @@ jobs:
             --features ocr-tesseract \
             --test issue_708_tesseract_test --test issue_708_ocr_geometry_test \
             -- --include-ignored
+          cargo llvm-cov -p oxidize-pdf --no-report \
+            --features signatures,recipient-encryption \
+            --test recipient_encryption_test
           cargo llvm-cov report \
             --lcov \
             --output-path lcov.info \
