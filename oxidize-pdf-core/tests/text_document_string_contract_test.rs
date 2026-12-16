@@ -5,7 +5,6 @@ mod contract;
 use contract::assembler::{assemble_pdf, stream_obj};
 use contract::{extract, font, pdf};
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 
 const TABLE: &str = include_str!("fixtures/text_contracts/PDFDocEncoding.tsv");
@@ -104,7 +103,7 @@ fn document_oracle_preserves_defined_and_undefined_positions() {
         serde_json::from_str(include_str!("fixtures/text_contracts/provenance.json")).unwrap();
     assert_eq!(
         provenance["table_sha256"]["PDFDocEncoding.tsv"].as_str(),
-        Some(format!("{:x}", Sha256::digest(TABLE.as_bytes())).as_str())
+        Some(crate::sha_hex::sha256_hex(TABLE.as_bytes()).as_str())
     );
 }
 
@@ -282,3 +281,6 @@ fn malformed_utf16_preserves_valid_units_and_exposes_incomplete_tail() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

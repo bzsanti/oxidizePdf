@@ -362,11 +362,10 @@ fn three_rectangular_patterns_render_non_power_of_two_indices() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let stream = include_bytes!("fixtures/issue882/mmr-three-patterns-2x3-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "0eca40b60943db9be6f84d6552f0a1538f8b7ed943dbeb64c8213b77c5497506"
     );
     let decoded = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
@@ -617,7 +616,6 @@ fn public_decode_matches_independent_pixels_and_limits_shared_references() {
 #[test]
 fn huffman_text_reference_corners_match_jbig2dec_and_poppler() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-huffman-globals.jb2");
     let source = include_bytes!("fixtures/issue882/annex-h-huffman-page.jb2");
@@ -642,18 +640,13 @@ fn huffman_text_reference_corners_match_jbig2dec_and_poppler() {
             panic!("expected bilevel page")
         };
         assert_eq!(data.len(), 448);
-        assert_eq!(
-            format!("{:x}", Sha256::digest(data)),
-            digest,
-            "corner {corner}"
-        );
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest, "corner {corner}");
     }
 }
 
 #[test]
 fn huffman_text_sbdsoffset_variants_match_jbig2dec_and_poppler() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-huffman-globals.jb2");
     let source = include_bytes!("fixtures/issue882/annex-h-huffman-page.jb2");
@@ -675,7 +668,7 @@ fn huffman_text_sbdsoffset_variants_match_jbig2dec_and_poppler() {
         };
         assert_eq!(data.len(), 448);
         assert_eq!(
-            format!("{:x}", Sha256::digest(data)),
+            crate::sha_hex::sha256_hex(data),
             digest,
             "SBDSOFFSET variant {variant}"
         );
@@ -685,7 +678,6 @@ fn huffman_text_sbdsoffset_variants_match_jbig2dec_and_poppler() {
 #[test]
 fn huffman_text_signed_sbdsoffset_matches_jbig2dec() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-huffman-globals.jb2");
     let source = include_bytes!("fixtures/issue882/annex-h-huffman-page.jb2");
@@ -718,7 +710,7 @@ fn huffman_text_signed_sbdsoffset_matches_jbig2dec() {
         };
         assert_eq!(data.len(), 448);
         assert_eq!(
-            format!("{:x}", Sha256::digest(data)),
+            crate::sha_hex::sha256_hex(data),
             digest,
             "SBDSOFFSET {offset}"
         );
@@ -772,7 +764,6 @@ fn huffman_text_strip_sizes_and_within_strip_offsets_match_two_oracles() {
 #[test]
 fn huffman_text_symbol_clipping_at_region_edges_matches_jbig2dec() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
     let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
@@ -835,7 +826,7 @@ fn huffman_text_symbol_clipping_at_region_edges_matches_jbig2dec() {
             panic!("expected bilevel page")
         };
         assert_eq!(data.len(), 24);
-        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{label}");
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest, "{label}");
     }
 }
 
@@ -876,7 +867,6 @@ fn huffman_text_rejects_accumulated_coordinate_overflow() {
 #[test]
 fn huffman_text_multiple_instances_cross_strip_boundary_match_two_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
     let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
@@ -950,7 +940,7 @@ fn huffman_text_multiple_instances_cross_strip_boundary_match_two_oracles() {
             };
             assert_eq!(data.len(), 24);
             assert_eq!(
-                format!("{:x}", Sha256::digest(data)),
+                crate::sha_hex::sha256_hex(data),
                 digest,
                 "transposed={transposed}, operator={operator}"
             );
@@ -984,7 +974,7 @@ fn huffman_text_multiple_instances_cross_strip_boundary_match_two_oracles() {
             assert_eq!(data.len(), 24);
             assert!(data.chunks_exact(2).all(|row| row[1] & 0x0f == 0));
             assert_eq!(
-                format!("{:x}", Sha256::digest(data)),
+                crate::sha_hex::sha256_hex(data),
                 digest,
                 "default=1, transposed={transposed}, operator={operator}"
             );
@@ -995,7 +985,6 @@ fn huffman_text_multiple_instances_cross_strip_boundary_match_two_oracles() {
 #[test]
 fn huffman_text_all_standard_fs_ds_dt_selectors_match_two_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/huffman-export-first-globals.jb2");
     let source = include_bytes!("fixtures/issue882/huffman-export-first-page.jb2");
@@ -1038,7 +1027,7 @@ fn huffman_text_all_standard_fs_ds_dt_selectors_match_two_oracles() {
                 assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (12, 12));
                 assert_eq!(data.len(), 24);
                 assert_eq!(
-                    format!("{:x}", Sha256::digest(data)),
+                    crate::sha_hex::sha256_hex(data),
                     "e515767d22b2fd0aba651c97ccbb6985cb96270b47779db8a9baf136ba8b2af4",
                     "FS={fs}, DS={ds}, DT={dt}"
                 );
@@ -1241,7 +1230,6 @@ fn huffman_refined_text_rejects_reserved_delta_and_missing_size_tables() {
 #[test]
 fn arithmetic_refined_text_operators_and_default_match_two_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
     let source = include_bytes!("fixtures/issue882/annex-h-refinement-page.jb2");
@@ -1273,7 +1261,7 @@ fn arithmetic_refined_text_operators_and_default_match_two_oracles() {
             assert_eq!(data.len(), 40);
             assert!(data.chunks_exact(5).all(|row| row[4] & 0x07 == 0));
             assert_eq!(
-                format!("{:x}", Sha256::digest(data)),
+                crate::sha_hex::sha256_hex(data),
                 digest,
                 "default={default}, operator={operator}"
             );
@@ -1284,7 +1272,6 @@ fn arithmetic_refined_text_operators_and_default_match_two_oracles() {
 #[test]
 fn arithmetic_refined_text_corners_and_transposition_match_jbig2dec() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
     let source = include_bytes!("fixtures/issue882/annex-h-refinement-page.jb2");
@@ -1313,7 +1300,7 @@ fn arithmetic_refined_text_corners_and_transposition_match_jbig2dec() {
             };
             assert_eq!(data.len(), 40);
             assert_eq!(
-                format!("{:x}", Sha256::digest(data)),
+                crate::sha_hex::sha256_hex(data),
                 digest,
                 "transposed={transposed}, corner={corner}"
             );
@@ -1324,7 +1311,6 @@ fn arithmetic_refined_text_corners_and_transposition_match_jbig2dec() {
 #[test]
 fn arithmetic_text_two_strips_and_three_iaid_values_match_two_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
     let source = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
@@ -1349,7 +1335,7 @@ fn arithmetic_text_two_strips_and_three_iaid_values_match_two_oracles() {
     };
     assert_eq!(data.len(), 40);
     assert_eq!(
-        format!("{:x}", Sha256::digest(data)),
+        crate::sha_hex::sha256_hex(data),
         "3da33dd2a79cb5c684ae90a60da7f400a31ef2b1377e320339d4366412156a9d"
     );
 }
@@ -1357,7 +1343,6 @@ fn arithmetic_text_two_strips_and_three_iaid_values_match_two_oracles() {
 #[test]
 fn arithmetic_text_refinement_template_zero_and_adaptive_pixels_match_two_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
     let source = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
@@ -1396,7 +1381,7 @@ fn arithmetic_text_refinement_template_zero_and_adaptive_pixels_match_two_oracle
         };
         assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 8));
         assert_eq!(
-            format!("{:x}", Sha256::digest(data)),
+            crate::sha_hex::sha256_hex(data),
             "b4808b8cad01a10e426a955fd02d4d3da6525fb2951681911a4ed91e37131276",
             "at={at:?}"
         );
@@ -1406,7 +1391,6 @@ fn arithmetic_text_refinement_template_zero_and_adaptive_pixels_match_two_oracle
 #[test]
 fn arithmetic_text_refinement_offsets_and_geometry_match_two_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
     let source = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
@@ -1468,11 +1452,7 @@ fn arithmetic_text_refinement_offsets_and_geometry_match_two_oracles() {
             panic!("expected bilevel page")
         };
         assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 8));
-        assert_eq!(
-            format!("{:x}", Sha256::digest(data)),
-            expected,
-            "case={index}"
-        );
+        assert_eq!(crate::sha_hex::sha256_hex(data), expected, "case={index}");
     }
 }
 
@@ -1636,7 +1616,6 @@ fn arithmetic_text_rejects_out_of_range_symbol_id_and_refinement_flag() {
 #[test]
 fn immediate_arithmetic_text_types_and_page_clipping_match_two_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
     let source = include_bytes!("fixtures/issue882/arithmetic-template1-refined-text-page.jb2");
@@ -1666,7 +1645,7 @@ fn immediate_arithmetic_text_types_and_page_clipping_match_two_oracles() {
             };
             assert_eq!((decoded.pages[0].width, decoded.pages[0].height), (37, 8));
             assert_eq!(
-                format!("{:x}", Sha256::digest(data)),
+                crate::sha_hex::sha256_hex(data),
                 expected,
                 "kind={kind}, x={x}, y={y}"
             );
@@ -1706,7 +1685,6 @@ fn arithmetic_text_intermediate_stream(consume: bool) -> Vec<u8> {
 #[test]
 fn intermediate_arithmetic_text_is_drawn_only_after_refinement_consumes_it() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-refinement-globals.jb2");
     let intermediate = arithmetic_text_intermediate_stream(false);
@@ -1721,7 +1699,7 @@ fn intermediate_arithmetic_text_is_drawn_only_after_refinement_consumes_it() {
         panic!("expected bilevel page")
     };
     assert_eq!(
-        format!("{:x}", Sha256::digest(data)),
+        crate::sha_hex::sha256_hex(data),
         "b4808b8cad01a10e426a955fd02d4d3da6525fb2951681911a4ed91e37131276"
     );
     consumed[106..110].copy_from_slice(&5u32.to_be_bytes());
@@ -1963,7 +1941,6 @@ fn arithmetic_text_entropy_requires_complete_mq_and_no_trailing_data() {
 #[test]
 fn transposed_huffman_text_reference_corners_match_jbig2dec() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let globals = include_bytes!("fixtures/issue882/annex-h-huffman-globals.jb2");
     let source = include_bytes!("fixtures/issue882/annex-h-huffman-page.jb2");
@@ -1982,11 +1959,7 @@ fn transposed_huffman_text_reference_corners_match_jbig2dec() {
             panic!("expected bilevel page")
         };
         assert_eq!(data.len(), 448);
-        assert_eq!(
-            format!("{:x}", Sha256::digest(data)),
-            digest,
-            "corner {corner}"
-        );
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest, "corner {corner}");
     }
 }
 
@@ -2384,7 +2357,6 @@ fn two_page_files_match_independent_decoder_in_both_organizations() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_file, DecodeError, DecodeLimits, LimitKind,
     };
-    use sha2::{Digest, Sha256};
 
     for (label, file, digest) in [
         (
@@ -2398,7 +2370,7 @@ fn two_page_files_match_independent_decoder_in_both_organizations() {
             "848126dc4982a7340daf0cd87b8ee8140631950da64b3b050e53060143ff8d87",
         ),
     ] {
-        assert_eq!(format!("{:x}", Sha256::digest(file)), digest, "{label}");
+        assert_eq!(crate::sha_hex::sha256_hex(file), digest, "{label}");
         let exact = DecodeLimits {
             max_input_bytes: file.len() as u64,
             max_output_bytes: 3,
@@ -2565,7 +2537,6 @@ fn two_pages_reuse_a_retained_global_pattern_in_both_organizations() {
     use oxidize_pdf::parser::filter_impls::jbig2::{
         decode_file, DecodeError, DecodeLimits, LimitKind,
     };
-    use sha2::{Digest, Sha256};
 
     for (label, file, digest) in [
         (
@@ -2579,7 +2550,7 @@ fn two_pages_reuse_a_retained_global_pattern_in_both_organizations() {
             "e9d00131076de8d114e2212e7588a8cccf6d71f2c3b62811e8659a21ce0e3412",
         ),
     ] {
-        assert_eq!(format!("{:x}", Sha256::digest(file)), digest, "{label}");
+        assert_eq!(crate::sha_hex::sha256_hex(file), digest, "{label}");
         let exact = DecodeLimits {
             max_output_bytes: 3,
             max_pages: 2,
@@ -6873,7 +6844,6 @@ fn custom_refinement_tables_match_independent_pixels_for_both_templates() {
 #[test]
 fn custom_text_refinement_tables_affect_each_selected_role() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let page = include_bytes!("fixtures/issue882/custom-refinement-0-page.jb2");
     let globals = include_bytes!("fixtures/issue882/custom-refinement-0-globals.jb2");
@@ -6915,7 +6885,7 @@ fn custom_text_refinement_tables_affect_each_selected_role() {
             panic!("expected bilevel page")
         };
         assert_eq!(data.len(), 24, "{role}");
-        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{role}");
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest, "{role}");
     }
 
     let mut zero_size = globals.to_vec();
@@ -7277,7 +7247,6 @@ fn extended_template_indeterminate_region_uses_all_twelve_at_pixels() {
 #[test]
 fn itu_extended_generic_with_twelve_adaptive_pixels_matches_source_bmp() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     // ITU T.88 2018 sample encoder, generic-only configuration derived from
     // jbig2_Param7.ini; the 64x56 codeStreamTest1.bmp source is lossless.
@@ -7294,7 +7263,7 @@ fn itu_extended_generic_with_twelve_adaptive_pixels_matches_source_bmp() {
     };
     assert_eq!(data.len(), 448);
     assert_eq!(
-        format!("{:x}", Sha256::digest(data)),
+        crate::sha_hex::sha256_hex(data),
         "975e63be32f6dd9c4367dd25ae268cd5701b888717656236c98c31ee8bb35db4"
     );
 }
@@ -7302,7 +7271,6 @@ fn itu_extended_generic_with_twelve_adaptive_pixels_matches_source_bmp() {
 #[test]
 fn power_jbig2_generic_modes_match_source_bitmap() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     // Power JBIG-2 encoder's 1999 conformance set: all seven streams encode
     // the same 042.bmp. SHA-256 is over its bottom-up BMP rows reordered to
@@ -7352,18 +7320,13 @@ fn power_jbig2_generic_modes_match_source_bitmap() {
             panic!("{name}: expected bilevel output");
         };
         assert_eq!(data.len(), 505_224, "{name}");
-        assert_eq!(
-            format!("{:x}", Sha256::digest(data)),
-            SOURCE_SHA256,
-            "{name}"
-        );
+        assert_eq!(crate::sha_hex::sha256_hex(data), SOURCE_SHA256, "{name}");
     }
 }
 
 #[test]
 fn power_jbig2_typical_refinement_matches_original_source_bitmap() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     // Power JBIG-2's 042_24 stream uses type-42 generic refinement with
     // TPGRON=1. Its 042.bmp is the independently supplied source bitmap.
@@ -7378,7 +7341,7 @@ fn power_jbig2_typical_refinement_matches_original_source_bitmap() {
         panic!("expected bilevel output");
     };
     assert_eq!(
-        format!("{:x}", Sha256::digest(data)),
+        crate::sha_hex::sha256_hex(data),
         "8a84537ddb942c80525f17222b91a64810e61285fab298979284ba283979edd6"
     );
 }
@@ -7386,7 +7349,6 @@ fn power_jbig2_typical_refinement_matches_original_source_bitmap() {
 #[test]
 fn power_jbig2_template_one_typical_refinement_matches_jbig2dec() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_file, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let stream = include_bytes!("fixtures/issue882/power-refinement-template1-tpgron.jb2");
     let decoded = decode_file(stream, DecodeLimits::default()).unwrap();
@@ -7396,7 +7358,7 @@ fn power_jbig2_template_one_typical_refinement_matches_jbig2dec() {
         panic!("expected bilevel output");
     };
     assert_eq!(
-        format!("{:x}", Sha256::digest(data)),
+        crate::sha_hex::sha256_hex(data),
         "2c4ef327aefc65a9f60f1a12f6d4f5053a6dbcdbd5f12623f89f82950be4c75c"
     );
     let mut no_prediction = stream.to_vec();
@@ -9127,7 +9089,6 @@ fn annex_h_halftone_region_matches_poppler_pixels_and_output_limit() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     // Keep Annex H page information, pattern dictionary 12, halftone region 13
     // and end-of-page; omit text and generic regions from the source page.
@@ -9153,7 +9114,7 @@ fn annex_h_halftone_region_matches_poppler_pixels_and_output_limit() {
     assert_eq!(data.iter().map(|byte| byte.count_ones()).sum::<u32>(), 568);
     // Golden digest: Poppler 24.02.0 `pdfimages` extracted the isolated PDF.
     assert_eq!(
-        format!("{:x}", Sha256::digest(data)),
+        crate::sha_hex::sha256_hex(data),
         "42444cb15d891b0574fffe070f08ae0ddf281a9c1d3c2ff5a764871f5fb06019"
     );
     limits.max_output_bytes = 447;
@@ -9193,7 +9154,6 @@ fn annex_h_halftone_region_matches_poppler_pixels_and_output_limit() {
 #[test]
 fn annex_h_halftone_composition_variants_match_poppler_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
     let mut isolated = source[..30].to_vec();
@@ -9261,7 +9221,7 @@ fn annex_h_halftone_composition_variants_match_poppler_pixels() {
             black_bits,
             "{label}"
         );
-        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{label}");
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest, "{label}");
     }
 
     // The 8×9 grid tiles this 32×36 region with non-overlapping 4×4 patterns.
@@ -9306,7 +9266,6 @@ fn mixed_composition_variant(
 #[test]
 fn mixed_text_halftone_generic_operators_order_and_clipping_match_external_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     // The generator combines the arithmetic text, Annex H halftone and MMR
     // generic regions on one page. Poppler 24.02.0 `pdfimages` and jbig2dec
@@ -9409,7 +9368,7 @@ fn mixed_text_halftone_generic_operators_order_and_clipping_match_external_pixel
         };
         assert_eq!(data.len(), 40, "{label}");
         assert!(data.chunks_exact(5).all(|row| row[4] & 7 == 0), "{label}");
-        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{label}");
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest, "{label}");
     }
 }
 
@@ -9499,7 +9458,6 @@ fn overlapping_halftone_operators_match_poppler_pixels() {
 #[test]
 fn annex_h_halftone_shifted_grid_matches_poppler_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
     let mut isolated = source[..30].to_vec();
@@ -9532,7 +9490,7 @@ fn annex_h_halftone_shifted_grid_matches_poppler_pixels() {
             black_bits,
             "{label}"
         );
-        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{label}");
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest, "{label}");
     }
 }
 #[test]
@@ -9554,7 +9512,6 @@ fn annex_h_halftone_empty_skip_mask_preserves_pixels() {
 #[test]
 fn annex_h_halftone_shifted_skip_matches_jbig2dec_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
     let mut isolated = source[..30].to_vec();
@@ -9595,14 +9552,13 @@ fn annex_h_halftone_shifted_skip_matches_jbig2dec_pixels() {
             black_bits,
             "{label}"
         );
-        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{label}");
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest, "{label}");
     }
 }
 
 #[test]
 fn annex_h_halftone_arithmetic_templates_match_jbig2dec_pixels() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
     let mut isolated = source[..30].to_vec();
@@ -9650,7 +9606,7 @@ fn annex_h_halftone_arithmetic_templates_match_jbig2dec_pixels() {
             data.iter().map(|byte| byte.count_ones()).sum::<u32>(),
             black_bits
         );
-        assert_eq!(format!("{:x}", Sha256::digest(data)), digest);
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest);
     }
 }
 
@@ -9680,7 +9636,6 @@ fn annex_h_halftone_template0_skip_reuse_rejects_trailing_entropy() {
 #[test]
 fn annex_h_pattern_dictionary_templates_match_two_decoders() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
     let mut isolated = source[..30].to_vec();
@@ -9720,7 +9675,7 @@ fn annex_h_pattern_dictionary_templates_match_two_decoders() {
             "template {template}"
         );
         assert_eq!(
-            format!("{:x}", Sha256::digest(data)),
+            crate::sha_hex::sha256_hex(data),
             digest,
             "template {template}"
         );
@@ -9762,13 +9717,12 @@ fn four_mmr_halftone_planes_render_all_sixteen_arithmetic_patterns() {
 #[test]
 fn libtiff_mmr_pattern_dictionary_matches_two_decoders() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeError, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
     let mmr = include_bytes!("fixtures/issue882/pattern-mmr-4x4x16.mmr");
     assert_eq!(mmr.len(), 70);
     assert_eq!(
-        format!("{:x}", Sha256::digest(mmr)),
+        crate::sha_hex::sha256_hex(mmr),
         "0940561c52e8117de23a5247d36ed69041537ad5df739d75ff38bbec321956e5"
     );
     let isolate = |encoded: &[u8]| {
@@ -9795,7 +9749,7 @@ fn libtiff_mmr_pattern_dictionary_matches_two_decoders() {
     assert_eq!(data.iter().map(|byte| byte.count_ones()).sum::<u32>(), 576);
     // Poppler 24.02.0 `pdfimages` and jbig2dec 0.20 `-e` agree on the raster.
     assert_eq!(
-        format!("{:x}", Sha256::digest(data)),
+        crate::sha_hex::sha256_hex(data),
         "6bce11b20563bb90da35f12660a8768705f1689f049455c51060f90492d32f9a"
     );
 
@@ -9839,16 +9793,15 @@ fn libtiff_mmr_halftone_plane_matches_two_decoders() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let mmr = include_bytes!("fixtures/issue882/mmr-halftone-plane-2x1.mmr");
     assert_eq!(
-        format!("{:x}", Sha256::digest(mmr)),
+        crate::sha_hex::sha256_hex(mmr),
         "0fee6f66757dbdf606952e5f2a9a491f4a2c9decaae6ca78cda749250ca3444d"
     );
     let stream = include_bytes!("fixtures/issue882/mmr-halftone-plane-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "c00e131989a3b524c487ef8456577743fe739e337746bff08ee0f8a3d04577f0"
     );
     let limits = DecodeLimits {
@@ -10205,16 +10158,15 @@ fn libtiff_mmr_halftone_two_planes_reconstruct_gray_indices() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let zero_plane = include_bytes!("fixtures/issue882/mmr-halftone-zero-2x1.mmr");
     assert_eq!(
-        format!("{:x}", Sha256::digest(zero_plane)),
+        crate::sha_hex::sha256_hex(zero_plane),
         "5a82dec7e06435059e67e674c31367da635cfa6819f7060a71492fede8cfa44f"
     );
     let stream = include_bytes!("fixtures/issue882/mmr-halftone-two-planes-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "c09246e47b558ade33d47d4e436ca1fca56153310a431ac06841bdaf3b72580c"
     );
     // The four 1x1 patterns are white, white, white, black. The encoded
@@ -10257,16 +10209,15 @@ fn libtiff_mmr_halftone_two_planes_reconstruct_gray_indices() {
 #[test]
 fn libtiff_mmr_halftone_three_planes_reconstruct_index_five() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let patterns = include_bytes!("fixtures/issue882/mmr-halftone-patterns-8x1.mmr");
     assert_eq!(
-        format!("{:x}", Sha256::digest(patterns)),
+        crate::sha_hex::sha256_hex(patterns),
         "ddd06d90e9a69771e0d304777353897d8f50083b8d5d08c6c6d0cf566db1a57c"
     );
     let stream = include_bytes!("fixtures/issue882/mmr-halftone-three-planes-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "421929d5c4db67d270c246d66ed0349b78433db209aa262fc9abc092bca3fbac"
     );
     // Eight 1x1 patterns are white except index 5. The three encoded
@@ -10288,16 +10239,15 @@ fn libtiff_mmr_halftone_two_row_grid_matches_two_decoders() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let mmr = include_bytes!("fixtures/issue882/mmr-halftone-grid-2x2.mmr");
     assert_eq!(
-        format!("{:x}", Sha256::digest(mmr)),
+        crate::sha_hex::sha256_hex(mmr),
         "bd28b4b5e961b3b2e0e8948a9569f040b44beb8eae406cd952277fe543f06dc5"
     );
     let stream = include_bytes!("fixtures/issue882/mmr-halftone-grid-2x2-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "93491fea075bfe5c38c5a200b80f2e2c460e1f80aa1c7fc25d36a0481eeabd65"
     );
     // The two 1x1 patterns are white and black. The MMR grid rows are 01
@@ -10336,11 +10286,10 @@ fn arithmetic_halftone_skip_mixed_grid_matches_jbig2dec_and_t88() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let stream = include_bytes!("fixtures/issue882/arithmetic-halftone-skip-mixed-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "c6d694679d0cc2a0c21fb4008a84bbefa92511fe4c4500fe28752cb4eeccda91"
     );
     let document = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
@@ -10381,12 +10330,11 @@ fn arithmetic_halftone_skip_two_planes_selects_third_pattern() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let stream =
         include_bytes!("fixtures/issue882/arithmetic-halftone-skip-three-patterns-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "025bfc7701f2ee2f39c869163c35f06f7df656156b1a7787a265927f97adb9ad"
     );
     let document = decode_embedded(stream, &[], DecodeLimits::default()).unwrap();
@@ -10429,16 +10377,15 @@ fn libtiff_mmr_halftone_three_column_grid_matches_two_decoders() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let mmr = include_bytes!("fixtures/issue882/mmr-halftone-grid-3x2.mmr");
     assert_eq!(
-        format!("{:x}", Sha256::digest(mmr)),
+        crate::sha_hex::sha256_hex(mmr),
         "5093282a152ab36ed4b975cc047c33c9026ca9969fa9dfe6f9ef39df389da07e"
     );
     let stream = include_bytes!("fixtures/issue882/mmr-halftone-grid-3x2-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "1f27b0428bca9ba5eee805b0f905b9208fa216b65f34deba9408c043b7f834bf"
     );
     // Two 1x1 patterns (white and black), MMR grid rows 101 and 010.
@@ -10483,11 +10430,10 @@ fn mmr_halftone_shifted_grid_matches_poppler_and_jbig2dec() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let stream = include_bytes!("fixtures/issue882/mmr-halftone-shifted-grid-3x2-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "d86f90141f94703a672086553aa957b8577b930758b424df240f11747c873473"
     );
     // The 3x2 grid rows 101/010 are shifted by one pixel on a 4x3 page.
@@ -10533,11 +10479,10 @@ fn mmr_halftone_rotated_grid_matches_poppler_and_jbig2dec() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let stream = include_bytes!("fixtures/issue882/mmr-halftone-rotated-grid-3x2-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "e8a2565e1ea28fb980967cf30f7ce02222134f65e5861edead66ba574c070026"
     );
     // Origin (2,2), grid vectors (0,1) and (1,0): the 3x2 index grid
@@ -10582,11 +10527,10 @@ fn mmr_halftone_fractional_grid_matches_poppler_and_jbig2dec() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let stream = include_bytes!("fixtures/issue882/mmr-halftone-fractional-grid-3x2-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "8e5afe558e6f86e1a7184429e3797110d08dd07c5326cbfaf355a022f626d50c"
     );
     // Fixed point grid vectors (384,128) place the three black cells
@@ -10631,16 +10575,15 @@ fn libtiff_mmr_two_plane_grid_reconstructs_indices_across_rows() {
         objects::{PdfDictionary, PdfName, PdfObject},
         ParseOptions,
     };
-    use sha2::{Digest, Sha256};
 
     let low_plane = include_bytes!("fixtures/issue882/mmr-halftone-grid-3x2-low.mmr");
     assert_eq!(
-        format!("{:x}", Sha256::digest(low_plane)),
+        crate::sha_hex::sha256_hex(low_plane),
         "e3bfb065e1456d37a5c1c92953c4dee25bafc4f7155d31c65585c3bb82622e24"
     );
     let stream = include_bytes!("fixtures/issue882/mmr-halftone-two-planes-grid-3x2-page.jb2");
     assert_eq!(
-        format!("{:x}", Sha256::digest(stream)),
+        crate::sha_hex::sha256_hex(stream),
         "091c6b60437abbecb632d0947a787c5374f99bfdd2c343294526afef8f754e98"
     );
     // Gray high-plane rows 101/010 and low-plane rows 001/000 reconstruct
@@ -10674,7 +10617,6 @@ fn libtiff_mmr_two_plane_grid_reconstructs_indices_across_rows() {
 #[test]
 fn annex_h_halftone_grid_vectors_match_independent_oracles() {
     use oxidize_pdf::parser::filter_impls::jbig2::{decode_embedded, DecodeLimits};
-    use sha2::{Digest, Sha256};
 
     let source = include_bytes!("fixtures/issue882/annex-h-halftone-page.jb2");
     let mut isolated = source[..30].to_vec();
@@ -10735,7 +10677,7 @@ fn annex_h_halftone_grid_vectors_match_independent_oracles() {
             black_bits,
             "{label}"
         );
-        assert_eq!(format!("{:x}", Sha256::digest(data)), digest, "{label}");
+        assert_eq!(crate::sha_hex::sha256_hex(data), digest, "{label}");
     }
 }
 
@@ -10822,3 +10764,6 @@ fn intermediate_halftone_is_consumed_by_immediate_refinement() {
         Err(DecodeError::InvalidData(message)) if message.contains("unused auxiliary buffer")
     ));
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

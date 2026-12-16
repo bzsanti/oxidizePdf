@@ -2,7 +2,6 @@
 use oxidize_pdf::fonts::ResolvedFontResource;
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 use std::path::PathBuf;
 fn root() -> PathBuf {
@@ -120,10 +119,7 @@ fn six_real_programs_and_fourteen_pdfs_match_their_frozen_hashes() {
     assert_eq!(hashes.len(), 20);
     for (path, digest) in hashes {
         assert_eq!(
-            format!(
-                "{:x}",
-                Sha256::digest(std::fs::read(root().join(path)).unwrap())
-            ),
+            sha_hex::sha256_hex(std::fs::read(root().join(path)).unwrap()),
             digest.as_str().unwrap(),
             "{path}"
         );
@@ -182,3 +178,6 @@ fn cff_renderer_resolves_charset_cids_to_actual_glyph_indices() {
         }
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;
