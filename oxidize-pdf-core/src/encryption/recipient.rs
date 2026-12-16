@@ -534,7 +534,7 @@ mod bound_tests {
     //! which is exactly the shape needed to prove the two failure paths look identical.
 
     use super::*;
-    use crate::parser::objects::{PdfArray, PdfObject, PdfString};
+    use crate::parser::objects::{PdfArray, PdfObject};
     use crate::parser::PdfReader;
     use crate::text::Font;
     use crate::{Document, Page};
