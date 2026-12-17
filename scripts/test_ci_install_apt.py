@@ -30,6 +30,13 @@ if failure == "update-once" and sys.argv[1:3] == ["apt-get", "update"]:
                   if json.loads(line)[1:3] == ["apt-get", "update"])
     if updates == 1:
         sys.exit(42)
+if failure == "install-once" and sys.argv[1:3] == ["apt-get", "install"]:
+    installs = sum(1 for line in open(os.environ["APT_TEST_LOG"])
+                   if json.loads(line)[1:3] == ["apt-get", "install"])
+    if installs == 1:
+        sys.exit(100)
+if failure == "install" and sys.argv[1:3] == ["apt-get", "install"]:
+    sys.exit(100)
 '''
             for command in ("curl", "sudo"):
                 path = root / command
