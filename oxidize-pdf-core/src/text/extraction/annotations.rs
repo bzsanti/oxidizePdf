@@ -196,7 +196,10 @@ impl TextExtractor {
                         1,
                         remaining,
                     )?;
-                    extractor.finish_run(run, remaining)
+                    // Appearance streams carry their own form space; page /Rotate
+                    // does not invert their internal layout, so rotation 0 is the
+                    // correct ordering input here (#910 scope note).
+                    extractor.finish_run(run, remaining, 0)
                 },
             )?;
             page.truncated |= appearance.truncated;

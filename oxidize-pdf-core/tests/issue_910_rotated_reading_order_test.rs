@@ -91,7 +91,6 @@ fn unrotated_pages_keep_the_declared_word_order() {
 /// also requires that selectable geometry, visible pixels and the original prefix stay
 /// correct, and that rotations 90 and 270 remain untouched.
 #[test]
-#[ignore = "issue #910 open: positioned extraction orders fragments by ascending x and ignores /Rotate 180"]
 fn rotated_pages_keep_the_declared_word_order() {
     assert_eq!(
         extracted_words(&layer_for(180)),
@@ -120,5 +119,69 @@ fn poppler_already_orders_the_same_file_correctly() {
     assert!(
         first < second,
         "Poppler reversed the layer too, so the writer is at fault: {text:?}"
+    );
+}
+
+/// Multi-line 180-degree pages invert BOTH axes: raw-y-ascending is visual
+/// top-to-bottom and raw-x-descending is visual left-to-right. The single-line
+/// reproduction above only exercises the x axis; this locks the line order.
+#[test]
+fn rotated_pages_order_lines_and_words_on_both_axes() {
+    let mut document = Document::new();
+    let mut page = Page::new(200.0, 100.0);
+    page.set_rotation(180);
+    document.add_page(page);
+    let original = document.to_bytes().expect("serialize base");
+    // Declared order TOP-A TOP-B / MID-A MID-B / BOT-A BOT-B. Under /Rotate 180
+    // the visually topmost line sits at the SMALLEST raw y.
+    let words = [
+        ("TOP-A", [160.0, 20.0, 30.0, 10.0]),
+        ("TOP-B", [115.0, 20.0, 35.0, 10.0]),
+        ("MID-A", [160.0, 45.0, 30.0, 10.0]),
+        ("MID-B", [115.0, 45.0, 35.0, 10.0]),
+        ("BOT-A", [160.0, 70.0, 30.0, 10.0]),
+        ("BOT-B", [115.0, 70.0, 35.0, 10.0]),
+    ];
+    let layer = OcrLayerPage {
+        page_index: 0,
+        language: "eng".into(),
+        fragments: words
+            .iter()
+            .enumerate()
+            .map(|(index, (text, region))| OcrLayerFragment {
+                text: (*text).to_string(),
+                region: *region,
+                confidence: 1.0,
+                reading_order: index as u32,
+            })
+            .collect(),
+    };
+    let result = IncrementalOcrLayerEditor::new(&original)
+        .apply(&[layer])
+        .expect("apply OCR layer");
+    assert!(result.pdf_bytes.starts_with(&original));
+
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("multi-180.pdf");
+    std::fs::write(&path, &result.pdf_bytes).expect("write");
+    let extracted = PdfReader::open_document(&path)
+        .expect("open")
+        .extract_text_from_page_with_options(
+            0,
+            ExtractionOptions {
+                preserve_layout: true,
+                ..Default::default()
+            },
+        )
+        .expect("extract");
+    let order: Vec<&str> = extracted
+        .fragments
+        .iter()
+        .flat_map(|f| f.text.split_whitespace())
+        .collect();
+    assert_eq!(
+        order,
+        ["TOP-A", "TOP-B", "MID-A", "MID-B", "BOT-A", "BOT-B"],
+        "got {order:?}"
     );
 }
