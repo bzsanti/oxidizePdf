@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+### Fixed
+
+- Standard security handler revision 3 now derives the RC4 key length from
+  `/Length` instead of assuming 128 bits: `/V 1 /R 3 /Length 40` documents,
+  which PDF 32000-1:2008 itself ships, previously produced a 16-byte key,
+  failed the `/U` check, left the empty-password auto-unlock ineffective and
+  surfaced every read as "Catalog object 1 could not be parsed or
+  reconstructed". The spec's Algorithm 2 rounds depend on the key length, so
+  validating `/U` with the wrong length is an authentication mismatch, not a
+  catalog defect. Absent `/Length` keeps the 128-bit default; hostile values
+  clamp to 5..=16 bytes (#900).
+
 ## [5.8.0] - 2026-12-16
 
 ### Added
