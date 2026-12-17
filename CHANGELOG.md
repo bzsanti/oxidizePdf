@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Positioned extraction now respects page `/Rotate 180` (#910): fragment
+  ordering equated visual reading direction with raw-axis order, so pages
+  rotated 180 degrees came back word-reversed and line-reversed
+  (`sort_and_merge_fragments` sorted raw-y descending, raw-x ascending).
+  Visual top-to-bottom and left-to-right now map through the page rotation:
+  at 180, lines sort by raw-y ascending and words by raw-x descending.
+  Rotations 0/90/270 and the flat/column paths are unchanged; annotation
+  appearances keep object-space ordering (their form space is not page
+  rotated).
+
+### Fixed
+
 - Standard security handler revision 3 now derives the RC4 key length from
   `/Length` instead of assuming 128 bits: `/V 1 /R 3 /Length 40` documents,
   which PDF 32000-1:2008 itself ships, previously produced a 16-byte key,

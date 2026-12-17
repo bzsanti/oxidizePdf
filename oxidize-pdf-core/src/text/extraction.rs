@@ -1613,7 +1613,7 @@ impl TextExtractor {
             )?;
         }
 
-        let mut text = self.finish_run(run, self.options.max_extracted_bytes)?;
+        let mut text = self.finish_run(run, self.options.max_extracted_bytes, page.rotation)?;
         if self.include_annotation_appearances {
             text = self.append_annotation_appearances(document, page_index, text)?;
         }
@@ -1634,7 +1634,16 @@ impl TextExtractor {
     }
 
     /// Finalize one content source without allowing layout merges across sources.
-    fn finish_run(&self, run: OpRunState, budget: Option<usize>) -> ParseResult<ExtractedText> {
+    /// `page_rotation` is the effective `/Rotate` in degrees; at 180 the visual
+    /// reading direction is inverted on both axes in unrotated user space, and
+    /// the positional sort must follow it (#910). 0/90/270 keep today's order.
+    fn finish_run(
+        &self,
+        run: OpRunState,
+        budget: Option<usize>,
+        page_rotation: i32,
+    ) -> ParseResult<ExtractedText> {
+        let rotated_180 = page_rotation.rem_euclid(360) == 180;
         let OpRunState {
             mut extracted_text,
             mut fragments,
@@ -1696,7 +1705,7 @@ impl TextExtractor {
                 && !self.options.reconstruct_paragraphs
                 && !fragments.is_empty()
             {
-                self.sort_and_merge_fragments(&mut fragments);
+                self.sort_and_merge_fragments(&mut fragments, rotated_180);
             }
 
             // Merge close fragments to eliminate spacing artifacts (kerning fix)
@@ -1730,7 +1739,7 @@ impl TextExtractor {
                 && !self.options.preserve_layout
                 && !fragments.is_empty()
             {
-                self.sort_and_merge_fragments(&mut fragments);
+                self.sort_and_merge_fragments(&mut fragments, rotated_180);
                 validate_fragment_geometry(&fragments)?;
                 extracted_text = self.reconstruct_text_from_fragments(&fragments);
                 fragments.clear();
@@ -3279,7 +3288,7 @@ impl TextExtractor {
     }
 
     /// Sort text fragments by position and merge them appropriately
-    fn sort_and_merge_fragments(&self, fragments: &mut [TextFragment]) {
+    fn sort_and_merge_fragments(&self, fragments: &mut [TextFragment], rotated_180: bool) {
         // Establish reading order (top-to-bottom, left-to-right) without ever
         // collapsing two distinct visual lines into one.
         //
@@ -3313,7 +3322,11 @@ impl TextExtractor {
         order.sort_by(|&i, &j| {
             region_ids[i]
                 .cmp(&region_ids[j])
-                .then(fragments[j].y.total_cmp(&fragments[i].y))
+                .then(if rotated_180 {
+                    fragments[i].y.total_cmp(&fragments[j].y)
+                } else {
+                    fragments[j].y.total_cmp(&fragments[i].y)
+                })
                 .then(i.cmp(&j))
         });
 
@@ -3334,7 +3347,13 @@ impl TextExtractor {
                 }
                 line_end += 1;
             }
-            order[line_start..line_end].sort_by(|&i, &j| fragments[i].x.total_cmp(&fragments[j].x));
+            order[line_start..line_end].sort_by(|&i, &j| {
+                if rotated_180 {
+                    fragments[j].x.total_cmp(&fragments[i].x)
+                } else {
+                    fragments[i].x.total_cmp(&fragments[j].x)
+                }
+            });
             line_start = line_end;
         }
 
@@ -7500,7 +7519,7 @@ mod tests {
             tf("C", 200.0, 300.0, 10.0, 12.0),
             tf("D", 100.0, 100.0, 10.0, 12.0),
         ];
-        extractor.sort_and_merge_fragments(&mut fragments);
+        extractor.sort_and_merge_fragments(&mut fragments, false);
 
         let order: Vec<&str> = fragments.iter().map(|f| f.text.as_str()).collect();
         assert_eq!(
@@ -7526,7 +7545,7 @@ mod tests {
             tf("overlay-2", 250.0, 35.0, 60.0, 10.0),
         ];
 
-        extractor.sort_and_merge_fragments(&mut fragments);
+        extractor.sort_and_merge_fragments(&mut fragments, false);
 
         let order: Vec<&str> = fragments.iter().map(|f| f.text.as_str()).collect();
         assert_eq!(
@@ -7550,7 +7569,7 @@ mod tests {
         fragments[1].mcid = Some(7);
         fragments[2].mcid = Some(8);
 
-        extractor.sort_and_merge_fragments(&mut fragments);
+        extractor.sort_and_merge_fragments(&mut fragments, false);
 
         let order: Vec<&str> = fragments.iter().map(|f| f.text.as_str()).collect();
         assert_eq!(order, vec!["body-1", "body-2", "overlay"]);
@@ -7576,7 +7595,7 @@ mod tests {
             tf("d2", 100.0, 83.0, 10.0, 10.0),
         ];
 
-        extractor.sort_and_merge_fragments(&mut fragments);
+        extractor.sort_and_merge_fragments(&mut fragments, false);
 
         let order: Vec<&str> = fragments.iter().map(|f| f.text.as_str()).collect();
         assert_eq!(order, vec!["a1", "a2", "b1", "b2", "c1", "c2", "d1", "d2"]);
