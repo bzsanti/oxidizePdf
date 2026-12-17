@@ -387,3 +387,37 @@ fn poppler_selects_the_layer_text_at_every_reported_region() {
         let _ = base;
     }
 }
+
+/// Criterion 2 of #902: a fragment whose target width cannot be honored fails
+/// explicitly instead of being silently clipped. Under the Identity-H + `Tz`
+/// design any finite positive extent is honored exactly by scaling (the
+/// `phrase-narrow` matrix case shows a very tight width still round-trips);
+/// the genuinely unhonorable geometries — zero, negative or non-finite
+/// extents — must surface as errors.
+#[test]
+fn unhonorable_region_geometry_fails_rather_than_clipping() {
+    let base = base_pdf(0);
+    for region in [
+        [30., 80., 0., 12.],
+        [30., 80., -5., 12.],
+        [30., 80., f64::NAN, 12.],
+        [30., 80., f64::INFINITY, 12.],
+        [30., 80., 100., 0.],
+    ] {
+        let layer = OcrLayerPage {
+            page_index: 0,
+            language: "en-US".to_string(),
+            fragments: vec![OcrLayerFragment {
+                text: "unhonorable geometry probe".to_string(),
+                region,
+                confidence: 0.9,
+                reading_order: 1,
+            }],
+        };
+        let result = IncrementalOcrLayerEditor::new(&base).apply(&[layer]);
+        assert!(
+            result.is_err(),
+            "region {region:?} must fail explicitly, not clip"
+        );
+    }
+}
