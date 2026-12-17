@@ -94,6 +94,17 @@ pub struct ExtractionOptions {
     /// Track space insertion decisions in each TextFragment (default: false).
     /// When false: zero overhead. When true: populates `TextFragment::space_decisions`.
     pub track_space_decisions: bool,
+    /// Keep source runs geometrically intact in positioned extraction (#911).
+    ///
+    /// When `true` (default `false`), layout-mode results retain one fragment
+    /// per source text-show run: the kerning-artifact merges
+    /// (`merge_close_fragments`), the emission-region close-run coalescing, and
+    /// paragraph reconstruction are skipped, so each independently placed word
+    /// keeps its own x/width/height. Intended for search-and-selection surfaces
+    /// that address OCR spans or separately positioned words (Poppler's
+    /// word-box granularity matches this mode). Flat `.text` output keeps its
+    /// default merging behaviour when this option is off.
+    pub preserve_run_geometry: bool,
     /// Reconstruct visual lines and paragraphs from the raw text fragments
     /// produced by PDF text-show operators. When `true`, the extractor groups
     /// fragments by baseline into single-line fragments, then groups
@@ -167,6 +178,7 @@ impl Default for ExtractionOptions {
             tj_space_threshold: 0.17,
             newline_threshold: 10.0,
             sort_by_position: true,
+            preserve_run_geometry: false,
             detect_columns: false,
             column_threshold: 50.0,
             merge_hyphenated: true,
@@ -1681,7 +1693,7 @@ impl TextExtractor {
             // pass over adjacent pairs (see its own doc comment on being used
             // this way for `reconstruct_paragraphs`), so it is safe to run here
             // on unsorted emission order.
-            if !fragments.is_empty() {
+            if !fragments.is_empty() && !self.options.preserve_run_geometry {
                 fragments = self.merge_close_fragments_in_layout_regions(&fragments);
                 fragments = self.merge_hyphenated_line_wraps_in_emission_order(fragments);
             }
@@ -1700,14 +1712,20 @@ impl TextExtractor {
             }
 
             // Merge close fragments to eliminate spacing artifacts (kerning fix)
-            if self.options.preserve_layout && !fragments.is_empty() {
+            if self.options.preserve_layout
+                && !self.options.preserve_run_geometry
+                && !fragments.is_empty()
+            {
                 fragments = self.merge_close_fragments(&fragments);
             }
 
             // Reconstruct visual lines and paragraphs from raw fragments.
             // Required for the partition pipeline to produce Element values at
             // paragraph granularity (issue #261).
-            if self.options.reconstruct_paragraphs && !fragments.is_empty() {
+            if self.options.reconstruct_paragraphs
+                && !self.options.preserve_run_geometry
+                && !fragments.is_empty()
+            {
                 let lines = self.merge_into_lines(&fragments);
                 fragments = self.merge_into_paragraphs(&lines);
             }
@@ -5857,6 +5875,7 @@ mod tests {
     fn test_extraction_options_custom() {
         let options = ExtractionOptions {
             preserve_layout: true,
+            preserve_run_geometry: false,
             space_threshold: 0.5,
             tj_space_threshold: 0.15,
             newline_threshold: 15.0,
@@ -6063,6 +6082,7 @@ mod tests {
     fn test_text_extractor_with_options() {
         let options = ExtractionOptions {
             preserve_layout: true,
+            preserve_run_geometry: false,
             space_threshold: 0.3,
             tj_space_threshold: 0.2,
             newline_threshold: 12.0,

@@ -48,7 +48,7 @@ fn layered_pdf() -> Vec<u8> {
     result.pdf_bytes
 }
 
-fn positioned_fragments(bytes: &[u8]) -> Vec<(String, f64, f64)> {
+fn positioned_fragments_with(bytes: &[u8], preserve_run_geometry: bool) -> Vec<(String, f64, f64)> {
     let directory = tempfile::tempdir().expect("tempdir");
     let path = directory.path().join("layered.pdf");
     std::fs::write(&path, bytes).expect("write pdf");
@@ -58,6 +58,7 @@ fn positioned_fragments(bytes: &[u8]) -> Vec<(String, f64, f64)> {
             0,
             ExtractionOptions {
                 preserve_layout: true,
+                preserve_run_geometry,
                 ..Default::default()
             },
         )
@@ -72,7 +73,7 @@ fn positioned_fragments(bytes: &[u8]) -> Vec<(String, f64, f64)> {
 /// as one span whose left edge is the first word and whose width covers all three.
 #[test]
 fn positioned_extraction_currently_merges_the_three_source_runs() {
-    let fragments = positioned_fragments(&layered_pdf());
+    let fragments = positioned_fragments_with(&layered_pdf(), false);
     let merged = fragments
         .iter()
         .filter(|(text, _, _)| text.contains("tomo"))
@@ -93,12 +94,12 @@ fn positioned_extraction_currently_merges_the_three_source_runs() {
     );
 }
 
-/// The acceptance condition of #911: every word is independently addressable with its own
-/// geometry, without any option being enabled beyond `preserve_layout`.
+/// The acceptance condition of #911, via the mode the issue body authorises
+/// ("an explicit bounded extraction mode retaining source run/word geometry"):
+/// every word is independently addressable with its own geometry.
 #[test]
-#[ignore = "issue #911 open: needs the bounded extraction mode that retains source run geometry"]
 fn every_word_keeps_its_own_region() {
-    let fragments = positioned_fragments(&layered_pdf());
+    let fragments = positioned_fragments_with(&layered_pdf(), true);
     for (text, region) in WORDS {
         let word = fragments
             .iter()
