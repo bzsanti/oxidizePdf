@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -298,6 +299,104 @@ class PublicationContracts(unittest.TestCase):
             bad = {'version': data['version'] | changed}
             with self.assertRaises(ValueError):
                 verify(bad, '5.5.0', 'abc')
+
+
+class ReuseGuardContractTests(unittest.TestCase):
+    """Jobs with evidence reuse must guard every validation step by the hit.
+
+    The fingerprint is the tree (which includes the workflow file) plus resolved
+    image/toolchain, so a hit proves the identical job already passed
+    end-to-end. A validation step left unguarded still runs on a hit, but
+    without the skipped fetch/build steps, so offline probes fail spuriously on
+    the environment instead of on the product (main push 50042162046 blocked
+    the v5.8.0 Release).
+    """
+    REPOSITORY = Path(__file__).resolve().parents[1]
+    VALIDATION_COMMAND = re.compile(r'scripts/(?:check_|test_)|cargo test\b|cargo llvm-cov\b|oracle\.py')
+    JOB_KEY = re.compile(r'^  ([a-zA-Z0-9_-]+):\s*$')
+    STEP_START = re.compile(r'^      - (?:(name|uses|run):\s*(.+?)|)\s*$')
+    STEP_IF = re.compile(r'^        if:\s*(.+?)\s*$')
+    STEP_RUN_INLINE = re.compile(r'^        run:\s*(.*?)\s*$')
+    RUN_CONTINUATION = re.compile(r'^          (.*)$')
+
+    @classmethod
+    def parse_jobs(cls, text):
+        jobs = {}
+        in_jobs = False
+        current = None
+        step = None
+        for line in text.splitlines():
+            if re.match(r'^jobs:\s*$', line):
+                in_jobs = True
+                continue
+            if in_jobs and re.match(r'^\S', line):
+                in_jobs = False
+            if not in_jobs:
+                continue
+            job_match = cls.JOB_KEY.match(line)
+            if job_match:
+                current = job_match.group(1)
+                jobs[current] = []
+                step = None
+                continue
+            if current is None:
+                continue
+            step_match = cls.STEP_START.match(line)
+            if step_match:
+                key, value = step_match.group(1), step_match.group(2)
+                step = {'name': value if key == 'name' else f'<{key}>', 'if': None,
+                        'run': value if key == 'run' else None}
+                jobs[current].append(step)
+                continue
+            if step is None:
+                continue
+            if_match = cls.STEP_IF.match(line)
+            if if_match:
+                step['if'] = if_match.group(1)
+                continue
+            run_match = cls.STEP_RUN_INLINE.match(line)
+            if run_match:
+                step['run'] = (step['run'] or '') + ' ' + run_match.group(1)
+                continue
+            continuation = cls.RUN_CONTINUATION.match(line)
+            if continuation and step['run'] is not None:
+                step['run'] += ' ' + continuation.group(1)
+        return jobs
+
+    def workflow_job_steps(self):
+        for workflow in sorted((self.REPOSITORY / '.github' / 'workflows').glob('*.yml')):
+            for job, steps in self.parse_jobs(workflow.read_text()).items():
+                yield workflow.name, job, steps
+
+    def test_parser_sees_the_recipient_probe(self):
+        text = (self.REPOSITORY / '.github' / 'workflows' / 'no-native-dependencies.yml').read_text()
+        steps = self.parse_jobs(text)['product']
+        self.assertTrue(any(step['name'].startswith('Verify certificate recipient encryption') for step in steps))
+
+    def test_parser_captures_guard_and_block_run_body(self):
+        text = (self.REPOSITORY / '.github' / 'workflows' / 'ci.yml').read_text()
+        coverage = next(step for step in self.parse_jobs(text)['coverage'] if step['name'] == 'Generate coverage')
+        self.assertIn('steps.reuse.outputs.hit', coverage['if'])
+        self.assertIn('recipient_encryption_test', coverage['run'])
+
+    def test_every_validation_step_in_a_reuse_job_is_guarded(self):
+        for name, job, steps in self.workflow_job_steps():
+            if not any(step['name'] == 'Find equivalent validation' for step in steps):
+                continue
+            for step in steps:
+                if step['name'] == 'Find equivalent validation':
+                    continue
+                if step['run'] is None or not self.VALIDATION_COMMAND.search(step['run']):
+                    continue
+                self.assertIsNotNone(
+                    step['if'],
+                    f'{name} [{job}] step {step["name"]!r} runs validation but has no `if:` at all',
+                )
+                self.assertIn(
+                    'steps.reuse.outputs.hit',
+                    step['if'],
+                    f'{name} [{job}] step {step["name"]!r} runs validation without the reuse guard',
+                )
 
 
 if __name__ == '__main__':
