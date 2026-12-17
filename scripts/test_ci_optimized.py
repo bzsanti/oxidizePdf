@@ -27,6 +27,20 @@ def metadata():
                 target('bench', 'bench')]}]}
 
 
+def companion(name='cli-companion', publish=False, kinds=('bin', 'test'),
+              features=(), default_features=True):
+    """A workspace member that is not the partitioned library package."""
+    return {
+        'id': f'{name}#1.0.0',
+        'name': name,
+        'version': '1.0.0',
+        'publish': None if publish else [],
+        'targets': [target(f'{name}-{kind}', kind) for kind in kinds],
+        'dependencies': [{'name': 'fixture', 'features': list(features),
+                          'default_features': default_features}],
+    }
+
+
 class OptimizedTests(unittest.TestCase):
     def setUp(self):
         self.plan = ci.plan(metadata(), 'tree', 'rust')
@@ -57,11 +71,52 @@ class OptimizedTests(unittest.TestCase):
         self.assertTrue(all(names.count(f'new_{i}') == 1 for i in range(100)))
         self.assertLessEqual(len(plan['shards']), 9)
 
-    def test_workspace_expansion_and_unknown_kinds_fail_closed(self):
+    def test_second_publishable_library_fails_closed(self):
         source = metadata()
-        source['workspace_members'].append('other')
-        with self.assertRaisesRegex(ValueError, 'one workspace'):
+        extra = companion(publish=True, kinds=('lib',))
+        source['workspace_members'].append(extra['id'])
+        source['packages'].append(extra)
+        with self.assertRaisesRegex(ValueError, 'exactly one publishable library'):
             ci.plan(source, 'tree', 'rust')
+
+    def test_binary_companion_is_accepted_and_recorded_without_changing_the_partition(self):
+        source = metadata()
+        extra = companion()
+        source['workspace_members'].append(extra['id'])
+        source['packages'].append(extra)
+        plan = ci.plan(source, 'tree', 'rust')
+        self.assertEqual([{k: v for k, v in plan.items() if k != 'companions'}],
+                         [{k: v for k, v in self.plan.items() if k != 'companions'}])
+        self.assertEqual(plan['companions'], [{'name': 'cli-companion', 'version': '1.0.0',
+                                              'targets': ['cli-companion-bin',
+                                                          'cli-companion-test'],
+                                              'reason': ('binary-only, publish = false, '
+                                                         'covered by its own CI job')}])
+
+    def test_companion_must_be_binary_only(self):
+        source = metadata()
+        extra = companion(kinds=('bin', 'lib'))
+        source['workspace_members'].append(extra['id'])
+        source['packages'].append(extra)
+        with self.assertRaisesRegex(ValueError, 'binary-only'):
+            ci.plan(source, 'tree', 'rust')
+
+    def test_companion_changing_feature_resolution_fails_closed(self):
+        for kwargs in ({'features': ['enabled']}, {'default_features': False}):
+            source = metadata()
+            extra = companion(**kwargs)
+            source['workspace_members'].append(extra['id'])
+            source['packages'].append(extra)
+            with self.assertRaisesRegex(ValueError, 'changes feature resolution'):
+                ci.plan(source, 'tree', 'rust')
+
+    def test_unknown_workspace_member_fails_closed(self):
+        source = metadata()
+        source['workspace_members'].append('absent')
+        with self.assertRaisesRegex(ValueError, 'absent from the package metadata'):
+            ci.plan(source, 'tree', 'rust')
+
+    def test_unknown_target_kind_fails_closed(self):
         source = metadata()
         source['packages'][0]['targets'].append(target('new', 'unknown'))
         with self.assertRaisesRegex(ValueError, 'Unsupported'):

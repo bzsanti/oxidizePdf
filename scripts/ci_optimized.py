@@ -21,15 +21,55 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def _publishable(package):
+    # cargo metadata: null means publishable, an empty list means `publish = false`.
+    return package.get('publish') is None
+
+
+def _kinds(package):
+    return {target['kind'][0] for target in package['targets']}
+
+
+def _companion_report(package):
+    """Record why a non-partitioned member is allowed, so the plan states its own scope."""
+    return {'name': package['name'],
+            'version': package['version'],
+            'targets': sorted(target['name'] for target in package['targets']),
+            'reason': 'binary-only, publish = false, covered by its own CI job'}
+
+
 def plan(metadata, tree, rust):
-    # Separate package invocations would change workspace feature unification.
-    # Fail explicitly if the workspace grows instead of silently losing coverage.
-    members = metadata['workspace_members']
-    if len(members) != 1:
-        raise ValueError('Optimized partitioning requires one workspace package')
-    package = next(p for p in metadata['packages'] if p['id'] == members[0])
-    features = next(set(n['features']) for n in metadata['resolve']['nodes']
-                    if n['id'] == members[0])
+    # The partition has to describe one dependency resolution, because a target is included
+    # or excluded according to the features resolved for the published package. A second
+    # publishable or library member would change that meaning, so it stays a hard failure.
+    # Binary-only members with `publish = false` are companion artifacts: they are not
+    # partitioned here, they have their own CI job, and they are accepted only while they do
+    # not request extra features of the published package.
+    by_id = {package['id']: package for package in metadata['packages']}
+    missing = [identifier for identifier in metadata['workspace_members'] if identifier not in by_id]
+    if missing:
+        raise ValueError('Workspace member is absent from the package metadata')
+    members = [by_id[identifier] for identifier in metadata['workspace_members']]
+    partitioned = [package for package in members
+                   if _publishable(package) and 'lib' in _kinds(package)]
+    if len(partitioned) != 1:
+        raise ValueError('Optimized partitioning requires exactly one publishable library package')
+    package = partitioned[0]
+    companions = [item for item in members if item is not package]
+    for companion in companions:
+        if _kinds(companion) - {'bin', 'test'}:
+            raise ValueError(f"{companion['name']} is not a binary-only companion package")
+        if _publishable(companion):
+            raise ValueError(f"{companion['name']} must set publish = false to join the workspace")
+        altering = [dep['name'] for dep in companion['dependencies']
+                    if dep['name'] in {item['name'] for item in partitioned}
+                    and (dep.get('features') or dep.get('default_features') is False)]
+        if altering:
+            raise ValueError(
+                f"{companion['name']} changes feature resolution of {', '.join(altering)}, "
+                'which invalidates the plan as a description of the published build')
+    features = next(set(node['features']) for node in metadata['resolve']['nodes']
+                    if node['id'] == package['id'])
     shards = {str(i): [] for i in range(SHARDS)}
     shards['unit-doc'] = []
     excluded = []
@@ -69,6 +109,7 @@ def plan(metadata, tree, rust):
     if not any(shards.values()):
         raise ValueError('No optimized targets found')
     return {'schema': 1, 'tree': tree, 'rust': rust, 'package': package['name'],
+            'companions': [_companion_report(item) for item in companions],
             'shards': {k: v for k, v in shards.items() if v}, 'excluded': excluded}
 
 
