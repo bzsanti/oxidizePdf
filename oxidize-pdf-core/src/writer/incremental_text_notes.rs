@@ -1,6 +1,8 @@
 //! Incremental editing of standard `/Text` annotations in existing PDFs.
 
-use super::incremental_annotations::{subtype, AnnotationContainer, AnnotationSnapshot, PageState};
+use super::incremental_annotations::{
+    subtype, AnnotationContainer, AnnotationSnapshot, PageState, SharedOccurrences,
+};
 use super::incremental_update::IncrementalUpdate;
 use crate::error::{PdfError, Result};
 use crate::geometry::Point;
@@ -10,6 +12,11 @@ use std::collections::{HashMap, HashSet};
 const NOTE_SIZE: f64 = 20.0;
 
 /// Stable indirect-object identity of a text note.
+///
+/// A note shared by several pages has one identity but several page
+/// occurrences ([`TextNote::page_index`]); occurrence-scoped editing goes
+/// through [`IncrementalTextNoteEditor::update_occurrence`] /
+/// [`IncrementalTextNoteEditor::remove_occurrence`] (#912).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextNoteId {
     /// PDF object number.
@@ -98,13 +105,17 @@ impl<'a> IncrementalTextNoteEditor<'a> {
     /// # Errors
     ///
     /// Returns an error when the PDF is malformed or encrypted, or when a text
-    /// annotation has no stable indirect identity or is shared by pages.
+    /// annotation has no stable indirect identity. Annotations shared by
+    /// several pages are reported once per page occurrence, each with a
+    /// page-scoped [`TextNoteId`] (#912).
     pub fn notes(&self) -> Result<Vec<TextNote>> {
         let snapshot = Snapshot::parse(self.base_bytes)?;
         let mut notes: Vec<_> = snapshot
             .annotations
             .iter()
-            .filter_map(|(id, annotation)| annotation.is_text.then(|| annotation.note(*id)))
+            .filter_map(|((id, _page), annotation)| {
+                annotation.is_text.then(|| annotation.note(*id))
+            })
             .collect();
         notes.sort_by_key(|note| {
             (
@@ -124,6 +135,53 @@ impl<'a> IncrementalTextNoteEditor<'a> {
     /// identities, conflicting mutations, invalid contents or coordinates, and
     /// exhausted indirect-object numbers.
     pub fn apply(&self, mutations: &[TextNoteMutation]) -> Result<TextNoteUpdate> {
+        let paired: Vec<(TextNoteMutation, Option<u32>)> =
+            mutations.iter().cloned().map(|m| (m, None)).collect();
+        self.apply_inner(&paired)
+    }
+
+    /// Move and edit the occurrence of a text note on one specific page (#912).
+    ///
+    /// When the annotation object is shared by other pages, this detaches the
+    /// edited occurrence into a fresh object and repoints only the addressed
+    /// page's array entry; every other page keeps the untouched original.
+    ///
+    /// # Errors
+    ///
+    /// Same conditions as [`Self::apply`], plus an error when the addressed
+    /// page has no occurrence of the note.
+    pub fn update_occurrence(
+        &self,
+        id: TextNoteId,
+        page_index: u32,
+        position: Point,
+        contents: &str,
+    ) -> Result<TextNoteUpdate> {
+        self.apply_inner(&[(
+            TextNoteMutation::Update {
+                id,
+                position,
+                contents: contents.to_string(),
+            },
+            Some(page_index),
+        )])
+    }
+
+    /// Remove the occurrence of a text note from one specific page (#912).
+    ///
+    /// Other pages referencing the same annotation object are preserved, and
+    /// a shared indirect `/Annots` container is detached into the page's own
+    /// dictionary so the other page's list stays byte-identical.
+    ///
+    /// # Errors
+    ///
+    /// Same conditions as [`Self::apply`], plus an error when the addressed
+    /// page has no occurrence of the note.
+    pub fn remove_occurrence(&self, id: TextNoteId, page_index: u32) -> Result<TextNoteUpdate> {
+        self.apply_inner(&[(TextNoteMutation::Remove { id }, Some(page_index))])
+    }
+
+    fn apply_inner(&self, mutations: &[(TextNoteMutation, Option<u32>)]) -> Result<TextNoteUpdate> {
         let mut snapshot = Snapshot::parse(self.base_bytes)?;
         if mutations.is_empty() {
             return Ok(TextNoteUpdate {
@@ -138,7 +196,7 @@ impl<'a> IncrementalTextNoteEditor<'a> {
         let mut changed_pages = HashSet::new();
         let mut rewritten_annotations: HashMap<TextNoteId, PdfDictionary> = HashMap::new();
 
-        for mutation in mutations {
+        for (mutation, page_override) in mutations {
             match mutation {
                 TextNoteMutation::Add {
                     page_index,
@@ -165,16 +223,74 @@ impl<'a> IncrementalTextNoteEditor<'a> {
                     position,
                     contents,
                 } => {
-                    let annotation = target_text_note(&snapshot, *id)?;
+                    let annotation = match page_override {
+                        Some(page) => {
+                            let state =
+                                snapshot.annotations.get(&(*id, *page)).ok_or_else(|| {
+                                    PdfError::InvalidStructure(format!(
+                                        "annotation {} {} does not occur on page {}",
+                                        id.object_number, id.generation_number, page
+                                    ))
+                                })?;
+                            if !state.is_text {
+                                return Err(PdfError::InvalidStructure(format!(
+                                    "annotation {} {} is not a /Text annotation",
+                                    id.object_number, id.generation_number
+                                )));
+                            }
+                            state
+                        }
+                        None => target_text_note(&snapshot, *id)?,
+                    };
+                    let occurrence_page = annotation.page_index;
                     let mut dictionary = annotation.dictionary.clone();
                     let width = annotation.rect[2] - annotation.rect[0];
                     let height = annotation.rect[3] - annotation.rect[1];
                     dictionary.insert("Rect".to_string(), rectangle(*position, width, height));
                     dictionary.insert("Contents".to_string(), pdf_text(contents));
-                    rewritten_annotations.insert(*id, dictionary);
+                    let occurrences = snapshot
+                        .annotations
+                        .keys()
+                        .filter(|key| matches_object(key, *id))
+                        .count();
+                    if occurrences > 1 {
+                        // Detach the edited occurrence (#912): write a fresh
+                        // object, repoint only this page's array entry, leave
+                        // every other page on the untouched original.
+                        let (number, generation) = update.allocate_id()?;
+                        update.replace((number, generation), PdfObject::Dictionary(dictionary))?;
+                        let page = &mut snapshot.pages[occurrence_page as usize];
+                        for value in page.annotations.iter_mut() {
+                            if value.as_reference() == Some(id.tuple()) {
+                                *value = PdfObject::Reference(number, generation);
+                                break;
+                            }
+                        }
+                        changed_pages.insert(occurrence_page);
+                    } else {
+                        rewritten_annotations.insert(*id, dictionary);
+                    }
                 }
                 TextNoteMutation::Remove { id } => {
-                    let page_index = target_text_note(&snapshot, *id)?.page_index;
+                    let page_index = match page_override {
+                        Some(page) => {
+                            let state =
+                                snapshot.annotations.get(&(*id, *page)).ok_or_else(|| {
+                                    PdfError::InvalidStructure(format!(
+                                        "annotation {} {} does not occur on page {}",
+                                        id.object_number, id.generation_number, page
+                                    ))
+                                })?;
+                            if !state.is_text {
+                                return Err(PdfError::InvalidStructure(format!(
+                                    "annotation {} {} is not a /Text annotation",
+                                    id.object_number, id.generation_number
+                                )));
+                            }
+                            *page
+                        }
+                        None => target_text_note(&snapshot, *id)?.page_index,
+                    };
                     let page = &mut snapshot.pages[page_index as usize];
                     page.annotations
                         .retain(|value| value.as_reference() != Some(id.tuple()));
@@ -190,6 +306,19 @@ impl<'a> IncrementalTextNoteEditor<'a> {
             let page = &mut snapshot.pages[page_index as usize];
             match page.container {
                 AnnotationContainer::Page => {
+                    page.dictionary.insert(
+                        "Annots".to_string(),
+                        PdfObject::Array(PdfArray(page.annotations.clone())),
+                    );
+                    update.replace(
+                        page.reference,
+                        PdfObject::Dictionary(page.dictionary.clone()),
+                    )?;
+                }
+                AnnotationContainer::Indirect(_) if page.container_shared => {
+                    // Shared /Annots container: the page takes a direct array of
+                    // its own instead of rewriting the object other pages read
+                    // (#912).
                     page.dictionary.insert(
                         "Annots".to_string(),
                         PdfObject::Array(PdfArray(page.annotations.clone())),
@@ -233,14 +362,16 @@ impl AnnotationState {
 
 struct Snapshot {
     pages: Vec<PageState>,
-    annotations: HashMap<TextNoteId, AnnotationState>,
+    /// Occurrence-keyed: (object identity, page) (#912).
+    annotations: HashMap<(TextNoteId, u32), AnnotationState>,
 }
 
 impl Snapshot {
     fn parse(bytes: &[u8]) -> Result<Self> {
-        let shared = AnnotationSnapshot::parse(bytes, "Text", "text-note")?;
+        let shared =
+            AnnotationSnapshot::parse(bytes, "Text", "text-note", SharedOccurrences::Allow)?;
         let mut annotations = HashMap::new();
-        for ((number, generation), state) in shared.annotations {
+        for ((number, generation, page_index), state) in shared.annotations {
             let is_text = subtype(&state.dictionary) == Some("Text");
             let rect = if is_text {
                 parse_rectangle(&state.dictionary)?
@@ -254,7 +385,7 @@ impl Snapshot {
                 .map(PdfString::to_text)
                 .unwrap_or_default();
             annotations.insert(
-                TextNoteId::new(number, generation),
+                (TextNoteId::new(number, generation), page_index),
                 AnnotationState {
                     page_index: state.page_index,
                     dictionary: state.dictionary,
@@ -271,9 +402,12 @@ impl Snapshot {
     }
 }
 
-fn validate_batch(snapshot: &Snapshot, mutations: &[TextNoteMutation]) -> Result<()> {
+fn validate_batch(
+    snapshot: &Snapshot,
+    mutations: &[(TextNoteMutation, Option<u32>)],
+) -> Result<()> {
     let mut targeted = HashSet::new();
-    for mutation in mutations {
+    for (mutation, page_override) in mutations {
         match mutation {
             TextNoteMutation::Add {
                 page_index,
@@ -291,13 +425,13 @@ fn validate_batch(snapshot: &Snapshot, mutations: &[TextNoteMutation]) -> Result
                 position,
                 contents,
             } => {
-                if !targeted.insert(*id) {
+                if !targeted.insert((*id, *page_override)) {
                     return Err(PdfError::InvalidStructure(format!(
                         "text note {} {} is targeted more than once",
                         id.object_number, id.generation_number
                     )));
                 }
-                let annotation = target_text_note(snapshot, *id)?;
+                let annotation = resolve_for_validation(snapshot, *id, *page_override)?;
                 validate_contents(contents)?;
                 validate_position(
                     *position,
@@ -307,21 +441,67 @@ fn validate_batch(snapshot: &Snapshot, mutations: &[TextNoteMutation]) -> Result
                 )?;
             }
             TextNoteMutation::Remove { id } => {
-                if !targeted.insert(*id) {
+                if !targeted.insert((*id, *page_override)) {
                     return Err(PdfError::InvalidStructure(format!(
                         "text note {} {} is targeted more than once",
                         id.object_number, id.generation_number
                     )));
                 }
-                target_text_note(snapshot, *id)?;
+                resolve_for_validation(snapshot, *id, *page_override)?;
             }
         }
     }
     Ok(())
 }
 
+fn resolve_for_validation(
+    snapshot: &Snapshot,
+    id: TextNoteId,
+    page: Option<u32>,
+) -> Result<&AnnotationState> {
+    match page {
+        Some(page) => {
+            let state = snapshot.annotations.get(&(id, page)).ok_or_else(|| {
+                PdfError::InvalidStructure(format!(
+                    "annotation {} {} does not occur on page {}",
+                    id.object_number, id.generation_number, page
+                ))
+            })?;
+            if !state.is_text {
+                return Err(PdfError::InvalidStructure(format!(
+                    "annotation {} {} is not a /Text annotation",
+                    id.object_number, id.generation_number
+                )));
+            }
+            Ok(state)
+        }
+        None => target_text_note(snapshot, id),
+    }
+}
+
+fn matches_object(key: &(TextNoteId, u32), id: TextNoteId) -> bool {
+    key.0.object_number == id.object_number && key.0.generation_number == id.generation_number
+}
+
 fn target_text_note(snapshot: &Snapshot, id: TextNoteId) -> Result<&AnnotationState> {
-    let annotation = snapshot.annotations.get(&id).ok_or_else(|| {
+    // Legacy object-only addressing (#912): resolves iff the object has a
+    // single page occurrence; shared objects need the occurrence methods.
+    let mut matches = snapshot
+        .annotations
+        .iter()
+        .filter(|(key, _)| matches_object(key, id));
+    let first = matches.next().map(|(_, state)| state);
+    let resolved = match (first, matches.next()) {
+        (Some(state), None) => Some(state),
+        (Some(_), Some(_)) => {
+            return Err(PdfError::InvalidStructure(format!(
+                "annotation {} {} is shared by multiple pages; use update_occurrence/remove_occurrence with the page_index reported by notes()",
+                id.object_number, id.generation_number
+            )));
+        }
+        (None, _) => None,
+    };
+    let annotation = resolved.ok_or_else(|| {
         PdfError::InvalidStructure(format!(
             "annotation {} {} does not exist",
             id.object_number, id.generation_number

@@ -1,6 +1,8 @@
 //! Incremental editing of standard `/Highlight` annotations in existing PDFs.
 
-use super::incremental_annotations::{subtype, AnnotationContainer, AnnotationSnapshot};
+use super::incremental_annotations::{
+    subtype, AnnotationContainer, AnnotationSnapshot, SharedOccurrences,
+};
 use super::incremental_update::IncrementalUpdate;
 use crate::error::{PdfError, Result};
 use crate::geometry::Point;
@@ -8,12 +10,26 @@ use crate::parser::objects::{PdfArray, PdfDictionary, PdfName, PdfObject, PdfStr
 use std::collections::{HashMap, HashSet};
 
 /// Stable indirect-object identity of a highlight annotation.
+///
+/// A highlight shared by several pages has one identity but several page
+/// occurrences ([`Highlight::page_index`]); occurrence-scoped deletion goes
+/// through [`IncrementalHighlightEditor::remove_occurrence`] (#912).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct HighlightId {
     /// PDF object number.
     pub object_number: u32,
     /// PDF generation number.
     pub generation_number: u16,
+}
+
+impl HighlightId {
+    /// Construct an identity from a PDF indirect reference.
+    pub const fn new(object_number: u32, generation_number: u16) -> Self {
+        Self {
+            object_number,
+            generation_number,
+        }
+    }
 }
 
 /// A validated highlight quadrilateral in PDF `/QuadPoints` order.
@@ -85,14 +101,6 @@ impl HighlightOpacity {
 }
 
 impl HighlightId {
-    /// Construct an identity from a PDF indirect reference.
-    pub const fn new(object_number: u32, generation_number: u16) -> Self {
-        Self {
-            object_number,
-            generation_number,
-        }
-    }
-
     fn tuple(self) -> (u32, u16) {
         (self.object_number, self.generation_number)
     }
@@ -167,7 +175,12 @@ impl<'a> IncrementalHighlightEditor<'a> {
     /// Returns an error when the PDF is malformed or encrypted, or when a
     /// highlight has no stable identity or contains invalid properties.
     pub fn highlights(&self) -> Result<Vec<Highlight>> {
-        let snapshot = AnnotationSnapshot::parse(self.base_bytes, "Highlight", "highlight")?;
+        let snapshot = AnnotationSnapshot::parse(
+            self.base_bytes,
+            "Highlight",
+            "highlight",
+            SharedOccurrences::Allow,
+        )?;
         read_highlights(&snapshot)
     }
 
@@ -179,7 +192,35 @@ impl<'a> IncrementalHighlightEditor<'a> {
     /// identities, conflicting mutations, invalid geometry, and exhausted
     /// indirect-object numbers.
     pub fn apply(&self, mutations: &[HighlightMutation]) -> Result<HighlightUpdate> {
-        let mut snapshot = AnnotationSnapshot::parse(self.base_bytes, "Highlight", "highlight")?;
+        let paired: Vec<(HighlightMutation, Option<u32>)> =
+            mutations.iter().cloned().map(|m| (m, None)).collect();
+        self.apply_inner(&paired)
+    }
+
+    /// Remove the occurrence of a highlight from one specific page (#912).
+    ///
+    /// Other pages referencing the same annotation object keep it, and a
+    /// shared indirect `/Annots` container is detached into the addressed
+    /// page's own dictionary.
+    ///
+    /// # Errors
+    ///
+    /// Same conditions as [`Self::apply`], plus an error when the addressed
+    /// page has no occurrence of the highlight.
+    pub fn remove_occurrence(&self, id: HighlightId, page_index: u32) -> Result<HighlightUpdate> {
+        self.apply_inner(&[(HighlightMutation::Remove { id }, Some(page_index))])
+    }
+
+    fn apply_inner(
+        &self,
+        mutations: &[(HighlightMutation, Option<u32>)],
+    ) -> Result<HighlightUpdate> {
+        let mut snapshot = AnnotationSnapshot::parse(
+            self.base_bytes,
+            "Highlight",
+            "highlight",
+            SharedOccurrences::Allow,
+        )?;
         let existing = read_highlights(&snapshot)?;
         if mutations.is_empty() {
             return Ok(HighlightUpdate {
@@ -192,7 +233,7 @@ impl<'a> IncrementalHighlightEditor<'a> {
         let mut update = IncrementalUpdate::from_base(self.base_bytes)?;
         let mut changed_pages = HashSet::new();
 
-        for mutation in mutations {
+        for (mutation, page_override) in mutations {
             match mutation {
                 HighlightMutation::Add {
                     page_index,
@@ -217,12 +258,13 @@ impl<'a> IncrementalHighlightEditor<'a> {
                     changed_pages.insert(*page_index);
                 }
                 HighlightMutation::Remove { id } => {
-                    let page_index = *existing_pages.get(id).ok_or_else(|| {
-                        invalid(&format!(
-                            "highlight {} {} does not exist",
-                            id.object_number, id.generation_number
-                        ))
-                    })?;
+                    let page_index = resolve_highlight_page(&existing_pages, id, *page_override)
+                        .ok_or_else(|| {
+                            invalid(&format!(
+                                "highlight {} {} does not exist",
+                                id.object_number, id.generation_number
+                            ))
+                        })?;
                     snapshot.pages[page_index as usize]
                         .annotations
                         .retain(|value| value.as_reference() != Some(id.tuple()));
@@ -235,6 +277,18 @@ impl<'a> IncrementalHighlightEditor<'a> {
             let page = &mut snapshot.pages[page_index as usize];
             match page.container {
                 AnnotationContainer::Page => {
+                    page.dictionary.insert(
+                        "Annots".to_string(),
+                        PdfObject::Array(PdfArray(page.annotations.clone())),
+                    );
+                    update.replace(
+                        page.reference,
+                        PdfObject::Dictionary(page.dictionary.clone()),
+                    )?;
+                }
+                AnnotationContainer::Indirect(_) if page.container_shared => {
+                    // Shared /Annots container: detach into the page dictionary
+                    // so other pages keep the original array (#912).
                     page.dictionary.insert(
                         "Annots".to_string(),
                         PdfObject::Array(PdfArray(page.annotations.clone())),
@@ -260,7 +314,7 @@ impl<'a> IncrementalHighlightEditor<'a> {
 
 fn read_highlights(snapshot: &AnnotationSnapshot) -> Result<Vec<Highlight>> {
     let mut result = Vec::new();
-    for (&(number, generation), state) in &snapshot.annotations {
+    for (&(number, generation, _page), state) in &snapshot.annotations {
         if subtype(&state.dictionary) != Some("Highlight") {
             continue;
         }
@@ -340,17 +394,45 @@ fn parse_highlight(id: HighlightId, page_index: u32, dict: &PdfDictionary) -> Re
     })
 }
 
+fn resolve_highlight_page(
+    existing_pages: &HashMap<HighlightId, Vec<u32>>,
+    id: &HighlightId,
+    page: Option<u32>,
+) -> Option<u32> {
+    match page {
+        Some(page) => existing_pages
+            .get(id)
+            .and_then(|pages| pages.iter().find(|p| **p == page).copied()),
+        None => legacy_highlight_page(existing_pages, id),
+    }
+}
+
+fn legacy_highlight_page(
+    existing_pages: &HashMap<HighlightId, Vec<u32>>,
+    id: &HighlightId,
+) -> Option<u32> {
+    // Object-only addressing (#912): valid iff the object occurs on exactly
+    // one page; shared objects must go through remove_occurrence.
+    existing_pages
+        .get(id)
+        .filter(|pages| pages.len() == 1)
+        .map(|pages| pages[0])
+}
+
 fn validate_batch(
     snapshot: &AnnotationSnapshot,
     existing: &[Highlight],
-    mutations: &[HighlightMutation],
-) -> Result<HashMap<HighlightId, u32>> {
-    let existing_pages: HashMap<_, _> = existing
-        .iter()
-        .map(|item| (item.id, item.page_index))
-        .collect();
+    mutations: &[(HighlightMutation, Option<u32>)],
+) -> Result<HashMap<HighlightId, Vec<u32>>> {
+    let mut existing_pages: HashMap<HighlightId, Vec<u32>> = HashMap::new();
+    for item in existing {
+        existing_pages
+            .entry(item.id)
+            .or_default()
+            .push(item.page_index);
+    }
     let mut targeted = HashSet::new();
-    for mutation in mutations {
+    for (mutation, page_override) in mutations {
         match mutation {
             HighlightMutation::Add {
                 page_index,
@@ -364,10 +446,10 @@ fn validate_batch(
                 validate_quads(quadrilaterals, page.bounds)?;
             }
             HighlightMutation::Remove { id } => {
-                if !targeted.insert(*id) {
+                if !targeted.insert((*id, *page_override)) {
                     return Err(invalid("highlight is targeted more than once"));
                 }
-                if !existing_pages.contains_key(id) {
+                if resolve_highlight_page(&existing_pages, id, *page_override).is_none() {
                     return Err(invalid(&format!(
                         "highlight {} {} does not exist",
                         id.object_number, id.generation_number

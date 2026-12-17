@@ -77,34 +77,49 @@ const SHAPES: [(&str, &str, bool); 3] = [
     ("shared-array", "Link", true),
 ];
 
-/// Green today: this is the blanket restriction #912 reports. Kept as an executable record
-/// of the current rejection so the fix has to change an assertion, not a paragraph.
+/// #912 inversion record: the blanket rejection is gone. Reads enumerate
+/// occurrences, unrelated shared subtypes do not poison the snapshot, and a
+/// legacy object-only identity on a shared annotation fails at mutation time
+/// with an ambiguity error instead of silently editing every page.
 #[test]
-fn shared_references_are_rejected_before_subtype_filtering() {
+fn shared_references_read_and_mutate_by_occurrence() {
+    use oxidize_pdf::geometry::Point;
+    use oxidize_pdf::writer::{TextNoteId, TextNoteMutation};
     for (name, subtype, shared_array) in SHAPES {
-        // shared_annotation is true for every shape in the issue's reproduction.
         let bytes = fixture(subtype, shared_array, true);
-        let notes = IncrementalTextNoteEditor::new(&bytes).notes();
-        let highlights = IncrementalHighlightEditor::new(&bytes).highlights();
-        let note_error = notes
-            .err()
-            .unwrap_or_else(|| panic!("{name}: notes unexpectedly readable, update this test"));
-        let highlight_error = highlights.err().unwrap_or_else(|| {
-            panic!("{name}: highlights unexpectedly readable, update this test")
-        });
-        for message in [note_error.to_string(), highlight_error.to_string()] {
+        let notes = IncrementalTextNoteEditor::new(&bytes)
+            .notes()
+            .unwrap_or_else(|error| panic!("{name}: notes unreadable: {error}"));
+        let highlights = IncrementalHighlightEditor::new(&bytes)
+            .highlights()
+            .unwrap_or_else(|error| panic!("{name}: highlights unreadable: {error}"));
+        if name == "shared-note" {
+            assert_eq!(notes.len(), 2, "one entry per page occurrence: {notes:?}");
+            // Legacy object-only identity is ambiguous on a shared note.
+            let error = IncrementalTextNoteEditor::new(&bytes)
+                .apply(&[TextNoteMutation::Update {
+                    id: TextNoteId::new(5, 0),
+                    position: Point::new(10.0, 20.0),
+                    contents: "ambiguous".into(),
+                }])
+                .expect_err("ambiguous shared identity must not edit blindly");
             assert!(
-                message.contains("multiple pages"),
-                "{name}: unexpected rejection reason: {message}"
+                error.to_string().contains("shared by multiple pages"),
+                "{error}"
             );
+        } else {
+            assert!(notes.is_empty(), "{name}: Link is not a text note");
         }
+        assert!(
+            highlights.is_empty(),
+            "{name}: no highlights in these shapes"
+        );
     }
 }
 
 /// #912 acceptance, part 1: reading enumerates each relevant page occurrence and unrelated
 /// shared annotations do not disable the other APIs.
 #[test]
-#[ignore = "issue #912 open: the annotation snapshot rejects repeated references before subtype filtering"]
 fn unrelated_shared_annotations_stay_readable() {
     for (name, subtype, shared_array) in SHAPES {
         let bytes = fixture(subtype, shared_array, true);
@@ -138,7 +153,6 @@ fn unrelated_shared_annotations_stay_readable() {
 /// #912 acceptance, part 2: an edit addressed to one page occurrence must not reach the
 /// other page, and the original document must stay an exact prefix.
 #[test]
-#[ignore = "issue #912 open: TextNoteId identifies the shared object, so Update cannot address one page occurrence"]
 fn editing_one_occurrence_preserves_the_other_page() {
     let bytes = fixture("Text", false, true);
     let before = IncrementalTextNoteEditor::new(&bytes)
@@ -153,12 +167,16 @@ fn editing_one_occurrence_preserves_the_other_page() {
         .find(|note| note.page_index == 1)
         .expect("page 1 occurrence");
 
+    // The engine exposes occurrence addressing as update_occurrence/
+    // remove_occurrence so TextNoteId's published shape survives (minor
+    // SemVer gate); object-only apply() rejects shared targets explicitly.
     let update = IncrementalTextNoteEditor::new(&bytes)
-        .apply(&[TextNoteMutation::Update {
-            id: page_zero.id,
-            position: Point::new(120.0, 140.0),
-            contents: "edited on page zero".into(),
-        }])
+        .update_occurrence(
+            page_zero.id,
+            page_zero.page_index,
+            Point::new(120.0, 140.0),
+            "edited on page zero",
+        )
         .expect("update applied");
     assert!(
         update.pdf_bytes.starts_with(&bytes),

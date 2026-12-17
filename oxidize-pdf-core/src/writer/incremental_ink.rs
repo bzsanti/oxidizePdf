@@ -1,6 +1,8 @@
 //! Incremental editing of standard `/Ink` annotations in existing PDFs.
 
-use super::incremental_annotations::{subtype, AnnotationContainer, AnnotationSnapshot};
+use super::incremental_annotations::{
+    subtype, AnnotationContainer, AnnotationSnapshot, SharedOccurrences,
+};
 use super::incremental_update::IncrementalUpdate;
 use crate::error::{PdfError, Result};
 use crate::geometry::Point;
@@ -238,7 +240,12 @@ impl<'a> IncrementalInkEditor<'a> {
     ///
     /// Returns an error for malformed, encrypted, inline, or resource-excessive input.
     pub fn annotations(&self) -> Result<Vec<Ink>> {
-        let snapshot = AnnotationSnapshot::parse(self.base_bytes, "Ink", "ink annotation")?;
+        let snapshot = AnnotationSnapshot::parse(
+            self.base_bytes,
+            "Ink",
+            "ink annotation",
+            SharedOccurrences::Reject,
+        )?;
         read_inks(&snapshot)
     }
 
@@ -249,7 +256,12 @@ impl<'a> IncrementalInkEditor<'a> {
     /// Returns an error for invalid geometry, pages, identities, conflicting
     /// mutations, encryption, forbidden signature policies, or resource limits.
     pub fn apply(&self, mutations: &[InkMutation]) -> Result<InkUpdate> {
-        let mut snapshot = AnnotationSnapshot::parse(self.base_bytes, "Ink", "ink annotation")?;
+        let mut snapshot = AnnotationSnapshot::parse(
+            self.base_bytes,
+            "Ink",
+            "ink annotation",
+            SharedOccurrences::Reject,
+        )?;
         let existing = read_inks(&snapshot)?;
         if mutations.is_empty() {
             return Ok(InkUpdate {
@@ -304,7 +316,11 @@ impl<'a> IncrementalInkEditor<'a> {
                 } => {
                     let state = snapshot
                         .annotations
-                        .get(&id.tuple())
+                        .iter()
+                        .find(|((number, generation, _), _)| {
+                            *number == id.object_number && *generation == id.generation_number
+                        })
+                        .map(|(_, state)| state)
                         .ok_or_else(|| missing(*id))?;
                     if subtype(&state.dictionary) != Some("Ink") {
                         return Err(missing(*id));
@@ -351,7 +367,7 @@ impl<'a> IncrementalInkEditor<'a> {
 
 fn read_inks(snapshot: &AnnotationSnapshot) -> Result<Vec<Ink>> {
     let mut result = Vec::new();
-    for (&(number, generation), state) in &snapshot.annotations {
+    for (&(number, generation, _page), state) in &snapshot.annotations {
         if subtype(&state.dictionary) == Some("Ink") {
             let page = &snapshot.pages[state.page_index as usize];
             result.push(parse_ink(
