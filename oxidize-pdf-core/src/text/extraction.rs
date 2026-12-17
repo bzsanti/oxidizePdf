@@ -771,6 +771,10 @@ pub struct TextExtractor {
     /// not on the public [`ExtractionOptions`], so enabling it is a
     /// non-breaking method addition rather than a breaking struct-field addition.
     reading_order: bool,
+    /// #911: keep source run geometry in positioned results. Held here rather
+    /// than in [`ExtractionOptions`] so the surface grows without changing that
+    /// exhaustively constructible struct (minor-release SemVer gate).
+    preserve_run_geometry: bool,
     visual_line_order: bool,
     /// PlainTextConfig uses only its explicit vertical threshold for line breaks.
     infer_backward_line_wraps: bool,
@@ -804,6 +808,7 @@ impl TextExtractor {
             include_link_annotations: false,
             include_annotation_appearances: false,
             reading_order: false,
+            preserve_run_geometry: false,
             visual_line_order: false,
             infer_backward_line_wraps: true,
             carriage_return_handling: CarriageReturnHandling::default(),
@@ -825,6 +830,7 @@ impl TextExtractor {
             include_link_annotations: false,
             include_annotation_appearances: false,
             reading_order: false,
+            preserve_run_geometry: false,
             visual_line_order: false,
             infer_backward_line_wraps: true,
             carriage_return_handling: CarriageReturnHandling::default(),
@@ -853,6 +859,20 @@ impl TextExtractor {
     /// Known ceiling (issue #448 design §5.1): only reorders groups the newline
     /// heuristic already separated — two columns drawn row-interleaved fall into
     /// one group. `/Rotate ≠ 0` pages are ordered in unrotated page space.
+    /// Retain one positioned fragment per source text-show run (#911).
+    ///
+    /// With `preserve_layout` extraction, the kerning-artifact merge, the
+    /// emission-region close-run coalescing, and paragraph reconstruction are
+    /// all skipped, so independently placed words — e.g. OCR-layer spans —
+    /// keep their own x/width/height for search and selection. This matches
+    /// the per-word box granularity `pdftotext -bbox` reports for the same
+    /// file. Flat `.text` output keeps its default merged form. Default off:
+    /// every existing behaviour is unchanged.
+    pub fn with_preserve_run_geometry(mut self, enable: bool) -> Self {
+        self.preserve_run_geometry = enable;
+        self
+    }
+
     pub fn with_reading_order(mut self, enable: bool) -> Self {
         self.reading_order = enable;
         self
@@ -1690,7 +1710,7 @@ impl TextExtractor {
             // pass over adjacent pairs (see its own doc comment on being used
             // this way for `reconstruct_paragraphs`), so it is safe to run here
             // on unsorted emission order.
-            if !fragments.is_empty() {
+            if !fragments.is_empty() && !self.preserve_run_geometry {
                 fragments = self.merge_close_fragments_in_layout_regions(&fragments);
                 fragments = self.merge_hyphenated_line_wraps_in_emission_order(fragments);
             }
@@ -1709,14 +1729,18 @@ impl TextExtractor {
             }
 
             // Merge close fragments to eliminate spacing artifacts (kerning fix)
-            if self.options.preserve_layout && !fragments.is_empty() {
+            if self.options.preserve_layout && !self.preserve_run_geometry && !fragments.is_empty()
+            {
                 fragments = self.merge_close_fragments(&fragments);
             }
 
             // Reconstruct visual lines and paragraphs from raw fragments.
             // Required for the partition pipeline to produce Element values at
             // paragraph granularity (issue #261).
-            if self.options.reconstruct_paragraphs && !fragments.is_empty() {
+            if self.options.reconstruct_paragraphs
+                && !self.preserve_run_geometry
+                && !fragments.is_empty()
+            {
                 let lines = self.merge_into_lines(&fragments);
                 fragments = self.merge_into_paragraphs(&lines);
             }
