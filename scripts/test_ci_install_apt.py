@@ -25,6 +25,11 @@ if name == "sudo" and sys.argv[1] == "tee":
 failure = os.environ["APT_TEST_FAILURE"]
 if (failure == "preflight" and name == "curl") or (failure == "update" and sys.argv[1:3] == ["apt-get", "update"]):
     sys.exit(42)
+if failure == "update-once" and sys.argv[1:3] == ["apt-get", "update"]:
+    updates = sum(1 for line in open(os.environ["APT_TEST_LOG"])
+                  if json.loads(line)[1:3] == ["apt-get", "update"])
+    if updates == 1:
+        sys.exit(42)
 '''
             for command in ("curl", "sudo"):
                 path = root / command
@@ -60,5 +65,15 @@ if (failure == "preflight" and name == "curl") or (failure == "update" and sys.a
     def test_update_failure_never_installs(self):
         status, calls = self.run_install("update")
         self.assertEqual(status, 42)
-        self.assertEqual(len(calls), 3)
+        # curl, kernel.org mirror write, failed update, fallback mirror write, failed update.
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(calls[3][:3], ["sudo", "tee", "/etc/apt/apt-mirrors.txt"])
         self.assertEqual(calls[-1][:3], ["sudo", "apt-get", "update"])
+
+    def test_update_recovers_once_via_fallback_mirror(self):
+        # A transient mirror egress failure retries through the canonical mirror
+        # and still installs (the 2026-12-17 CI failure mode this hardening adds).
+        status, calls = self.run_install("update-once")
+        self.assertEqual(status, 0)
+        self.assertEqual(calls[-1][:4], ["sudo", "apt-get", "install", "-y"])
+        self.assertEqual(calls[-1][-3:], ["--no-install-recommends", "qpdf", "poppler-utils"])
