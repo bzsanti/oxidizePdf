@@ -13,7 +13,7 @@
 //! and must change when the capability lands, the acceptance assertion (ignored until then),
 //! and a Poppler contract proving the emitted file is already correct.
 
-use oxidize_pdf::text::ExtractionOptions;
+use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
 use oxidize_pdf::writer::{IncrementalOcrLayerEditor, OcrLayerFragment, OcrLayerPage};
 use oxidize_pdf::{parser::PdfReader, Document, Page};
 
@@ -52,16 +52,17 @@ fn positioned_fragments_with(bytes: &[u8], preserve_run_geometry: bool) -> Vec<(
     let directory = tempfile::tempdir().expect("tempdir");
     let path = directory.path().join("layered.pdf");
     std::fs::write(&path, bytes).expect("write pdf");
-    PdfReader::open_document(&path)
-        .expect("open document")
-        .extract_text_from_page_with_options(
-            0,
-            ExtractionOptions {
-                preserve_layout: true,
-                preserve_run_geometry,
-                ..Default::default()
-            },
-        )
+    let document = PdfReader::open_document(&path).expect("open document");
+    // #911 mode on the extractor builder: the flag lives on TextExtractor so
+    // ExtractionOptions (exhaustively constructible, minor-release gate) keeps
+    // its shape.
+    let mut extractor = TextExtractor::with_options(ExtractionOptions {
+        preserve_layout: true,
+        ..Default::default()
+    })
+    .with_preserve_run_geometry(preserve_run_geometry);
+    extractor
+        .extract_from_page(&document, 0)
         .expect("extract with layout")
         .fragments
         .iter()

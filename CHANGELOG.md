@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+### Added
+
+- `TextExtractor::with_preserve_run_geometry` (#911): with `preserve_layout`,
+  positioned results keep one fragment per source text-show run — the
+  emission-region coalescing, kerning merge and paragraph reconstruction are
+  skipped — so search/selection surfaces can address independently placed
+  words (e.g. an OCR span at its exact x/width) at the granularity Poppler's
+  `-bbox` reports. Off by default; every existing behaviour unchanged.
+  The flag is a builder method on `TextExtractor` rather than a field of
+  `ExtractionOptions` because that struct is exhaustively constructible and
+  gaining a field would be a major-only change under the semver gate.
+
 ### Fixed
 
 - Standard security handler revision 3 now derives the RC4 key length from
