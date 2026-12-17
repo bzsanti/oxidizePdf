@@ -1,7 +1,6 @@
 //! #666 F01-F05/S01/S07: Adobe AFM widths, explicit overrides, and all 14x14 transitions.
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 use std::path::PathBuf;
 fn root() -> PathBuf {
@@ -107,10 +106,7 @@ fn frozen_afm_sources_license_and_pdfs_are_unchanged() {
     assert_eq!(hashes.len(), 15);
     for (path, digest) in hashes {
         assert_eq!(
-            format!(
-                "{:x}",
-                Sha256::digest(std::fs::read(root().join("afm").join(path)).unwrap())
-            ),
+            sha_hex::sha256_hex(std::fs::read(root().join("afm").join(path)).unwrap()),
             digest.as_str().unwrap(),
             "{path}"
         );
@@ -121,10 +117,7 @@ fn frozen_afm_sources_license_and_pdfs_are_unchanged() {
     for case in cases {
         let path = case["path"].as_str().unwrap();
         assert_eq!(
-            format!(
-                "{:x}",
-                Sha256::digest(std::fs::read(root().join(path)).unwrap())
-            ),
+            sha_hex::sha256_hex(std::fs::read(root().join(path)).unwrap()),
             case["sha256"].as_str().unwrap(),
             "{path}"
         );
@@ -181,3 +174,6 @@ fn resolved_standard14_widths_match_frozen_afm_and_explicit_overrides() {
         }
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

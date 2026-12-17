@@ -1,10 +1,28 @@
 # Release Process Guidelines
 
-## Supported artifact
+## Supported artifacts
 
-`oxidize-pdf` is the only maintained and published artifact. The former
-`oxidize-pdf-cli` and `oxidize-pdf-api` crates are discontinued and are not
-part of this repository or its release process.
+`oxidize-pdf` is the only published crate. Release automation packages and
+publishes it alone (`cargo package --locked -p oxidize-pdf` and
+`cargo publish --locked -p oxidize-pdf` in `.github/workflows/release.yml`), and
+release tags track its workspace version.
+
+`oxidize-pdf-cli` is maintained in the repository but is **not published**. It
+was restored on 2026-12-04 (#894, resolving #885) as a workspace member with
+`publish = false`, its own package version and a path dependency on
+`oxidize-pdf-core`; the `oxidizePdf` binary ships from repository sources only.
+Its acceptance lives in `.github/workflows/cli.yml`, which runs rustfmt,
+`cargo clippy --locked -p oxidize-pdf-cli --all-targets -- -D warnings` and
+`cargo test --locked -p oxidize-pdf-cli --all-targets` against independent
+validators (`qpdf`, `pdfinfo`, `pdftotext`) on pull requests and pushes to
+`develop` that touch `oxidize-pdf-cli/**`, `oxidize-pdf-core/**`, the workspace
+manifests or that workflow. Because the crate is unpublished, CLI changes do not
+by themselves change the version bump required for `oxidize-pdf`.
+
+The historical `oxidize-pdf-cli` releases on crates.io (last 1.1.7, 2025-08-05)
+are not this workspace member and are not published by this process.
+
+`oxidize-pdf-api` remains discontinued: no such crate exists in the repository.
 
 ## ⚠️ Critical Rules
 

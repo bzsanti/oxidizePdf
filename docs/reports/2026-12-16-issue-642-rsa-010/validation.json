@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-16",
+  "branch_head_at_run": "35c2476b29b9e3d150d296601af04b5699ad6760",
+  "develop_base": "20c5789c0dfc98d3b118cac3283378aed9fb93f8",
+  "binaries": 491,
+  "passed": 11481,
+  "failed": 0,
+  "ignored": 98,
+  "command": "cargo test --locked -p oxidize-pdf --features recipient-encryption,signatures",
+  "external_consumer": {
+    "command": "python3 scripts/check_recipient_product.py --target x86_64-unknown-linux-gnu --output docs/reports/2026-12-16-issue-642-rsa-010/consumer-recipient.pdf",
+    "exit": 0,
+    "tests": 9,
+    "environment": {
+      "CC": "false",
+      "CXX": "false",
+      "mode": "--locked --offline from generated manifest"
+    }
+  },
+  "oracle": {
+    "tool": "pyHanko 0.29.1 / cryptography 50.0.1 / asn1crypto 1.5.1",
+    "interpreter": "CPython 3.12.3 venv (2026-09-29 run used CPython 3.14.6; library versions pinned identical)",
+    "command": "python oxidize-pdf-core/tests/fixtures/recipient_encryption/oracle.py verify docs/reports/2026-12-16-issue-642-rsa-010/consumer-recipient.pdf",
+    "exit": 0,
+    "checks": [
+      "alice decrypt + full permissions",
+      "bob decrypt + print-only",
+      "content extraction equality",
+      "randomness across two generations"
+    ]
+  },
+  "rsa_constraint": "Cargo.lock single rsa 0.10.0 (#905)"
+}

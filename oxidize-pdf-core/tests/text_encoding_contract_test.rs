@@ -6,7 +6,6 @@ mod contract;
 
 use contract::{cmap, extract, font, pdf};
 use oxidize_pdf::parser::ParseOptions;
-use sha2::{Digest, Sha256};
 
 const TABLES: [(&str, &str, usize); 6] = [
     (
@@ -79,7 +78,7 @@ fn external_oracles_have_256_unique_positions_and_recorded_hashes() {
             assigned,
             "{name}"
         );
-        let hash = format!("{:x}", Sha256::digest(table.as_bytes()));
+        let hash = crate::sha_hex::sha256_hex(table.as_bytes());
         assert_eq!(
             provenance["table_sha256"][format!("{name}.tsv")].as_str(),
             Some(hash.as_str()),
@@ -654,3 +653,6 @@ fn unknown_intrinsic_type1_names_preserve_markers_and_explicit_unicode() {
         );
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

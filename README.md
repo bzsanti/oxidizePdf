@@ -66,6 +66,9 @@ Most PDF libraries give you a wall of text. oxidize-pdf gives you **structured, 
 (medians, oxidize-pdf 5.1.5, synthetic text-only workloads on an Intel i7-3770).
 See the [protocol, environment and comparison](docs/reports/2026-09-28-generation-performance.md).
 
+**Text extraction evidence**: the [oxidize-pdf 5.7.0 OmniDocBench record](docs/benchmarks/extraction-5.7.0/README.md)
+includes the evaluator's per-page numerical results, protocol, hashes and limitations.
+
 ## Quick Start
 
 ```toml
@@ -194,10 +197,12 @@ data, adds explicit recovery diagnostics, and makes build identification optiona
 See the [versioned inventory](docs/CLAIMS.md) and migration guides for the exact
 behavior and remaining limits.
 
-Certificate-based **recipient encryption is unsupported**. The legacy
-`PublicKeySecurityHandler` returns explicit errors for cryptographic operations;
-certificate verification for signatures is separate. See the
-[support and migration boundary](docs/recipient-encryption.md).
+Under review (#642): the optional `recipient-encryption` implementation adds certificate-based
+**recipient encryption** through `RecipientEncryption`, the document writer and
+reader: Adobe.PubSec, RSA-OAEP SHA-256 and AES-256-CBC. It does not authenticate
+content integrity. The legacy `PublicKeySecurityHandler` remains unsupported.
+Security acceptance is blocked by an upstream RSA timing advisory; this is not
+a declaration of supported use. See the [profile and security status](docs/recipient-encryption.md).
 
 See [`oxidize-pdf-core/examples/`](https://github.com/bzsanti/oxidizePdf/tree/main/oxidize-pdf-core/examples) for working samples (133 examples) and [docs.rs](https://docs.rs/oxidize-pdf) for the API surface.
 
@@ -245,6 +250,21 @@ printpdf. All four have higher median throughput in these workloads, but the
 one-page uncertainty intervals of oxidize-pdf and pdf_oxide overlap. Serialization
 defaults and output sizes differ. See the
 [full comparison and reproducible protocol](docs/reports/2026-09-28-generation-performance.md).
+
+## Command-line tool
+
+The MIT-licensed `oxidize-pdf-cli` workspace crate installs the `oxidizePdf`
+executable. From a repository checkout:
+
+```bash
+cargo install --locked --path oxidize-pdf-cli
+oxidizePdf create --output hello.pdf --text "Hello, PDF"
+oxidizePdf info hello.pdf --json
+```
+
+See the [CLI guide](oxidize-pdf-cli/README.md) for text extraction, merge,
+split, rotation, page selection, and output safety. The CLI is not published
+to crates.io.
 
 ## Testing
 

@@ -5,7 +5,6 @@ use contract::assembler::stream_obj;
 use oxidize_pdf::fonts::ResolvedFontResource;
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
 
@@ -127,10 +126,7 @@ fn frozen_original_fonts_and_forty_pdfs_are_unchanged() {
     assert_eq!(hashes.len(), 42);
     for (path, expected) in hashes {
         assert_eq!(
-            format!(
-                "{:x}",
-                Sha256::digest(std::fs::read(root().join(path)).unwrap())
-            ),
+            sha_hex::sha256_hex(std::fs::read(root().join(path)).unwrap()),
             expected.as_str().unwrap(),
             "{path}"
         );
@@ -274,3 +270,6 @@ fn private_unknown_recovery_consumes_whole_codes_and_truncated_tails() {
         }
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

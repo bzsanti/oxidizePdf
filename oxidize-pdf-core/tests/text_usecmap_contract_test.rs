@@ -2,7 +2,6 @@
 //! notdef probes remain exploratory pending disagreement between external readers.
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 use std::path::PathBuf;
 
@@ -106,12 +105,12 @@ fn fixture_bytes_match_frozen_provenance() {
     assert_eq!(hashes.len(), 11);
     for (name, digest) in hashes {
         assert_eq!(
-            format!(
-                "{:x}",
-                Sha256::digest(std::fs::read(root().join(name)).unwrap())
-            ),
+            sha_hex::sha256_hex(std::fs::read(root().join(name)).unwrap()),
             digest.as_str().unwrap(),
             "{name}"
         );
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

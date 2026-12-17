@@ -6,7 +6,7 @@ contains guides, plans, and recorded validation.
 | Directory | Contents |
 | --- | --- |
 | [architecture](architecture/) | Architecture and dependency decisions. |
-| [benchmarks](benchmarks/) | Benchmark protocols and results. |
+| [benchmarks](benchmarks/) | Benchmark protocols and results, including [5.7.0 text extraction evidence](benchmarks/extraction-5.7.0/README.md). |
 | [migration](migration/) | Migration guides. |
 | [plans](plans/) | TDD plans and historical implementation traces. |
 | [releases](releases/) | Release notes. |

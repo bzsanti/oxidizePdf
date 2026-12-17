@@ -7,7 +7,6 @@ mod contract;
 use contract::extract;
 use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 
 struct Case {
@@ -161,7 +160,7 @@ fn all_program_and_pdf_bytes_match_the_independent_provenance() {
     for (name, expected) in hashes {
         let bytes = std::fs::read(root.join(name)).unwrap();
         assert_eq!(
-            format!("{:x}", Sha256::digest(&bytes)),
+            crate::sha_hex::sha256_hex(&bytes),
             expected.as_str().unwrap(),
             "{name}"
         );
@@ -202,3 +201,6 @@ fn pfb_records_are_removed_from_pdf_fontfile_payloads() {
         assert!(payload.starts_with(b"%!FontType1-1.1:"));
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;

@@ -368,7 +368,7 @@ fn verify_rsa_signature(
     use rsa::pkcs1v15::{Signature as RsaSignature, VerifyingKey};
     use rsa::signature::hazmat::PrehashVerifier;
     use rsa::signature::Verifier;
-    use rsa::RsaPublicKey;
+    use rsa::PublicKey as RsaPublicKey;
     use spki::DecodePublicKey;
 
     // Parse RSA public key from SPKI DER

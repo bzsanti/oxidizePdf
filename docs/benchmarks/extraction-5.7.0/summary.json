@@ -1,0 +1,561 @@
+{
+  "dataset_revision": "f5f559bddf50e36f7f9899d842d0006f13ce8afc",
+  "library": "oxidize-pdf",
+  "version": "5.7.0",
+  "evaluated": 981,
+  "extraction_errors": 0,
+  "mean_normalized_edit_similarity": null,
+  "protocol": "omnidocbench-v1-official",
+  "text_edit_distance": 0.4757332970620679,
+  "reading_order_edit_distance": 0.29606391762852785,
+  "evaluator_revision": "337cc26965893db3ef53ddc119a6d6bb5bde096f",
+  "runner_command": null,
+  "runtime_image": null,
+  "artifacts_sha256": "c8d519a9e0bff52d4f97dffb8c7dda9be3cc974c77fe948283a1aec7047e9412",
+  "scope": null,
+  "breakdowns": [
+    {
+      "metric": "text_block",
+      "dimension": "fuente",
+      "category": "PPT2PDF",
+      "value": 0.28959270717190533,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "fuente",
+      "category": "academic_literature",
+      "value": 0.24696238328654133,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "fuente",
+      "category": "book",
+      "value": 0.3281489837258933,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "fuente",
+      "category": "colorful_textbook",
+      "value": 0.6445103415732015,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "fuente",
+      "category": "exam_paper",
+      "value": 0.7447351940167211,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "fuente",
+      "category": "magazine",
+      "value": 0.3195015511649867,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "fuente",
+      "category": "newspaper",
+      "value": 0.24673935708589334,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "fuente",
+      "category": "note",
+      "value": 1.0,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "fuente",
+      "category": "research_report",
+      "value": 0.4521208126067167,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "idioma",
+      "category": "en_ch_mixed",
+      "value": 0.8887856805239855,
+      "sample_count": 320
+    },
+    {
+      "metric": "text_block",
+      "dimension": "idioma",
+      "category": "english",
+      "value": 0.21965401135049312,
+      "sample_count": 792
+    },
+    {
+      "metric": "text_block",
+      "dimension": "idioma",
+      "category": "simplified_chinese",
+      "value": 0.5429933633660353,
+      "sample_count": 3083
+    },
+    {
+      "metric": "text_block",
+      "dimension": "layout",
+      "category": "1andmore_column",
+      "value": 0.3996476804484178,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "layout",
+      "category": "double_column",
+      "value": 0.44370418363640196,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "layout",
+      "category": "other_layout",
+      "value": 0.43649890244443024,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "layout",
+      "category": "single_column",
+      "value": 0.5592952037436236,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "layout",
+      "category": "three_column",
+      "value": 0.15560001671769336,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "fuente",
+      "category": "PPT2PDF",
+      "value": 0.078515625,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "fuente",
+      "category": "academic_literature",
+      "value": 0.06370023419203746,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "fuente",
+      "category": "book",
+      "value": 0.06290022816319522,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "fuente",
+      "category": "colorful_textbook",
+      "value": 0.5368969497901885,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "fuente",
+      "category": "exam_paper",
+      "value": 0.6112748371714946,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "fuente",
+      "category": "magazine",
+      "value": 0.13825903154324576,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "fuente",
+      "category": "newspaper",
+      "value": 0.02252405781300659,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "fuente",
+      "category": "note",
+      "value": 1.0,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "fuente",
+      "category": "research_report",
+      "value": 0.03647342995169082,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "idioma",
+      "category": "en_ch_mixed",
+      "value": 0.8652389277389277,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "idioma",
+      "category": "english",
+      "value": 0.076446617106044,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "idioma",
+      "category": "simplified_chinese",
+      "value": 0.32423135927478114,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "layout",
+      "category": "1andmore_column",
+      "value": 0.19259531465554294,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "layout",
+      "category": "double_column",
+      "value": 0.2608004118856596,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "layout",
+      "category": "other_layout",
+      "value": 0.22498201250403102,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "layout",
+      "category": "single_column",
+      "value": 0.391500585317901,
+      "sample_count": null
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "layout",
+      "category": "three_column",
+      "value": 0.09187675070028012,
+      "sample_count": null
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "docstructbench_dianzishu_zhongwenzaixian-o.O-60368448.pdf_343.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "docstructbench_dianzishu_zhongwenzaixian-o.O-63710191.pdf_336.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-ceat.200407001.pdf_3.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-j.1365-2117.2002.00179.x.pdf_10.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-j.1365-2818.2000.00739.x.pdf_4.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-j.1365-2818.2000.00739.x.pdf_8.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-s0167-8655%2800%2900107-0.pdf_6.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-s0167-8655%2801%2900019-8.pdf_10.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "eastmoney_f72b162baf25f1a2060e4ce877071ec27e490ab16e9de1a2b18572b596d2bde8.pdf_2.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocai_f32828acecb4282c87eaa554d2e1db74e418cd6845843012463a3324028bdd9d.pdf_9.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_2005_QP.pdf_5.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_bde81e42743067b574946698491d7f19.pdf_14.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_101.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_108.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1141.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1175.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1249.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1253.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1276.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "text_block",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1290.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "docstructbench_dianzishu_zhongwenzaixian-o.O-60368448.pdf_343.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "docstructbench_dianzishu_zhongwenzaixian-o.O-63710191.pdf_336.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-ceat.200407001.pdf_3.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-j.1365-2117.2002.00179.x.pdf_10.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-j.1365-2818.2000.00739.x.pdf_4.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-j.1365-2818.2000.00739.x.pdf_8.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-s0167-8655%2800%2900107-0.pdf_6.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "docstructbench_llm-raw-scihub-o.O-s0167-8655%2801%2900019-8.pdf_10.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "eastmoney_f72b162baf25f1a2060e4ce877071ec27e490ab16e9de1a2b18572b596d2bde8.pdf_2.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocai_f32828acecb4282c87eaa554d2e1db74e418cd6845843012463a3324028bdd9d.pdf_9.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_2005_QP.pdf_5.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_bde81e42743067b574946698491d7f19.pdf_14.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_101.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_108.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1141.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1175.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1249.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1253.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1276.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    },
+    {
+      "metric": "reading_order",
+      "dimension": "pagina",
+      "category": "jiaocaineedrop_jiaocai_needrop_en_1290.jpg",
+      "value": 1.0,
+      "sample_count": 1
+    }
+  ],
+  "benchmark_contract": {
+    "schema_version": "omnidocbench-contract/v1",
+    "serialization_vectors_sha256": "36fbdf6a4f1710df9eea85a2866a94564114182d5b38d56909f8c919738c71b0",
+    "serialization": {
+      "appended_newline": false,
+      "encoding": "UTF-8",
+      "id": "rust-split-whitespace-v1"
+    },
+    "extraction_config": {
+      "api": "PlainTextExtractor::preserve_layout",
+      "line_break_mode": "PreserveAll",
+      "newline_threshold": 10.0,
+      "preserve_layout": true,
+      "space_threshold": 0.3,
+      "tj_space_threshold": 0.17
+    },
+    "dataset_revision": "f5f559bddf50e36f7f9899d842d0006f13ce8afc",
+    "evaluator_revision": "337cc26965893db3ef53ddc119a6d6bb5bde096f",
+    "ocr_enabled": false,
+    "evaluation_config_template_sha256": "175d873d119e1ff8611228e40e198a47190303a98fe6bbfe95ee67141dae810c",
+    "metric_protocols": {
+      "text": "OmniDocBench/end2end_eval/quick_match/text",
+      "reading_order": "OmniDocBench/end2end_eval/quick_match/reading_order"
+    }
+  }
+}

@@ -7,7 +7,6 @@ use oxidize_pdf::parser::{ParseOptions, PdfReader};
 use oxidize_pdf::text::fonts::{CmapSubtable, TrueTypeFont};
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -190,7 +189,7 @@ fn all_symbolic_programs_and_pdfs_match_frozen_hashes() {
     assert_eq!(hashes.len(), 20, "eight fonts and twelve PDFs");
     for (name, digest) in hashes {
         assert_eq!(
-            format!("{:x}", Sha256::digest(bytes(name))),
+            crate::sha_hex::sha256_hex(bytes(name)),
             digest.as_str().unwrap(),
             "{name}"
         );
@@ -384,3 +383,6 @@ fn full_and_subset_preserve_selected_symbolic_contours() {
         );
     }
 }
+
+#[path = "common/sha_hex.rs"]
+mod sha_hex;
