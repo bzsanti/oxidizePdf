@@ -771,6 +771,10 @@ pub struct TextExtractor {
     /// not on the public [`ExtractionOptions`], so enabling it is a
     /// non-breaking method addition rather than a breaking struct-field addition.
     reading_order: bool,
+    /// #911: keep source run geometry in positioned results. Held here rather
+    /// than in [`ExtractionOptions`] so the surface grows without changing that
+    /// exhaustively constructible struct (minor-release SemVer gate).
+    preserve_run_geometry: bool,
     visual_line_order: bool,
     /// PlainTextConfig uses only its explicit vertical threshold for line breaks.
     infer_backward_line_wraps: bool,
@@ -804,6 +808,7 @@ impl TextExtractor {
             include_link_annotations: false,
             include_annotation_appearances: false,
             reading_order: false,
+            preserve_run_geometry: false,
             visual_line_order: false,
             infer_backward_line_wraps: true,
             carriage_return_handling: CarriageReturnHandling::default(),
@@ -825,6 +830,7 @@ impl TextExtractor {
             include_link_annotations: false,
             include_annotation_appearances: false,
             reading_order: false,
+            preserve_run_geometry: false,
             visual_line_order: false,
             infer_backward_line_wraps: true,
             carriage_return_handling: CarriageReturnHandling::default(),
@@ -853,6 +859,20 @@ impl TextExtractor {
     /// Known ceiling (issue #448 design §5.1): only reorders groups the newline
     /// heuristic already separated — two columns drawn row-interleaved fall into
     /// one group. `/Rotate ≠ 0` pages are ordered in unrotated page space.
+    /// Retain one positioned fragment per source text-show run (#911).
+    ///
+    /// With `preserve_layout` extraction, the kerning-artifact merge, the
+    /// emission-region close-run coalescing, and paragraph reconstruction are
+    /// all skipped, so independently placed words — e.g. OCR-layer spans —
+    /// keep their own x/width/height for search and selection. This matches
+    /// the per-word box granularity `pdftotext -bbox` reports for the same
+    /// file. Flat `.text` output keeps its default merged form. Default off:
+    /// every existing behaviour is unchanged.
+    pub fn with_preserve_run_geometry(mut self, enable: bool) -> Self {
+        self.preserve_run_geometry = enable;
+        self
+    }
+
     pub fn with_reading_order(mut self, enable: bool) -> Self {
         self.reading_order = enable;
         self
@@ -1613,7 +1633,7 @@ impl TextExtractor {
             )?;
         }
 
-        let mut text = self.finish_run(run, self.options.max_extracted_bytes)?;
+        let mut text = self.finish_run(run, self.options.max_extracted_bytes, page.rotation)?;
         if self.include_annotation_appearances {
             text = self.append_annotation_appearances(document, page_index, text)?;
         }
@@ -1634,7 +1654,16 @@ impl TextExtractor {
     }
 
     /// Finalize one content source without allowing layout merges across sources.
-    fn finish_run(&self, run: OpRunState, budget: Option<usize>) -> ParseResult<ExtractedText> {
+    /// `page_rotation` is the effective `/Rotate` in degrees; at 180 the visual
+    /// reading direction is inverted on both axes in unrotated user space, and
+    /// the positional sort must follow it (#910). 0/90/270 keep today's order.
+    fn finish_run(
+        &self,
+        run: OpRunState,
+        budget: Option<usize>,
+        page_rotation: i32,
+    ) -> ParseResult<ExtractedText> {
+        let rotated_180 = page_rotation.rem_euclid(360) == 180;
         let OpRunState {
             mut extracted_text,
             mut fragments,
@@ -1681,7 +1710,7 @@ impl TextExtractor {
             // pass over adjacent pairs (see its own doc comment on being used
             // this way for `reconstruct_paragraphs`), so it is safe to run here
             // on unsorted emission order.
-            if !fragments.is_empty() {
+            if !fragments.is_empty() && !self.preserve_run_geometry {
                 fragments = self.merge_close_fragments_in_layout_regions(&fragments);
                 fragments = self.merge_hyphenated_line_wraps_in_emission_order(fragments);
             }
@@ -1696,18 +1725,22 @@ impl TextExtractor {
                 && !self.options.reconstruct_paragraphs
                 && !fragments.is_empty()
             {
-                self.sort_and_merge_fragments(&mut fragments);
+                self.sort_and_merge_fragments(&mut fragments, rotated_180);
             }
 
             // Merge close fragments to eliminate spacing artifacts (kerning fix)
-            if self.options.preserve_layout && !fragments.is_empty() {
+            if self.options.preserve_layout && !self.preserve_run_geometry && !fragments.is_empty()
+            {
                 fragments = self.merge_close_fragments(&fragments);
             }
 
             // Reconstruct visual lines and paragraphs from raw fragments.
             // Required for the partition pipeline to produce Element values at
             // paragraph granularity (issue #261).
-            if self.options.reconstruct_paragraphs && !fragments.is_empty() {
+            if self.options.reconstruct_paragraphs
+                && !self.preserve_run_geometry
+                && !fragments.is_empty()
+            {
                 let lines = self.merge_into_lines(&fragments);
                 fragments = self.merge_into_paragraphs(&lines);
             }
@@ -1730,7 +1763,7 @@ impl TextExtractor {
                 && !self.options.preserve_layout
                 && !fragments.is_empty()
             {
-                self.sort_and_merge_fragments(&mut fragments);
+                self.sort_and_merge_fragments(&mut fragments, rotated_180);
                 validate_fragment_geometry(&fragments)?;
                 extracted_text = self.reconstruct_text_from_fragments(&fragments);
                 fragments.clear();
@@ -3279,7 +3312,7 @@ impl TextExtractor {
     }
 
     /// Sort text fragments by position and merge them appropriately
-    fn sort_and_merge_fragments(&self, fragments: &mut [TextFragment]) {
+    fn sort_and_merge_fragments(&self, fragments: &mut [TextFragment], rotated_180: bool) {
         // Establish reading order (top-to-bottom, left-to-right) without ever
         // collapsing two distinct visual lines into one.
         //
@@ -3313,7 +3346,11 @@ impl TextExtractor {
         order.sort_by(|&i, &j| {
             region_ids[i]
                 .cmp(&region_ids[j])
-                .then(fragments[j].y.total_cmp(&fragments[i].y))
+                .then(if rotated_180 {
+                    fragments[i].y.total_cmp(&fragments[j].y)
+                } else {
+                    fragments[j].y.total_cmp(&fragments[i].y)
+                })
                 .then(i.cmp(&j))
         });
 
@@ -3334,7 +3371,13 @@ impl TextExtractor {
                 }
                 line_end += 1;
             }
-            order[line_start..line_end].sort_by(|&i, &j| fragments[i].x.total_cmp(&fragments[j].x));
+            order[line_start..line_end].sort_by(|&i, &j| {
+                if rotated_180 {
+                    fragments[j].x.total_cmp(&fragments[i].x)
+                } else {
+                    fragments[i].x.total_cmp(&fragments[j].x)
+                }
+            });
             line_start = line_end;
         }
 
@@ -7500,7 +7543,7 @@ mod tests {
             tf("C", 200.0, 300.0, 10.0, 12.0),
             tf("D", 100.0, 100.0, 10.0, 12.0),
         ];
-        extractor.sort_and_merge_fragments(&mut fragments);
+        extractor.sort_and_merge_fragments(&mut fragments, false);
 
         let order: Vec<&str> = fragments.iter().map(|f| f.text.as_str()).collect();
         assert_eq!(
@@ -7526,7 +7569,7 @@ mod tests {
             tf("overlay-2", 250.0, 35.0, 60.0, 10.0),
         ];
 
-        extractor.sort_and_merge_fragments(&mut fragments);
+        extractor.sort_and_merge_fragments(&mut fragments, false);
 
         let order: Vec<&str> = fragments.iter().map(|f| f.text.as_str()).collect();
         assert_eq!(
@@ -7550,7 +7593,7 @@ mod tests {
         fragments[1].mcid = Some(7);
         fragments[2].mcid = Some(8);
 
-        extractor.sort_and_merge_fragments(&mut fragments);
+        extractor.sort_and_merge_fragments(&mut fragments, false);
 
         let order: Vec<&str> = fragments.iter().map(|f| f.text.as_str()).collect();
         assert_eq!(order, vec!["body-1", "body-2", "overlay"]);
@@ -7576,7 +7619,7 @@ mod tests {
             tf("d2", 100.0, 83.0, 10.0, 10.0),
         ];
 
-        extractor.sort_and_merge_fragments(&mut fragments);
+        extractor.sort_and_merge_fragments(&mut fragments, false);
 
         let order: Vec<&str> = fragments.iter().map(|f| f.text.as_str()).collect();
         assert_eq!(order, vec!["a1", "a2", "b1", "b2", "c1", "c2", "d1", "d2"]);

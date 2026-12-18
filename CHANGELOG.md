@@ -8,6 +8,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+## [5.9.0] - 2026-12-18
+
+### Added
+
+- `TextExtractor::with_preserve_run_geometry` (#911): with `preserve_layout`,
+  positioned results keep one fragment per source text-show run — the
+  emission-region coalescing, kerning merge and paragraph reconstruction are
+  skipped — so search/selection surfaces can address independently placed
+  words (e.g. an OCR span at its exact x/width) at the granularity Poppler's
+  `-bbox` reports. Off by default; every existing behaviour unchanged.
+  The flag is a builder method on `TextExtractor` rather than a field of
+  `ExtractionOptions` because that struct is exhaustively constructible and
+  gaining a field would be a major-only change under the semver gate.
+
+### Fixed
+
+- Positioned extraction now respects page `/Rotate 180` (#910): fragment
+  ordering equated visual reading direction with raw-axis order, so pages
+  rotated 180 degrees came back word-reversed and line-reversed
+  (`sort_and_merge_fragments` sorted raw-y descending, raw-x ascending).
+  Visual top-to-bottom and left-to-right now map through the page rotation:
+  at 180, lines sort by raw-y ascending and words by raw-x descending.
+  Rotations 0/90/270 and the flat/column paths are unchanged; annotation
+  appearances keep object-space ordering (their form space is not page
+  rotated).
+
+- Standard security handler revision 3 now derives the RC4 key length from
+  `/Length` instead of assuming 128 bits: `/V 1 /R 3 /Length 40` documents,
+  which PDF 32000-1:2008 itself ships, previously produced a 16-byte key,
+  failed the `/U` check, left the empty-password auto-unlock ineffective and
+  surfaced every read as "Catalog object 1 could not be parsed or
+  reconstructed". The spec's Algorithm 2 rounds depend on the key length, so
+  validating `/U` with the wrong length is an authentication mismatch, not a
+  catalog defect. Absent `/Length` keeps the 128-bit default; hostile values
+  clamp to 5..=16 bytes (#900).
+
+- Incremental annotation editors now treat a page occurrence as the editable
+  unit (#912), additively: a `/Text` or `/Highlight` annotation, or an
+  indirect `/Annots` array, referenced by several pages no longer poisons the
+  snapshot — `notes()`/`highlights()` list one entry per page occurrence
+  (existing `page_index` fields; published id shapes unchanged) — and new
+  `update_occurrence`/`remove_occurrence` methods edit one occurrence without
+  touching the others: a shared object is copied to a fresh detached object
+  and only that page's array entry is repointed, a shared `/Annots` container
+  is detached into the page dictionary, and the original stays an exact byte
+  prefix. The legacy object-only `apply()` paths now fail with an explicit
+  ambiguity error on shared targets instead of silently rewriting every page.
+  Free-text, ink and geometric editors keep their previous rejection policy
+  unchanged.
+
 ## [5.8.0] - 2026-12-16
 
 ### Added

@@ -12,6 +12,10 @@ pub(super) struct PageState {
     pub(super) dictionary: PdfDictionary,
     pub(super) bounds: [f64; 4],
     pub(super) container: AnnotationContainer,
+    /// True when the indirect `/Annots` array is referenced by more than one
+    /// page. Editing such a page must detach the container (write a page-owned
+    /// array) instead of rewriting the shared object (#912).
+    pub(super) container_shared: bool,
     pub(super) annotations: Vec<PdfObject>,
 }
 
@@ -26,20 +30,38 @@ pub(super) struct AnnotationState {
     pub(super) dictionary: PdfDictionary,
 }
 
+/// How the snapshot treats annotation objects or /Annots containers referenced
+/// by several pages. #912 gave the note and highlight editors the occurrence
+/// model (`Allow`); the free-text and geometric editors keep the pre-#912
+/// rejection policy until their own issues decide otherwise.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SharedOccurrences {
+    Allow,
+    Reject,
+}
+
 pub(super) struct AnnotationSnapshot {
     pub(super) pages: Vec<PageState>,
-    pub(super) annotations: HashMap<(u32, u16), AnnotationState>,
+    /// Occurrence-keyed: `(object, generation, page)`. One annotation dictionary
+    /// referenced by several pages yields one entry per page occurrence (#912).
+    pub(super) annotations: HashMap<(u32, u16, u32), AnnotationState>,
 }
 
 impl AnnotationSnapshot {
-    pub(super) fn parse(bytes: &[u8], target_subtype: &str, feature: &str) -> Result<Self> {
-        Self::parse_subtypes(bytes, &[target_subtype], feature)
+    pub(super) fn parse(
+        bytes: &[u8],
+        target_subtype: &str,
+        feature: &str,
+        sharing: SharedOccurrences,
+    ) -> Result<Self> {
+        Self::parse_subtypes(bytes, &[target_subtype], feature, sharing)
     }
 
     pub(super) fn parse_subtypes(
         bytes: &[u8],
         target_subtypes: &[&str],
         feature: &str,
+        sharing: SharedOccurrences,
     ) -> Result<Self> {
         let reader = PdfReader::new(Cursor::new(bytes))
             .map_err(|e| PdfError::InvalidStructure(format!("parse base PDF: {e}")))?;
@@ -54,7 +76,7 @@ impl AnnotationSnapshot {
             .map_err(|e| PdfError::InvalidStructure(format!("read page tree: {e}")))?;
         let mut pages = Vec::with_capacity(page_count as usize);
         let mut annotations = HashMap::new();
-        let mut indirect_annots_pages = HashMap::new();
+        let mut indirect_annots_pages: HashMap<(u32, u16), (u32, u32)> = HashMap::new();
 
         for page_index in 0..page_count {
             let page = document
@@ -65,12 +87,20 @@ impl AnnotationSnapshot {
                 None => (AnnotationContainer::Page, Vec::new()),
                 Some(PdfObject::Array(array)) => (AnnotationContainer::Page, array.0.clone()),
                 Some(PdfObject::Reference(number, generation)) => {
-                    if let Some(first_page) =
-                        indirect_annots_pages.insert((*number, *generation), page_index)
+                    // Shared /Annots containers are legal reuse for #912
+                    // editors; Reject callers keep the historical error.
+                    if let Some((first_page, count)) =
+                        indirect_annots_pages.get(&(*number, *generation))
                     {
-                        return Err(PdfError::InvalidStructure(format!(
-                            "page /Annots array {number} {generation} is shared by multiple pages ({first_page} and {page_index})"
-                        )));
+                        if sharing == SharedOccurrences::Reject {
+                            return Err(PdfError::InvalidStructure(format!(
+                                "page /Annots array {number} {generation} is shared by multiple pages ({first_page} and {page_index})"
+                            )));
+                        }
+                        indirect_annots_pages
+                            .insert((*number, *generation), (*first_page, count + 1));
+                    } else {
+                        indirect_annots_pages.insert((*number, *generation), (page_index, 1));
                     }
                     let object = document.get_object(*number, *generation).map_err(|e| {
                         PdfError::InvalidStructure(format!("resolve page /Annots: {e}"))
@@ -103,11 +133,14 @@ impl AnnotationSnapshot {
                                 "annotation {number} {generation} is not a dictionary"
                             ))
                         })?;
-                        let id = (*number, *generation);
-                        if annotations
-                            .get(&id)
-                            .is_some_and(|existing: &AnnotationState| {
-                                existing.page_index != page_index
+                        // Every indirect reference is recorded, not just the
+                        // target subtypes: consumers filter by subtype after,
+                        // so a shared unrelated annotation still surfaces as
+                        // "not a /Text annotation" rather than "does not exist",
+                        // and Reject callers keep byte-identical errors.
+                        if sharing == SharedOccurrences::Reject
+                            && annotations.iter().any(|((n, g, p), _)| {
+                                *n == *number && *g == *generation && *p != page_index
                             })
                         {
                             return Err(PdfError::InvalidStructure(format!(
@@ -115,7 +148,7 @@ impl AnnotationSnapshot {
                             )));
                         }
                         annotations.insert(
-                            id,
+                            (*number, *generation, page_index),
                             AnnotationState {
                                 page_index,
                                 dictionary,
@@ -139,8 +172,13 @@ impl AnnotationSnapshot {
                 dictionary: page.dict,
                 bounds,
                 container,
+                container_shared: false,
                 annotations: values,
             });
+        }
+        for page in pages.iter_mut() {
+            page.container_shared = matches!(page.container,
+                AnnotationContainer::Indirect(id) if indirect_annots_pages.get(&id).is_some_and(|(_, count)| *count > 1));
         }
         Ok(Self { pages, annotations })
     }

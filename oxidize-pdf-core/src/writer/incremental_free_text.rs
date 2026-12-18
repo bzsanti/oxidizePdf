@@ -1,6 +1,8 @@
 //! Incremental editing of standard `/FreeText` annotations in existing PDFs.
 
-use super::incremental_annotations::{subtype, AnnotationContainer, AnnotationSnapshot, PageState};
+use super::incremental_annotations::{
+    subtype, AnnotationContainer, AnnotationSnapshot, PageState, SharedOccurrences,
+};
 use super::incremental_update::IncrementalUpdate;
 use crate::error::{PdfError, Result};
 use crate::parser::objects::{PdfArray, PdfDictionary, PdfName, PdfObject, PdfStream, PdfString};
@@ -275,11 +277,16 @@ struct Snapshot {
 
 impl Snapshot {
     fn parse(bytes: &[u8]) -> Result<Self> {
-        let shared = AnnotationSnapshot::parse(bytes, "FreeText", "free-text annotation")?;
+        let shared = AnnotationSnapshot::parse(
+            bytes,
+            "FreeText",
+            "free-text annotation",
+            SharedOccurrences::Reject,
+        )?;
         let annotations = shared
             .annotations
             .into_iter()
-            .map(|((number, generation), state)| {
+            .map(|((number, generation, _page), state)| {
                 (
                     FreeTextId::new(number, generation),
                     AnnotationState {

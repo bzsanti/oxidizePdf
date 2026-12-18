@@ -109,7 +109,22 @@ impl EncryptionHandler {
         // AES-128 streams with RC4 → garbage (issue #364).
         let security_handler = match encryption_info.r {
             2 => StandardSecurityHandler::rc4_40bit(),
-            3 => StandardSecurityHandler::rc4_128bit(),
+            // Algorithm 2 fixes the key length from /Length, not from the
+            // revision: PDF 32000-1 itself ships /V 1 /R 3 /Length 40, which a
+            // revision-only mapping derives a 16-byte key for, fails the /U
+            // check, keeps the empty-password auto-unlock ineffective and
+            // surfaces the locked read as a catalog reconstruction failure
+            // (#900).
+            3 => StandardSecurityHandler::rc4_r3(
+                encryption_info
+                    .length
+                    .and_then(|bits| {
+                        u64::try_from(bits)
+                            .ok()
+                            .and_then(|bits| (bits / 8).try_into().ok())
+                    })
+                    .unwrap_or(16),
+            ),
             4 => match encryption_info.cfm.as_deref() {
                 // RC4-128 crypt filter under R4 (legacy, but valid).
                 Some("V2") => StandardSecurityHandler::rc4_128bit(),
@@ -831,6 +846,47 @@ mod tests {
         );
         dict.insert("P".to_string(), PdfObject::Integer(-4));
         dict
+    }
+
+    #[test]
+    fn r3_rc4_key_length_follows_the_length_entry() {
+        let build = |length: Option<i64>| {
+            let mut dict = PdfDictionary::new();
+            dict.insert(
+                "Filter".to_string(),
+                PdfObject::Name(PdfName("Standard".to_string())),
+            );
+            dict.insert("V".to_string(), PdfObject::Integer(1));
+            dict.insert("R".to_string(), PdfObject::Integer(3));
+            if let Some(bits) = length {
+                dict.insert("Length".to_string(), PdfObject::Integer(bits));
+            }
+            dict.insert(
+                "O".to_string(),
+                PdfObject::String(PdfString::new(vec![0u8; 32])),
+            );
+            dict.insert(
+                "U".to_string(),
+                PdfObject::String(PdfString::new(vec![0u8; 32])),
+            );
+            dict.insert("P".to_string(), PdfObject::Integer(-28));
+            dict
+        };
+        // PDF 32000-1:2008 ships /V 1 /R 3 /Length 40 (#900): Algorithm 2 fixes
+        // the key from /Length, so revision 3 must not imply 16 bytes.
+        let handler = EncryptionHandler::new(&build(Some(40)), Some(vec![0u8; 16])).unwrap();
+        assert_eq!(handler.security_handler.key_length, 5);
+        // Absent /Length keeps the 128-bit revision-3 default.
+        let handler = EncryptionHandler::new(&build(None), Some(vec![0u8; 16])).unwrap();
+        assert_eq!(handler.security_handler.key_length, 16);
+        // Hostile /Length values stay inside the handler's supported range.
+        for (bits, expected) in [(8, 5), (256, 16), (-8, 16)] {
+            let handler = EncryptionHandler::new(&build(Some(bits)), Some(vec![0u8; 16])).unwrap();
+            assert_eq!(
+                handler.security_handler.key_length, expected,
+                "/Length {bits}"
+            );
+        }
     }
 
     #[test]

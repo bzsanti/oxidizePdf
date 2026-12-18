@@ -116,6 +116,19 @@ impl StandardSecurityHandler {
         }
     }
 
+    /// Create an RC4 handler for security-handler revision 3 with an explicit
+    /// key length. Revision 3 fixes the algorithm (50+19 MD5 rounds and the
+    /// 32-byte /U with a 16-byte comparison prefix) but not the key length: PDF
+    /// 32000-1:2008 itself uses `/V 1 /R 3 /Length 40`, a 5-byte key under
+    /// revision-3 hashing. Callers must pass `encryption_info.length / 8`
+    /// clamped to 5..=16, defaulting to 16 when `/Length` is absent (#900).
+    pub fn rc4_r3(key_length: usize) -> Self {
+        Self {
+            revision: SecurityHandlerRevision::R3,
+            key_length: key_length.clamp(5, 16),
+        }
+    }
+
     /// Create handler for AES-128 encryption (Revision 4)
     pub fn aes_128_r4() -> Self {
         Self {
