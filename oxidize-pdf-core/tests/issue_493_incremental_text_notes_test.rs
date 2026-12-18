@@ -289,7 +289,7 @@ fn rejects_exhausted_indirect_object_number_space_without_panicking() {
 }
 
 #[test]
-fn rejects_annotation_identity_referenced_from_multiple_pages() {
+fn shared_text_note_lists_occurrences_and_updates_one_page_only() {
     let base = build_pdf(&[
         (1, b"<< /Type /Catalog /Pages 2 0 R >>"),
         (2, b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"),
@@ -307,14 +307,42 @@ fn rejects_annotation_identity_referenced_from_multiple_pages() {
         ),
     ]);
 
-    assert_invalid_structure_contains(
-        IncrementalTextNoteEditor::new(&base).notes(),
-        "referenced from multiple pages",
+    // #912: sharing is now the occurrence model, not a rejection.
+    let notes = IncrementalTextNoteEditor::new(&base)
+        .notes()
+        .expect("shared occurrences must be readable");
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes[0].page_index, 0);
+    assert_eq!(notes[1].page_index, 1);
+    assert_eq!(
+        notes[0].id, notes[1].id,
+        "same object, different occurrences"
+    );
+
+    let update = IncrementalTextNoteEditor::new(&base)
+        .update_occurrence(
+            notes[0].id,
+            notes[0].page_index,
+            Point::new(15.0, 25.0),
+            "edited on page zero",
+        )
+        .expect("apply one-occurrence update");
+    assert!(update.pdf_bytes.starts_with(&base), "original prefix kept");
+
+    let after = IncrementalTextNoteEditor::new(&update.pdf_bytes)
+        .notes()
+        .expect("re-read");
+    let page_zero = after.iter().find(|n| n.page_index == 0).expect("page 0");
+    let page_one = after.iter().find(|n| n.page_index == 1).expect("page 1");
+    assert_eq!(page_zero.contents, "edited on page zero");
+    assert_eq!(
+        page_one.contents, "shared",
+        "the other occurrence must be untouched"
     );
 }
 
 #[test]
-fn rejects_annots_array_shared_by_multiple_pages() {
+fn shared_empty_annots_array_stays_readable() {
     let base = build_pdf(&[
         (1, b"<< /Type /Catalog /Pages 2 0 R >>"),
         (2, b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"),
@@ -329,10 +357,11 @@ fn rejects_annots_array_shared_by_multiple_pages() {
         (5, b"[]"),
     ]);
 
-    assert_invalid_structure_contains(
-        IncrementalTextNoteEditor::new(&base).notes(),
-        "/Annots array 5 0 is shared by multiple pages",
-    );
+    // #912: a shared container is no longer a read-time rejection.
+    let notes = IncrementalTextNoteEditor::new(&base)
+        .notes()
+        .expect("shared empty /Annots arrays must read");
+    assert!(notes.is_empty());
 }
 
 #[test]

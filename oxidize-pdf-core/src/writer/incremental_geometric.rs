@@ -1,6 +1,8 @@
 //! Incremental editing of standard geometric annotations in existing PDFs.
 
-use super::incremental_annotations::{subtype, AnnotationContainer, AnnotationSnapshot};
+use super::incremental_annotations::{
+    subtype, AnnotationContainer, AnnotationSnapshot, SharedOccurrences,
+};
 use super::incremental_update::IncrementalUpdate;
 use crate::error::{PdfError, Result};
 use crate::geometry::Point;
@@ -326,9 +328,14 @@ impl<'a> IncrementalGeometricEditor<'a> {
                     geometry,
                     style,
                 } => {
+                    // Reject policy guarantees one occurrence per object.
                     let state = snapshot
                         .annotations
-                        .get(&id.tuple())
+                        .iter()
+                        .find(|((number, generation, _), _)| {
+                            *number == id.object_number && *generation == id.generation_number
+                        })
+                        .map(|(_, state)| state)
                         .ok_or_else(|| missing(*id))?;
                     if !is_geometric(subtype(&state.dictionary)) {
                         return Err(missing(*id));
@@ -370,6 +377,7 @@ fn parse_snapshot(bytes: &[u8]) -> Result<AnnotationSnapshot> {
         bytes,
         &["Line", "Square", "Circle", "Polygon", "PolyLine"],
         "geometric annotation",
+        SharedOccurrences::Reject,
     )
 }
 
@@ -382,7 +390,7 @@ fn is_geometric(value: Option<&str>) -> bool {
 
 fn read_annotations(snapshot: &AnnotationSnapshot) -> Result<Vec<GeometricAnnotation>> {
     let mut result = Vec::new();
-    for (&(number, generation), state) in &snapshot.annotations {
+    for (&(number, generation, _page), state) in &snapshot.annotations {
         if is_geometric(subtype(&state.dictionary)) {
             result.push(parse_annotation(
                 GeometricId::new(number, generation),
@@ -608,8 +616,11 @@ fn validate_batch(
                 let p = *pages.get(id).ok_or_else(|| missing(*id))?;
                 let original = snapshot
                     .annotations
-                    .get(&id.tuple())
-                    .and_then(|state| subtype(&state.dictionary));
+                    .iter()
+                    .find(|((number, generation, _), _)| {
+                        *number == id.object_number && *generation == id.generation_number
+                    })
+                    .and_then(|(_, state)| subtype(&state.dictionary));
                 if original != Some(geometry_subtype(geometry)) {
                     return Err(invalid(
                         "geometric updates cannot change the annotation subtype",
