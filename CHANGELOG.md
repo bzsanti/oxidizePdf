@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+### Fixed
+
+- `TextExtractor::with_reading_order(true)` now recovers visual top-to-bottom
+  order for a single-column content stream emitted shuffled (#899): a leaf the
+  scale-relative XY-cut cannot split is grouped into horizontal bands (vertical
+  interval overlap, `0.2 · min(height)` tolerance, same semantics as the
+  positioned path's line grouping) and the bands are emitted top-to-bottom,
+  with content-stream order preserved inside each band. Streams already emitted
+  in visual order keep the byte-identical identity result (§5.2); degenerate
+  leaves (non-finite or inverted Y) degrade to stream order, and column
+  interleave the cut could not split is untouched because such fragments share
+  bands. The #448 unit guards that pinned "stream order stands" for a stacked
+  leaf are replaced by the band contract; the differential order gate
+  (`t3-stress-reading-order`) is unchanged.
+
 ### Added
 
 - `TextExtractor::with_preserve_run_geometry` (#911): with `preserve_layout`,

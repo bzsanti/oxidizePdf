@@ -844,12 +844,15 @@ impl TextExtractor {
         }
     }
 
-    /// Enable (or disable) flat-path reading-order reordering (issue #448).
+    /// Enable (or disable) flat-path reading-order reordering (issues #448, #899).
     ///
     /// Off by default. When on, the flat `.text` path permutes its line groups
     /// into reading order (left column before right, top block before bottom)
-    /// using the scale-relative XY-cut primitive; the text inside each group is
-    /// untouched, and the result is byte-identical whenever the stream order is
+    /// using the scale-relative XY-cut primitive. A region the cut cannot split
+    /// is read in bands: vertically stacked groups come out top-to-bottom even
+    /// when the stream emitted them shuffled (#899), while groups sharing one
+    /// band keep content-stream order. The text inside each group is untouched,
+    /// and the result is byte-identical whenever the stream order is
     /// already the reading order. Only affects the flat path
     /// (`ExtractionOptions::preserve_layout = false`, no `reorder_columns`).
     ///
