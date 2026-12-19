@@ -26,6 +26,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // cloud labels remain constructible until removal in 5.11 (#903)
     fn test_ocr_engine_name() {
         assert_eq!(OcrEngine::Mock.name(), "Mock OCR");
         assert_eq!(OcrEngine::Tesseract.name(), "Tesseract");
@@ -33,6 +34,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // cloud labels remain constructible until removal in 5.11 (#903)
     fn test_ocr_engine_supports_format() {
         assert!(OcrEngine::Mock.supports_format(ImageFormat::Jpeg));
         assert!(OcrEngine::Mock.supports_format(ImageFormat::Png));
@@ -1001,6 +1003,7 @@ mod tests {
 
         // OcrEngine Tests
         #[test]
+        #[allow(deprecated)] // cloud labels remain constructible until removal in 5.11 (#903)
         fn test_ocr_engine_display() {
             assert_eq!(format!("{}", OcrEngine::Mock), "Mock OCR");
             assert_eq!(format!("{}", OcrEngine::Tesseract), "Tesseract");
@@ -1010,6 +1013,7 @@ mod tests {
         }
 
         #[test]
+        #[allow(deprecated)] // cloud labels remain constructible until removal in 5.11 (#903)
         fn test_ocr_engine_equality() {
             assert_eq!(OcrEngine::Mock, OcrEngine::Mock);
             assert_ne!(OcrEngine::Mock, OcrEngine::Tesseract);
@@ -1021,6 +1025,7 @@ mod tests {
         }
 
         #[test]
+        #[allow(deprecated)] // cloud labels remain constructible until removal in 5.11 (#903)
         fn test_ocr_engine_format_support_matrix() {
             // Test complete format support matrix
             let _engines = [

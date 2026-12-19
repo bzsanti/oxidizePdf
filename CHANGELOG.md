@@ -56,6 +56,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Free-text, ink and geometric editors keep their previous rejection policy
   unchanged.
 
+### Deprecated
+
+- `OcrEngine::Azure`, `OcrEngine::Aws` and `OcrEngine::GoogleCloud`
+  (#903): no implementation has ever shipped for these labels and no public
+  API consumes them — OCR capability is provided exclusively by implementing
+  the `OcrProvider` trait. The module documentation and this entry retire
+  the claim of built-in cloud engines. The variants will be removed in 5.11.
+
 ## [5.8.0] - 2026-12-16
 
 ### Added

@@ -200,6 +200,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // cloud labels remain constructible until removal in 5.11 (#903)
     fn test_ocr_engines() {
         use crate::text::OcrEngine;
 

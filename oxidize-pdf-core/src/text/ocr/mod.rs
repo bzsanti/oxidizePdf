@@ -9,7 +9,10 @@
 //! The OCR system uses a trait-based approach that allows for multiple OCR providers:
 //!
 //! - **OcrProvider trait**: Generic interface for OCR engines
-//! - **Pluggable implementations**: Support for local (Tesseract) and cloud (Azure, AWS) providers
+//! - **Pluggable implementations**: engines plug in by implementing [`OcrProvider`];
+//!   the core ships no built-in selectable engine. The optional `ocr-tesseract`
+//!   feature adapts Tesseract; the cloud variants of [`OcrEngine`] advertise no
+//!   implementation and are deprecated (#903)
 //! - **Result standardization**: Consistent output format regardless of provider
 //! - **Error handling**: Comprehensive error types for OCR operations
 //!
@@ -939,23 +942,38 @@ impl OcrProcessingResult {
     }
 }
 
-/// Supported OCR engines
+/// Identity labels returned by [`OcrProvider::engine_type`].
+///
+/// No public API accepts this enum as input: it describes a provider, it does
+/// not select one. The cloud variants never had an implementation; they are
+/// deprecated and will be removed in 5.11 (#903). To run OCR, implement
+/// [`OcrProvider`] and pass it to the generic converter APIs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OcrEngine {
     /// Mock OCR provider for testing
     Mock,
     /// Tesseract OCR (local processing)
     Tesseract,
-    /// Azure Computer Vision OCR
+    /// Azure Computer Vision OCR — never implemented (#903)
+    #[deprecated(
+        note = "No Azure implementation ships in oxidize-pdf; implement OcrProvider instead (#903). Will be removed in 5.11."
+    )]
     Azure,
-    /// AWS Textract
+    /// AWS Textract — never implemented (#903)
+    #[deprecated(
+        note = "No AWS implementation ships in oxidize-pdf; implement OcrProvider instead (#903). Will be removed in 5.11."
+    )]
     Aws,
-    /// Google Cloud Vision OCR
+    /// Google Cloud Vision OCR — never implemented (#903)
+    #[deprecated(
+        note = "No Google Cloud implementation ships in oxidize-pdf; implement OcrProvider instead (#903). Will be removed in 5.11."
+    )]
     GoogleCloud,
 }
 
 impl OcrEngine {
     /// Get the name of the OCR engine
+    #[allow(deprecated)] // arms kept until variant removal in 5.11 (#903)
     pub fn name(&self) -> &'static str {
         match self {
             OcrEngine::Mock => "Mock OCR",
@@ -967,6 +985,7 @@ impl OcrEngine {
     }
 
     /// Check if this engine supports the given image format
+    #[allow(deprecated)] // arms kept until variant removal in 5.11 (#903)
     pub fn supports_format(&self, format: ImageFormat) -> bool {
         match self {
             OcrEngine::Mock => true, // Mock supports all formats
