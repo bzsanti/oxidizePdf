@@ -155,10 +155,10 @@ fn stacked_leaf_orders_top_to_bottom_regardless_of_vertical_k() {
 #[test]
 fn band_ordering_preserves_stream_order_within_a_band() {
     let boxes = vec![
-        line(50.0, 640.0, 200.0, 10.0),  // band B_low, first emitted   (0)
-        line(150.0, 640.0, 50.0, 10.0),   // band B_low, continuation    (1)
-        line(50.0, 700.0, 200.0, 10.0),   // band B_top                  (2)
-        line(50.0, 644.0, 200.0, 10.0),   // overlaps B_low (tol 0.8)    (3)
+        line(50.0, 640.0, 200.0, 10.0), // band B_low, first emitted   (0)
+        line(150.0, 640.0, 50.0, 10.0), // band B_low, continuation    (1)
+        line(50.0, 700.0, 200.0, 10.0), // band B_top                  (2)
+        line(50.0, 644.0, 200.0, 10.0), // overlaps B_low (tol 0.8)    (3)
     ];
     let order = reading_order(&boxes, &cfg());
     assert_eq!(order, vec![2, 0, 1, 3], "top band first; B_low keeps 0,1,3");

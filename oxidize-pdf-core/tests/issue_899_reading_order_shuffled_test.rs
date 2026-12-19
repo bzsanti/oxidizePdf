@@ -25,7 +25,10 @@ fn build_pdf() -> Vec<u8> {
     let mut content = String::from("BT\n/F1 12 Tf\n");
     for &idx in &SHUFFLED {
         let y = 700 - 20 * idx as i32; // y tracks visual position, not emission
-        content.push_str(&format!("1 0 0 1 72 {} Tm\n({}) Tj\n", y, TARGET_ORDER[idx]));
+        content.push_str(&format!(
+            "1 0 0 1 72 {} Tm\n({}) Tj\n",
+            y, TARGET_ORDER[idx]
+        ));
     }
     content.push_str("ET");
     let page_stream = stream_obj("", content.as_bytes());
@@ -58,14 +61,20 @@ fn shuffled_fixture_emits_every_token_once() {
     sorted.sort();
     let mut expected: Vec<String> = TARGET_ORDER.iter().map(|s| s.to_string()).collect();
     expected.sort();
-    assert_eq!(sorted, expected, "content must be complete regardless of order");
+    assert_eq!(
+        sorted, expected,
+        "content must be complete regardless of order"
+    );
 }
 
 #[test]
 fn default_extraction_documents_stream_emission_order() {
     // Current public contract: extract_text preserves content-stream order.
     let lines = extract(TextExtractor::new());
-    let expected: Vec<String> = SHUFFLED.iter().map(|&i| TARGET_ORDER[i].to_string()).collect();
+    let expected: Vec<String> = SHUFFLED
+        .iter()
+        .map(|&i| TARGET_ORDER[i].to_string())
+        .collect();
     assert_eq!(lines, expected);
 }
 
@@ -74,7 +83,10 @@ fn reading_order_mode_recovers_visual_top_to_bottom() {
     let lines = extract(TextExtractor::new().with_reading_order(true));
     assert_eq!(
         lines,
-        TARGET_ORDER.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        TARGET_ORDER
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>(),
         "the opt-in mode must restore visual top-to-bottom order"
     );
 }
