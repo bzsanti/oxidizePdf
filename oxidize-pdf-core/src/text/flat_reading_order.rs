@@ -15,11 +15,16 @@
 //!   a section break only when it exceeds a multiple of the region's median
 //!   glyph size, never an absolute point threshold. The absolute `min_gap` of
 //!   the existing cut is the exact bug family that motivated #448.
-//! - **Stream-order leaf** (§5.4). A region the cut cannot split comes back in
-//!   input (content-stream) order, not re-sorted geometrically. The probe
-//!   measured this as the larger share of the gain (stream leaf −17% vs a
-//!   geometric leaf −13%), and it is what makes the identity permutation
-//!   byte-preserving for the caller (§5.2).
+//! - **Band-ordered leaf** (§5.4, amended by #899). A region the cut cannot
+//!   split is divided into horizontal bands (boxes whose vertical intervals
+//!   overlap within tolerance) ordered top-to-bottom, with content-stream
+//!   order preserved within each band. A stream already emitted line-by-line
+//!   comes back unchanged — the identity case that keeps the permutation
+//!   byte-preserving for the caller (§5.2) — while a shuffled single-column
+//!   stream recovers visual order (#899). The probe measured a fully
+//!   geometric leaf as worse on the corpus (−13% vs −17%); band ordering only
+//!   diverges from the stream between vertically stacked bands, never inside
+//!   a shared band, so column interleave the cut could not split is untouched.
 
 /// A box the flat-path orderer permutes: one per line group (§5.1).
 ///
@@ -62,9 +67,9 @@ pub(crate) struct CutConfig {
 /// Order line-group boxes and return a permutation of `0..boxes.len()`.
 ///
 /// The recursion cuts on whichever axis carries the widest scale-relative gap;
-/// a region with no significant gap is a leaf and is returned in input order,
-/// so `reading_order` is the identity permutation whenever the stream order is
-/// already the reading order.
+/// a region with no significant gap is a leaf and is emitted band-by-band,
+/// top-to-bottom, with stream order inside each band. A stream already emitted
+/// in visual, line-by-line order therefore returns the identity permutation.
 pub(crate) fn reading_order(boxes: &[OrderBox], cfg: &CutConfig) -> Vec<usize> {
     let mut order = Vec::with_capacity(boxes.len());
     let indices: Vec<usize> = (0..boxes.len()).collect();
@@ -93,7 +98,7 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
         return;
     }
     let Some(scale) = median_font_size(boxes, indices) else {
-        emit_leaf(indices, order);
+        emit_leaf(boxes, indices, order);
         return;
     };
 
@@ -108,7 +113,7 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
         (Some(_), None) => true,
         (None, Some(_)) => false,
         (None, None) => {
-            emit_leaf(indices, order);
+            emit_leaf(boxes, indices, order);
             return;
         }
     };
@@ -122,7 +127,7 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
         // to a leaf. This makes termination unconditional, independent of any
         // geometric precondition on untrusted input.
         if left.is_empty() || right.is_empty() {
-            emit_leaf(indices, order);
+            emit_leaf(boxes, indices, order);
             return;
         }
         // Left column before right column.
@@ -131,7 +136,7 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
     } else {
         let (top, bottom) = partition_y(boxes, indices, section.unwrap().split);
         if top.is_empty() || bottom.is_empty() {
-            emit_leaf(indices, order);
+            emit_leaf(boxes, indices, order);
             return;
         }
         // Higher-on-the-page section before lower.
@@ -140,12 +145,57 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
     }
 }
 
-/// A leaf region: no significant cut, so preserve content-stream order (§5.4).
-/// The original indices ascending are the stream order.
-fn emit_leaf(indices: &[usize], order: &mut Vec<usize>) {
-    let mut leaf = indices.to_vec();
-    leaf.sort_unstable();
-    order.extend(leaf);
+/// A leaf region: no significant cut. Boxes are grouped into horizontal
+/// bands — clusters of vertically overlapping intervals, joined with the same
+/// `0.2 · min(height)` tolerance the positioned path uses for line grouping —
+/// and the bands are emitted top-to-bottom. Within a band, content-stream
+/// order stands. Degenerate leaves (a non-finite or inverted Y interval)
+/// fall back to pure stream order so the guards of §5.5 keep holding.
+fn emit_leaf(boxes: &[OrderBox], indices: &[usize], order: &mut Vec<usize>) {
+    if indices.iter().any(|&i| {
+        let b = &boxes[i];
+        !(b.min_y.is_finite() && b.max_y.is_finite() && b.min_y <= b.max_y)
+    }) {
+        let mut leaf = indices.to_vec();
+        leaf.sort_unstable();
+        order.extend(leaf);
+        return;
+    }
+
+    struct Band {
+        bottom: f64,
+        top: f64,
+        members: Vec<usize>,
+    }
+    // Ascending sweep from the bottom of the region merges touching or
+    // overlapping intervals into bands; band tops grow as boxes join.
+    let mut sorted = indices.to_vec();
+    sorted.sort_by(|&a, &b| boxes[a].min_y.total_cmp(&boxes[b].min_y));
+    let mut bands: Vec<Band> = Vec::with_capacity(sorted.len());
+    for i in sorted {
+        let b = &boxes[i];
+        let join = bands.last().map_or(false, |band| {
+            let tol = 0.2 * (b.max_y - b.min_y).min(band.top - band.bottom);
+            b.min_y <= band.top + tol
+        });
+        if join {
+            let band = bands.last_mut().unwrap();
+            band.top = band.top.max(b.max_y);
+            band.members.push(i);
+        } else {
+            bands.push(Band {
+                bottom: b.min_y,
+                top: b.max_y,
+                members: vec![i],
+            });
+        }
+    }
+    // Bands were built bottom-to-top; reading goes top-to-bottom.
+    for band in bands.iter().rev() {
+        let mut members = band.members.clone();
+        members.sort_unstable(); // stream order within the band
+        order.extend(members);
+    }
 }
 
 /// A candidate cut: the absolute gap width and the coordinate to split at.

@@ -24,9 +24,7 @@
 //! acceptance conditions and stay ignored until then.
 
 use oxidize_pdf::geometry::Point;
-use oxidize_pdf::writer::{
-    IncrementalHighlightEditor, IncrementalTextNoteEditor, TextNoteMutation,
-};
+use oxidize_pdf::writer::{IncrementalHighlightEditor, IncrementalTextNoteEditor};
 use std::io::Write;
 
 /// Two pages that share an annotation object, an /Annots array, or both.

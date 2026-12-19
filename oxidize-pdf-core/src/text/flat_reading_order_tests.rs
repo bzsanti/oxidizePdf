@@ -116,11 +116,12 @@ fn horizontal_threshold_degrades_on_both_sides() {
     );
 }
 
-/// §5.5 guard 5, vertical axis: the section threshold has teeth on both sides
-/// too. The same input splits into two sections when `vertical_k` is small and
-/// stays in stream order when it is large.
+/// §5.5 guard 5, vertical axis, superseded by #899: `vertical_k` no longer
+/// restores stream order inside a leaf — a stacked leaf comes out top-to-
+/// bottom regardless of the threshold, which is exactly the defect this fixes.
+/// The threshold still decides whether the cut splits (and which axis wins).
 #[test]
-fn vertical_threshold_degrades_on_both_sides() {
+fn stacked_leaf_orders_top_to_bottom_regardless_of_vertical_k() {
     // Vertical gap between the two blocks = 700 - 660 = 40 pt = 4x glyph size.
     // Stream order lists the lower block first.
     let boxes = vec![
@@ -143,9 +144,24 @@ fn vertical_threshold_degrades_on_both_sides() {
     );
     assert_eq!(
         reading_order(&boxes, &no_split),
-        vec![0, 1, 2],
-        "section gap 4x median glyph is below vertical_k=6.0, so stream order stands"
+        vec![2, 0, 1],
+        "below vertical_k=6.0 the leaf still reads top-to-bottom in bands (#899)"
     );
+}
+
+/// #899: band ordering never re-sorts within a band; two fragments sharing one
+/// vertical interval keep their emission order even when the band as a whole
+/// moves.
+#[test]
+fn band_ordering_preserves_stream_order_within_a_band() {
+    let boxes = vec![
+        line(50.0, 640.0, 200.0, 10.0), // band B_low, first emitted   (0)
+        line(150.0, 640.0, 50.0, 10.0), // band B_low, continuation    (1)
+        line(50.0, 700.0, 200.0, 10.0), // band B_top                  (2)
+        line(50.0, 644.0, 200.0, 10.0), // overlaps B_low (tol 0.8)    (3)
+    ];
+    let order = reading_order(&boxes, &cfg());
+    assert_eq!(order, vec![2, 0, 1, 3], "top band first; B_low keeps 0,1,3");
 }
 
 /// §5.5 guard 6 (adversarial): degenerate inputs must not panic and must still
