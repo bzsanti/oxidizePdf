@@ -1,14 +1,13 @@
-//! Issue #451 — el operador `TD` (ISO 32000-1 §9.4.2) se descartaba en silencio.
+//! Issue #451 — the `TD` operator (ISO 32000-1 §9.4.2) was silently dropped.
 //!
-//! `tx ty TD` está definido como `-ty TL` seguido de `tx ty Td`: mueve la línea
-//! Y fija el leading. Al no tener brazo en el `match` de operaciones, el
-//! extractor no movía la matriz de línea (el salto no existía: `dx = dy = 0`
-//! medido en el punto de fusión) ni fijaba el leading (los `T*` posteriores
-//! heredaban uno obsoleto).
+//! `tx ty TD` is defined as `-ty TL` followed by `tx ty Td`: it moves the line
+//! and sets the leading. With no arm in the operation `match`, the extractor
+//! neither moved the line matrix (the jump did not exist: `dx = dy = 0` measured
+//! at the fusion point) nor set the leading (later `T*` inherited a stale one).
 //!
-//! Medido sobre el corpus completo t3-stress (1802 PDFs) contra poppler:
-//! 6298 -> 752 fusiones al implementarlo, y la métrica opuesta también mejora
-//! (7428 -> 5545 palabras perdidas). Ningún umbral movía la métrica; ver
+//! Measured over the full t3-stress corpus (1802 PDFs) against poppler:
+//! 6298 -> 752 fusions once implemented, and the opposite metric also improves
+//! (7428 -> 5545 lost words). No threshold moved the metric; see
 //! `.private/specs/2026-07-25-issue-448-flat-path-reading-order-design.md`.
 
 #[path = "common/mod.rs"]
@@ -58,11 +57,11 @@ fn fragments_of(content: &[u8]) -> Vec<(String, f64, f64)> {
         .collect()
 }
 
-/// El caso mínimo del defecto real (`format-corpus/preserve_303226.pdf`): dos
-/// `Tj` separados por un `TD`. El salto vertical (20 unidades a 12pt) supera
-/// `newline_threshold` (10.0), así que el separador correcto es un salto de
-/// línea. Antes del fix el extractor medía `dx = dy = 0` y no emitía nada:
-/// las dos palabras salían pegadas.
+/// The minimal case of the real defect (`format-corpus/preserve_303226.pdf`): two
+/// `Tj` separated by a single `TD`. The vertical jump (20 units at 12pt) exceeds
+/// `newline_threshold` (10.0), so the correct separator is a line break. Before the
+/// fix the extractor measured `dx = dy = 0` and emitted nothing: the two words came
+/// out fused.
 #[test]
 fn td_moves_to_next_line_so_words_do_not_fuse() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n(condition)Tj\n0 -20 TD\n(records)Tj\nET\n";
@@ -79,9 +78,9 @@ fn td_moves_to_next_line_so_words_do_not_fuse() {
     );
 }
 
-/// `TD` es, por definición, `Td` con leading. La salida tiene que ser idéntica
-/// a la del par explícito `TL` + `Td` para el mismo desplazamiento. Esto fija
-/// el contrato completo, no solo el síntoma de la fusión.
+/// `TD` is, by definition, `Td` with leading. The output must be identical to that
+/// of the explicit `TL` + `Td` pair for the same displacement. This pins the full
+/// contract, not just the fusion symptom.
 #[test]
 fn td_is_equivalent_to_tl_plus_td_lowercase() {
     let with_td = extract_text(b"BT\n/F1 12 Tf\n100 700 Td\n(alpha)Tj\n0 -20 TD\n(beta)Tj\nET\n");
@@ -93,11 +92,10 @@ fn td_is_equivalent_to_tl_plus_td_lowercase() {
     );
 }
 
-/// La mitad olvidada del contrato: `TD` fija el leading, así que un `T*`
-/// posterior tiene que avanzar por ESE leading. Con el leading sin fijar
-/// (0.0 por defecto) el `T*` no movería nada y la tercera línea se pegaría a
-/// la segunda. Este test falla incluso si alguien implementa solo la
-/// traslación y olvida el leading.
+/// The forgotten half of the contract: `TD` sets the leading, so a later `T*` must
+/// advance by THAT leading. With the leading unset (0.0 by default) the `T*` would
+/// move nothing and the third line would stick to the second. This test fails even
+/// if someone implements only the translation and forgets the leading.
 #[test]
 fn td_sets_leading_for_subsequent_t_star() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\n0 -20 TD\n(two)Tj\nT*\n(three)Tj\nET\n";
@@ -114,18 +112,17 @@ fn td_sets_leading_for_subsequent_t_star() {
     );
 }
 
-/// Content stream compartido por los dos pines de coordenadas: `TD` con
-/// desplazamiento en ambos ejes seguido de un `T*` que hereda su leading.
-/// Origen nominal (100, 700); tras `50 -20 TD` la línea empieza en (150, 680);
-/// el `T*` posterior baja UN leading, es decir a (150, 660).
+/// Content stream shared by the two coordinate pins: `TD` with displacement on both
+/// axes followed by a `T*` that inherits its leading. Nominal origin (100, 700); after
+/// `50 -20 TD` the line starts at (150, 680); the following `T*` drops ONE leading, i.e.
+/// to (150, 660).
 const TD_THEN_T_STAR: &[u8] =
     b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\n50 -20 TD\n(two)Tj\nT*\n(three)Tj\nET\n";
 
-/// El eje horizontal del contrato: `TD` traslada la matriz de LÍNEA por
-/// `(tx, ty)`, así que la nueva línea empieza en `(x + tx, y + ty)`. Se asertan
-/// coordenadas, no la presencia de un `\n`: el separador plano solo mira
-/// `dy.abs()` contra un umbral y da el mismo texto para cualquier `ty` que lo
-/// supere.
+/// The horizontal axis of the contract: `TD` translates the LINE matrix by
+/// `(tx, ty)`, so the new line starts at `(x + tx, y + ty)`. Coordinates are asserted,
+/// not the presence of a `\n`: the flat separator only looks at `dy.abs()` against a
+/// threshold and yields the same text for any `ty` that exceeds it.
 #[test]
 fn td_translates_the_line_origin_by_tx_and_ty() {
     let frags = fragments_of(TD_THEN_T_STAR);
@@ -149,12 +146,12 @@ fn td_translates_the_line_origin_by_tx_and_ty() {
     );
 }
 
-/// La mitad que ningún test fijaba: `TD` fija el leading a `-ty` EXACTAMENTE.
-/// El `T*` siguiente baja un leading desde el origen de línea, luego la tercera
-/// línea cae en y = 680 - 20 = 660. Este pin mata las dos mutaciones que
-/// sobrevivían a los tests de texto plano: leading `+ty` (signo invertido → la
-/// línea SUBE a 700) y leading `-3*ty` (magnitud x3 → cae a 620). Ambas siguen
-/// produciendo `dy.abs() > newline_threshold`, así que el texto plano no las ve.
+/// The half no test pinned: `TD` sets the leading to `-ty` EXACTLY. The following
+/// `T*` drops one leading from the line origin, so the third line lands at
+/// y = 680 - 20 = 660. This pin kills the two mutations that survived the plain-text
+/// tests: leading `+ty` (inverted sign → the line RISES to 700) and leading `-3*ty`
+/// (magnitude x3 → falls to 620). Both still produce `dy.abs() > newline_threshold`,
+/// so plain text does not see them.
 #[test]
 fn td_sets_the_leading_to_exactly_minus_ty() {
     let frags = fragments_of(TD_THEN_T_STAR);
@@ -173,12 +170,11 @@ fn td_sets_the_leading_to_exactly_minus_ty() {
     );
 }
 
-/// El salto de línea de `TD` tiene que sobrevivir a una CTM rotada. Las
-/// heurísticas de separador no comparan deltas en espacio de usuario, sino su
-/// proyección sobre la dirección de la línea base (#443); ese mecanismo es
-/// ajeno a `TD` y podría desactivarlo sin que ningún test axis-aligned lo note.
-/// A 90° el avance de línea cae sobre el eje x de usuario, que es justo el eje
-/// que la versión anterior a #443 usaba para decidir espacios.
+/// The `TD` line break must survive a rotated CTM. The separator heuristics do not
+/// compare deltas in user space, but their projection onto the baseline direction
+/// (#443); that mechanism is unrelated to `TD` and could disable it without any
+/// axis-aligned test noticing. At 90° the line advance falls on the user x axis, which
+/// is exactly the axis the pre-#443 version used to decide spaces.
 #[test]
 fn td_breaks_the_line_under_a_rotated_ctm() {
     let content = b"q\n0 1 -1 0 0 0 cm\nBT\n/F1 12 Tf\n100 700 Td\n(condition)Tj\n0 -20 TD\n(records)Tj\nET\nQ\n";
@@ -195,11 +191,11 @@ fn td_breaks_the_line_under_a_rotated_ctm() {
     );
 }
 
-/// Los dos extractores públicos tienen que coincidir en la estructura de línea
-/// que produce `TD`. El camino plano de `PlainTextExtractor` no puede observar
-/// el signo del leading (compara `dy.abs()`), así que este contraste con
-/// `TextExtractor` — que sí lo fija por coordenadas — es lo que impide que las
-/// dos implementaciones del operador diverjan sin que ningún test lo vea.
+/// The two public extractors must agree on the line structure that `TD` produces. The
+/// flat path of `PlainTextExtractor` cannot observe the sign of the leading (it compares
+/// `dy.abs()`), so this contrast with `TextExtractor` — which does pin it via coordinates —
+/// is what keeps the two implementations of the operator from diverging without any test
+/// seeing it.
 #[test]
 fn both_public_extractors_agree_on_the_line_structure_td_produces() {
     use oxidize_pdf::text::plaintext::{LineBreakMode, PlainTextConfig, PlainTextExtractor};
@@ -229,11 +225,10 @@ fn both_public_extractors_agree_on_the_line_structure_td_produces() {
     );
 }
 
-/// `TD` con desplazamiento horizontal además del vertical: la traslación es
-/// de la matriz de LÍNEA, así que el origen de la nueva línea es
-/// `(x + tx, y + ty)` y el `T*` siguiente parte de ahí, no del margen
-/// original. Pin de que se traslada `text_line_matrix` y no solo
-/// `text_matrix`.
+/// `TD` with horizontal displacement in addition to the vertical one: the translation is
+/// applied to the LINE matrix, so the origin of the new line is `(x + tx, y + ty)` and the
+/// following `T*` starts from there, not from the original margin. Pin that `text_line_matrix`
+/// is translated and not only `text_matrix`.
 #[test]
 fn td_translates_the_line_matrix_including_tx() {
     let content =

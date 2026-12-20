@@ -1,26 +1,26 @@
-# #666 — clasificación de los desacuerdos CJK con MuPDF
+# #666 — classification of the CJK disagreements with MuPDF
 
-Los 31 desacuerdos del octavo incremento se explican mediante los recursos
-oficiales de MuPDF 1.26.10, conservando el oráculo Adobe fijado:
+The 31 disagreements of the eighth increment are explained through the official
+MuPDF 1.26.10 resources, keeping the pinned Adobe oracle:
 
-- 21 resultados coinciden exactamente con su tabla CID → Unicode histórica.
-  Incluyen omisión de selectores de variante, caracteres de compatibilidad y
-  secuencias antiguas como `0.` frente a U+1F100.
-- Ocho casos usan recursos ausentes: cuatro de 90pv-RKSJ-V y cuatro de
-  UniAKR-UTF16-H. Los avisos del lector identifican el nombre ausente.
-- Dos casos UniJIS-UTF16-H/V usan D82CDD32 (U+1B132). No aparece en el mapa
-  histórico horizontal ni en su padre UniJIS-X; MuPDF devuelve texto vacío.
-  Adobe actual asigna los CIDs 12269/12270, cuya interpretación Unicode también
-  cambió respecto de las tablas históricas consultadas.
+- 21 results match their historical CID → Unicode table exactly.
+  They include omission of variant selectors, compatibility characters and
+  old sequences such as `0.` versus U+1F100.
+- Eight cases use absent resources: four of 90pv-RKSJ-V and four of
+  UniAKR-UTF16-H. The reader notices identify the missing name.
+- Two UniJIS-UTF16-H/V cases use D82CDD32 (U+1B132). It does not appear in the
+  historical horizontal map nor in its parent UniJIS-X; MuPDF returns empty text.
+  Current Adobe assigns CIDs 12269/12270, whose Unicode interpretation also
+  changed relative to the historical tables consulted.
 
-Evidencia por caso, URL y SHA-256 de cinco fuentes oficiales:
+Per-case evidence, URL and SHA-256 of five official sources:
 `2026-10-01-issue-666-cjk-discrepancy-evidence/classification.json`.
-Los archivos completos de MuPDF no se redistribuyen. No se atribuye esta
-clasificación fuente por fuente a Poppler; su salida permanece registrada.
+The full MuPDF files are not redistributed. This classification is not
+attributed source by source to Poppler; its output remains recorded.
 
-La prueba exige la revisión Adobe declarada, no una verdad independiente de
-versión. Estas diferencias no invalidan por sí solas las tablas antiguas como
-implementación de una revisión anterior. El trabajo correctivo debe distinguir
-actualización de cobertura y fallo de decodificación; no cambiar expectativas
-para ajustarlas al lector ni presentar sus resultados como equivalentes exactos.
-No se añaden excepciones automáticas al gate de lectores en esta investigación.
+The test requires the declared Adobe revision, not a version-independent
+truth. These differences alone do not invalidate the old tables as an
+implementation of an earlier revision. Corrective work must distinguish
+coverage updates from decoding failures; not change expectations
+to match the reader nor present its results as exact equivalents.
+No automatic exceptions are added to the readers gate in this investigation.

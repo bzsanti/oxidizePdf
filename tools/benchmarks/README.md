@@ -1,96 +1,96 @@
 # oxidize-pdf Benchmarks
 
-Benchmarks honestos y reproducibles para oxidize-pdf.
+Honest, reproducible benchmarks for oxidize-pdf.
 
-## 📊 Métricas Reales (Agosto 2025)
+## 📊 Real Metrics (August 2025)
 
 ### Parser Performance
-- **Corpus**: 759 PDFs reales (1.1GB total)  
+- **Corpus**: 759 real PDFs (1.1GB total)  
 - **Success Rate**: 98.8% (750/759)
-- **Speed**: 42.6 PDFs/segundo promedio
-- **Breakdown por tamaño**:
-  - Small files (<100KB): 80.6 PDFs/seg
-  - Medium files (100KB-1MB): 72.7 PDFs/seg  
-  - Large files (>1MB): 12.2 PDFs/seg
+- **Speed**: 42.6 PDFs/second average
+- **Breakdown by size**:
+  - Small files (<100KB): 80.6 PDFs/sec
+  - Medium files (100KB-1MB): 72.7 PDFs/sec  
+  - Large files (>1MB): 12.2 PDFs/sec
 
 ### Writer Performance 
 
-#### Documento Simple (2 líneas texto/página)
-- 100 páginas: 4,851 páginas/seg
-- 500 páginas: 12,647 páginas/seg
-- 1,000 páginas: 19,895 páginas/seg
+#### Simple document (2 lines of text/page)
+- 100 pages: 4,851 pages/sec
+- 500 pages: 12,647 pages/sec
+- 1,000 pages: 19,895 pages/sec
 
-*Nota: Estos números son para contenido mínimo (2 líneas de texto por página). 
-El rendimiento será significativamente menor con contenido real.*
+*Note: These numbers are for minimal content (2 lines of text per page). 
+Performance will be significantly lower with real content.*
 
-## 🚀 Ejecutar Benchmarks
+## 🚀 Running the Benchmarks
 
-### Parser (lectura de PDFs)
+### Parser (PDF reading)
 ```bash
 python3 tools/benchmarks/benchmark_parser.py
 ```
 
-### Writer (generación de PDFs)
+### Writer (PDF generation)
 ```bash
 python3 tools/benchmarks/benchmark_writer.py
 ```
 
-## 📋 Resultados
+## 📋 Results
 
-Los benchmarks generan archivos JSON con resultados detallados:
-- `parser_results.json` - Resultados del parser
-- `writer_results.json` - Resultados del writer
+The benchmarks generate JSON files with detailed results:
+- `parser_results.json` - Parser results
+- `writer_results.json` - Writer results
 
-## 🎯 Claims Honestos vs Anteriores
+## 🎯 Honest Claims vs Previous Ones
 
-| Métrica | Claim Anterior | Medición Real | Status |
+| Metric | Previous Claim | Actual Measurement | Status |
 |---------|----------------|---------------|---------|
-| Parser success rate | 97.2% | 98.8% | ✅ Mejorado |
-| Parser speed | 215 PDFs/seg | 42.6 PDFs/seg | ❌ 5x más lento |
-| Writer speed | 21,379 pág/seg | ~12,000 pág/seg | ❌ 2x más lento |
+| Parser success rate | 97.2% | 98.8% | ✅ Improved |
+| Parser speed | 215 PDFs/sec | 42.6 PDFs/sec | ❌ 5x slower |
+| Writer speed | 21,379 pages/sec | ~12,000 pages/sec | ❌ 2x slower |
 
-## ⚠️ Limitaciones Actuales
+## ⚠️ Current Limitations
 
-1. **Writer benchmarks** solo miden contenido muy simple
-2. **PDFs complejos** (con tablas, gráficos, imágenes) tendrán rendimiento menor  
-3. **Comparaciones** con otras librerías aún no implementadas
-4. **Casos de uso reales** requieren benchmarks adicionales
+1. **Writer benchmarks** only measure very simple content
+2. **Complex PDFs** (with tables, graphics, images) will have lower performance  
+3. **Comparisons** with other libraries not yet implemented
+4. **Real use cases** require additional benchmarks
 
-## 🔧 Metodología
+## 🔧 Methodology
 
-### Medición
-1. **Múltiples iteraciones**: 3 ejecuciones por prueba
-2. **Builds release**: Compilación optimizada
-3. **I/O real**: Incluye escritura a disco
-4. **Tiempo wall-clock**: Medición externa del proceso
+### Measurement
+1. **Multiple iterations**: 3 runs per test
+2. **Release builds**: Optimized compilation
+3. **Real I/O**: Includes writing to disk
+4. **Wall-clock time**: External measurement of the process
 
-### Métricas
-- **Tiempo de ejecución**: Tiempo total del proceso
-- **Throughput**: PDFs/segundo o páginas/segundo  
-- **Success rate**: Porcentaje de éxito
-- **Breakdown I/O**: Tiempo generación vs escritura
+### Metrics
+- **Runtime**: Total process time
+- **Throughput**: PDFs/second or pages/second  
+- **Success rate**: Percentage of successes
+- **I/O Breakdown**: Generation time vs write time
 
-### Entorno
+### Environment
 - **OS**: macOS (Darwin 24.6.0)
-- **Rust**: 1.85+ optimizado
-- **Hardware**: Desarrollo estándar
+- **Rust**: 1.85+ optimized
+- **Hardware**: Standard development machine
 
-## ✅ Lo que oxidize-pdf hace bien
+## ✅ What oxidize-pdf does well
 
-- **Confiabilidad**: 98.8% success rate con PDFs reales
-- **Calidad**: PDFs válidos que renderizan correctamente
-- **Features**: Set completo de funcionalidades
-- **Zero deps**: Sin dependencias externas
+- **Reliability**: 98.8% success rate with real PDFs
+- **Quality**: Valid PDFs that render correctly
+- **Features**: Complete feature set
+- **Zero deps**: No external dependencies
 
-## 📈 Realidad del Rendimiento
+## 📈 Performance Reality
 
-- **42.6 PDFs/seg** para parsing es competitivo
-- **12K páginas/seg** para generación simple es respetable
-- Performance real probablemente **comparable** a otras librerías Rust
-- Claims de "rendimiento extremo" eran **exagerados**
+- **42.6 PDFs/sec** for parsing is competitive
+- **12K pages/sec** for simple generation is respectable
+- Real performance likely **comparable** to other Rust libraries
+- "Extreme performance" claims were **exaggerated**
 
-## 🎖️ Filosofía
+## 🎖️ Philosophy
 
-**Honestidad sobre hype. Data sobre claims. Confiabilidad sobre marketing.**
+**Honesty over hype. Data over claims. Reliability over marketing.**
 
-Estos benchmarks reemplazan claims de marketing con datos reales y reproducibles que los desarrolladores pueden confiar.
+These benchmarks replace marketing claims with real, reproducible data developers can trust.

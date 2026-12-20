@@ -130,10 +130,10 @@ warns about long-source ToUnicode entries and omits final text; those Unicode
 cases are not claimed independently validated by Poppler.
 
 
-Actualización posterior — discrepancia Poppler resuelta: los límites numéricos de
-Poppler 24.02.0 explican avisos/pérdida de texto. MuPDF 1.26.10 confirma los
-fixtures originales; nueve casos mínimos verifican los umbrales. Se conservan
-expectativas y fixtures. Informe: docs/reports/2026-10-01-issue-666-poppler-discrepancy.md.
+Later update — Poppler discrepancy resolved: the numeric limits of
+Poppler 24.02.0 explain the warnings/text loss. MuPDF 1.26.10 confirms the
+original fixtures; nine minimal cases verify the thresholds. Expectations and
+fixtures are kept. Report: docs/reports/2026-10-01-issue-666-poppler-discrepancy.md.
 
 
 ContractCID.cff is an original CID-keyed CFF fixture, generated offline with
@@ -144,18 +144,18 @@ One FDArray entry is used. No glyphs are copied from external fonts. See
 cid-cff-provenance.json for hash and scope; generation is byte-reproducible.
 This tests CIDFontType0 with explicit Unicode, not a standard CJK collection.
 
-### Incremento simbólico / UseCMap (2026-10-03)
+### Symbolic increment / UseCMap (2026-10-03)
 
-`symbolic/`: ocho programas glyf originales completos/subconjuntos, cmap 0/4/12,
-12 PDFs y provenance; generar con FontTools 4.60.1 mediante
-`tools/generate_text_symbolic_contracts.py OUTPUT`. Los 24 textos externos coinciden.
-`usecmap/`: once PDFs sobre ContractCID.cff, generar con
-`tools/generate_text_usecmap_contracts.py OUTPUT`. Nueve casos tienen oráculo MuPDF
-de texto/geometría; notdef-char y notdef-range son probes exploratorios pendientes.
-El manifiesto externo UseCMap **no pasa**: cinco discrepancias Poppler y dos MuPDF;
-no se han añadido excepciones. Detalle en
+`symbolic/`: eight complete/subset original glyf programs, cmap 0/4/12,
+12 PDFs and provenance; generate with FontTools 4.60.1 via
+`tools/generate_text_symbolic_contracts.py OUTPUT`. The 24 external texts match.
+`usecmap/`: eleven PDFs on top of ContractCID.cff, generate with
+`tools/generate_text_usecmap_contracts.py OUTPUT`. Nine cases have MuPDF text
+and geometry oracles; notdef-char and notdef-range are pending exploratory probes.
+The external UseCMap manifest **does not pass**: five Poppler and two MuPDF
+discrepancies; no exceptions have been added. Details in
 `docs/reports/2026-10-03-issue-666-symbolic-usecmap-review.md`.
-Total actual: 167 contratos, 143 PASS/24 FAIL/0 omitidos; matriz aún parcial.
+Current total: 167 contracts, 143 PASS/24 FAIL/0 skipped; matrix still partial.
 
 
 ## CID collection API compatibility

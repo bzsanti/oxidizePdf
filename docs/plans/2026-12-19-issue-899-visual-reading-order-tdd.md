@@ -1,128 +1,124 @@
-# Diseño TDD — orden de lectura visual para streams barajados (#899)
+# TDD design — visual reading order for shuffled content streams (#899)
 
 Issue: #899 — fix(text): visual reading order for shuffled content streams —
 https://github.com/bzsanti/oxidizePdf/issues/899
-Rama de repro: `research/issue-899-reading-order` (`b6df72e7`), test
+Repro branch: `research/issue-899-reading-order` (`b6df72e7`), test
 `oxidize-pdf-core/tests/issue_899_reading_order_shuffled_test.rs`.
 
-> Nota (QR de #936, hallazgo 7): todas las referencias `archivo:línea` de este
-> documento son de la revisión diagnosticada (`develop` `57cf669a`, pre-#932).
-> Tras el refactor `680a2452` los símbolos citados se han movido (por ejemplo
-> `emit_leaf` vive ahora más abajo en `flat_reading_order.rs`); buscar por
-> nombre, no por número de línea.
+> Note (QR of #936, finding 7): all `file:line` references in this document
+> come from the diagnosed review (`develop` `57cf669a`, pre-#932).
+> After the `680a2452` refactor the cited symbols have moved (for example
+> `emit_leaf` now lives further down in `flat_reading_order.rs`); search by
+> name, not by line number.
 
-## Diagnóstico verificado sobre develop (`57cf669a`)
+## Verified diagnosis on develop (`57cf669a`)
 
-El modo opt-in `TextExtractor::with_reading_order(true)` no recupera orden
-visual para un monofcolumna con líneas emitidas barajadas. La cadena:
+The opt-in mode `TextExtractor::with_reading_order(true)` does not recover visual
+order for a single-column document whose lines are emitted shuffled. The chain:
 
-1. Cada salto `Tm` con |dy| > `newline_threshold` abre un grupo de línea
-   (`record_line_group`, `src/text/extraction.rs:4267-4306`). En el fixture,
-   6 grupos con cajas correctas en espacio de página, apilados en orden de
-   emisión.
-2. `finish_run` (`src/text/extraction.rs:1778-1806`) llama a
-   `flat_reading_order::reading_order` con `READING_ORDER_CFG`
+1. Each `Tm` jump with |dy| > `newline_threshold` opens a line group
+   (`record_line_group`, `src/text/extraction.rs:4267-4306`). In the fixture,
+   6 groups with correct boxes in page space, stacked in emission order.
+2. `finish_run` (`src/text/extraction.rs:1778-1806`) calls
+   `flat_reading_order::reading_order` with `READING_ORDER_CFG`
    (`horizontal_k: 1.0`, `vertical_k: 1.5`, `src/text/extraction.rs:4650-4653`).
-3. En `src/text/flat_reading_order.rs`: `find_column_gap` no ve hueco (todas
-   las cajas arrancan en x=72); `find_section_gap` descarta el hueco de 8 pt
-   (ratio 0.67 < 1.5·mediana-glifo). `cut_recursive` cae en `(None, None) =>`
-   `emit_leaf` (`:110-113`), y `emit_leaf` (`:145-149`) devuelve los índices
-   en orden de emisión. Permutación identidad: el texto sale barajado.
+3. In `src/text/flat_reading_order.rs`: `find_column_gap` sees no gap (all
+   boxes start at x=72); `find_section_gap` discards the 8 pt gap
+   (ratio 0.67 < 1.5·glyph-median). `cut_recursive` falls into `(None, None) =>`
+   `emit_leaf` (`:110-113`), and `emit_leaf` (`:145-149`) returns the indices
+   in emission order. Identity permutation: the text comes out shuffled.
 
-La hoja-stream no es un descuido: estaba medida como mejor en el corpus
-(misplaced-rate `t3-stress-reading-order` 0.2255 vs hoja geométrica peor;
-cabecera de `tests/differential_order_test.rs`). Retirar la regla de tajo o
-bajar `vertical_k` para forzar cortes por interlineado regresaría ese gate y
-alteraría la semántica de «sección significativa» del cut. El defecto real es
-más estrecho: **dentro de una hoja indivisible no hay ninguna señal
-geométrica**; todo orden entre bloques apilados verticalmente queda a merced
-del stream.
+The leaf-stream rule is not an oversight: it was measured as the best on the
+corpus (misplaced-rate `t3-stress-reading-order` 0.2255 vs a worse geometric leaf;
+header of `tests/differential_order_test.rs`). Removing the rule outright or
+lowering `vertical_k` to force cuts by line spacing would regress that gate and
+alter the semantics of "significant section" of the cut. The real defect is
+narrower: **inside an indivisible leaf there is no geometric signal at all**;
+any order among vertically stacked blocks is left at the mercy of the stream.
 
-## Diseño: orden de bandas dentro de la hoja
+## Design: band ordering inside the leaf
 
-Cambio contenida en `emit_leaf` (`src/text/flat_reading_order.rs:145-149`):
+Change contained in `emit_leaf` (`src/text/flat_reading_order.rs:145-149`):
 
-- Agrupar las cajas de la hoja en **bandas horizontales** por solape en Y,
-  con el mismo factor `0.2·min(altura)` que usan `sort_and_merge_fragments`
-  y `visual_lines::reconstruct`, pero forma de comparación distinta: la hoja
-  plana une por solape de intervalos contra el techo creciente de la banda;
-  la ruta posicionada ancla en la cabecera de línea y compara distancia
-  absoluta de baselines. (Corregido en la revisión QR 2026-12-19, hallazgo 1:
-  «misma semántica» era falso.)
-- Ordenar las bandas top-to-bottom (y descendente en espacio PDF, `total_cmp`),
-  **conservando el orden de emisión dentro de cada banda** (desempate entre
-  bandas degeneradas/iguales: índice mínimo de la banda).
-- Guardas: si alguna coordenada de la hoja no es finita, o no hay al menos dos
-  bandas distinguibles, la permutación es identidad (streams degenerados del
-  tipo `adversarial_inputs_do_not_panic` conservan su contrato).
+- Group the leaf's boxes into **horizontal bands** by overlap in Y,
+  with the same factor `0.2·min(height)` used by `sort_and_merge_fragments`
+  and `visual_lines::reconstruct`, but a different comparison shape: the flat
+  leaf merges by interval overlap against the band's growing ceiling; the
+  positioned path anchors on the line header and compares absolute baseline
+  distance. (Corrected in the QR review 2026-12-19, finding 1:
+  "same semantics" was false.)
+- Sort the bands top-to-bottom (descending y in PDF space, `total_cmp`),
+  **keeping the emission order within each band** (tie-break among
+  degenerate/equal bands: the band's minimum index).
+- Guards: if any leaf coordinate is not finite, or there are not at least two
+  distinguishable bands, the permutation is identity (degenerate streams of
+  the `adversarial_inputs_do_not_panic` kind keep their contract).
 
-Propiedades que hacen segura la regla:
+Properties that make the rule safe:
 
-1. **Identidad en documentos ordenados**: si el stream ya emite bandas de
-   arriba-abajo, el orden de bandas es el orden de emisión → la identidad
-   byte-a-byte del §5.2 (`tests/issue_448_reading_order_wiring_test.rs`) se
-   mantiene para el caso normal, incluido el fixture de contenido completo.
-2. **No toca columnas**: líneas de dos columnas sin corte comparten banda-y →
-   mismo orden relativo que hoy (el mix de intercalado no empeora; sigue
-   siendo dominio del corte X con `horizontal_k`, unchanged).
-3. **Repara el defecto del issue**: 6 bandas monocoluna barajadas → sort
-   top-to-bottom recupera `TARGET_ORDER` exactamente.
-4. **Sin cambio de superficie pública**: ni API ni flags nuevos; el gate
-   SemVer (cargo-semver-checks, baseline crates.io) no ve el cambio de
-   comportamiento del modo opt-in. Precedente de fix de comportamiento
-   aceptado como minor: #910.
+1. **Identity on ordered documents**: if the stream already emits bands from
+   top to bottom, the band order is the emission order → the byte-for-byte
+   identity of §5.2 (`tests/issue_448_reading_order_wiring_test.rs`) is kept
+   for the normal case, including the full-content fixture.
+2. **Does not touch columns**: lines of two columns without a cut share a y-band →
+   the same relative order as today (the interleaved mix does not worsen; it
+   remains the domain of the X cut with `horizontal_k`, unchanged).
+3. **Repairs the issue's defect**: 6 shuffled single-column bands → the
+   top-to-bottom sort recovers `TARGET_ORDER` exactly.
+4. **No public-surface change**: no new APIs or flags; the SemVer gate
+   (cargo-semver-checks, crates.io baseline) does not see the opt-in mode's
+   behavior change. Precedent of a behavior fix accepted as minor: #910.
 
-No-objetivos (se declaran en doc, no se tocan):
+Non-goals (declared in the docs, not touched):
 
-- Espacio no rotado: el modo flat sigue paginando sin aplicar `/Rotate`
-  (techo §5.1 documentado; el camino posicionado quedó fijado por #910).
-- Grupos ya fusionados por el heurístico de newline (techo §5.1): fuera de
-  alcance; si dos líneas caen en un grupo ningún XY-cut las separa.
-- `visual_line_order` mantiene precedencia sobre `reading_order` (l.884-890).
-- `XYCutReadingOrder` del pipeline de partición es otra superficie; no se usa
-  ni se modifica.
+- Unrotated space: the flat mode keeps paging without applying `/Rotate`
+  (documented §5.1 ceiling; the positioned path was pinned by #910).
+- Groups already merged by the newline heuristic (§5.1 ceiling): out of
+  scope; if two lines fall into one group, no XY-cut separates them.
+- `visual_line_order` keeps precedence over `reading_order` (l.884-890).
+- `XYCutReadingOrder` of the partition pipeline is another surface; it is
+  neither used nor modified.
 
-## Pasos TDD
+## TDD steps
 
-1. **RED**: llevar el test del repro desde `b6df72e7` a develop y quitar el
-   `#[ignore]` de `reading_order_mode_recovers_visual_top_to_bottom`; los dos
-   contratos documentados (default=stream, contenido completo) se conservan
-   como fijación.
-2. **GREEN**: implementar bandas en `emit_leaf` + tests de unidad nuevos:
-   dos bandas invertidas → ordenadas; misma banda → emisión; coordenadas no
-   finitas → identidad; bandas con y-igual → índice.
-3. **Actualizar fijaciones del defecto** en
+1. **RED**: bring the repro test from `b6df72e7` onto develop and remove the
+   `#[ignore]` from `reading_order_mode_recovers_visual_top_to_bottom`; the two
+   documented contracts (default=stream, full content) are kept as fixation.
+2. **GREEN**: implement bands in `emit_leaf` + new unit tests:
+   two inverted bands → sorted; same band → emission order; non-finite
+   coordinates → identity; bands with equal y → index order.
+3. **Update the defect fixations** in
    `src/text/flat_reading_order_tests.rs:90-158`
    (`horizontal/vertical_threshold_degrades_on_both_sides`,
-   `single_column_in_reading_order_is_the_identity_permutation`): aserciones
-   «stream order stands» sobre hojas apiladas pasan a esperar orden de bandas;
-   los casos identidad-cuando-ya-ordenado se mantienen.
-4. **Corpus/gates**: `tests/differential_order_test.rs` no debe degradar
-   `t3-stress-reading-order` (0.2255); si mejora, regenerar baseline con
-   nota. suites completas: contratos de texto (`tests/common/text_contracts`
-   — default sigue stream), planos `389/390/408/447/495`, `448` wiring,
-   `868/870` visual-line, `910/911`, OmniDocBench y Corpus en CI.
-5. **Docs**: reescribir el techo de `emit_leaf` en la cabecera de
-   `flat_reading_order.rs` y el doc de `with_reading_order` (extraction.rs
-   l.857-866): «hojas indivisibles se ordenan por bandas verticales; dentro de
-   banda, orden de emisión».
+   `single_column_in_reading_order_is_the_identity_permutation`): the
+   "stream order stands" assertions over stacked leaves change to expect band
+   order; the identity-when-already-ordered cases are kept.
+4. **Corpus/gates**: `tests/differential_order_test.rs` must not degrade
+   `t3-stress-reading-order` (0.2255); if it improves, regenerate the baseline
+   with a note. Full suites: text contracts (`tests/common/text_contracts`
+   — default stays stream), flat `389/390/408/447/495`, `448` wiring,
+   `868/870` visual-line, `910/911`, OmniDocBench and Corpus in CI.
+5. **Docs**: rewrite the `emit_leaf` ceiling in the `flat_reading_order.rs`
+   header and the doc of `with_reading_order` (extraction.rs
+   l.857-866): "indivisible leaves are ordered by vertical bands; within a
+   band, emission order".
 
-## Riesgos conocidos
+## Known risks
 
-- Documentos con stream lógicamente ordenado pero verticalmente invertido
-  (p. ej. relleno de formularios en orden de tabulación, marcas de agua al
-  final) verán invertirse el orden entre bandas en el modo opt-in. Es el
-  trade-off medible del gate diferencial; si la nightly lo degrada, se
-  documenta y se ajusta el umbral de fusión de bandas, no la regla.
-- La fachada PlainText (`src/text/plaintext/extractor.rs:166`) hereda el
-  cambio para callers con `preserve_layout` en su config; sin contratos
-  fijados hoy contra hoja-stream en esa fachada.
+- Documents whose stream is logically ordered but vertically inverted
+  (e.g. form filling in tab order, watermarks at the end) will see the order
+  between bands inverted in the opt-in mode. It is the measurable trade-off of
+  the differential gate; if the nightly run degrades, the band-merge threshold
+  is documented and adjusted, not the rule.
+- The PlainText façade (`src/text/plaintext/extractor.rs:166`) inherits the
+  change for callers with `preserve_layout` in their config; there are no
+  fixations against the leaf-stream on that façade today.
 
-## Criterio de aceptación (del issue)
+## Acceptance criterion (from the issue)
 
-- `with_reading_order(true)` devuelve el orden visual del fixture barajado con
-  F1 de contenido 1.0 y orden 1.0 (test portado sin `#[ignore]`).
-- Default (`false`) y `extract_text()`: sin cambio (byte-identity conservada).
-- Comportamiento documentado en el modo y en `flat_reading_order.rs`.
-- Regresiones cubiertas: contraejemplo + columnas/tablas representativas
-  (bandas no mezclan columnas; suites planas arriba).
+- `with_reading_order(true)` returns the visual order of the shuffled fixture with
+  content F1 of 1.0 and order 1.0 (ported test without `#[ignore]`).
+- Default (`false`) and `extract_text()`: no change (byte-identity preserved).
+- Behavior documented in the mode and in `flat_reading_order.rs`.
+- Regressions covered: counterexample + representative columns/tables
+  (bands do not mix columns; flat suites above).

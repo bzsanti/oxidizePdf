@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Benchmark de rendimiento del writer de oxidize-pdf
-Script único y consolidado para medir generación de PDFs
+Performance benchmark for the oxidize-pdf writer
+Single consolidated script to measure PDF generation
 """
 
 import subprocess
@@ -13,7 +13,7 @@ from pathlib import Path
 import tempfile
 
 def create_simple_benchmark():
-    """Crear programa Rust para benchmark simple (solo texto básico)"""
+    """Create the Rust program for the simple benchmark (basic text only)"""
     return '''
 use oxidize_pdf::{Document, Font, Page, Result};
 use std::env;
@@ -65,7 +65,7 @@ fn main() -> Result<()> {
 '''
 
 def create_realistic_benchmark():
-    """Crear programa Rust para benchmark realista (múltiples párrafos y fonts)"""
+    """Create the Rust program for the realistic benchmark (multiple paragraphs and fonts)"""
     return '''
 use oxidize_pdf::{Document, Font, Page, Result};
 use std::env;
@@ -94,23 +94,23 @@ fn main() -> Result<()> {
         let mut page = Page::a4();
         let mut y_pos = 750.0;
         
-        // Título
+        // Title
         page.text()
             .set_font(Font::HelveticaBold, 16.0)
             .at(50.0, y_pos)
             .write(&format!("Document Section {} - Page {}", (i / 10) + 1, i + 1))?;
         y_pos -= 40.0;
         
-        // Múltiples párrafos con diferentes fonts
+        // Multiple paragraphs with different fonts
         for (j, paragraph) in paragraphs.iter().enumerate() {
-            // Subtítulo
+            // Subtitle
             page.text()
                 .set_font(Font::HelveticaBold, 12.0)
                 .at(50.0, y_pos)
                 .write(&format!("Section {}", j + 1))?;
             y_pos -= 20.0;
             
-            // Dividir párrafo en líneas
+            // Split the paragraph into lines
             let words: Vec<&str> = paragraph.split_whitespace().collect();
             let mut line = String::new();
             let words_per_line = 12;
@@ -166,18 +166,18 @@ fn main() -> Result<()> {
 '''
 
 def run_benchmark(benchmark_name, rust_code, page_counts, iterations=3):
-    """Ejecutar un benchmark específico"""
+    """Run a specific benchmark"""
     
-    print(f"📄 Ejecutando: {benchmark_name}")
+    print(f"📄 Running: {benchmark_name}")
     print("-" * 40)
     
-    # Crear archivo temporal con el código Rust
+    # Create a temporary file with the Rust code
     with tempfile.NamedTemporaryFile(mode='w', suffix='.rs', delete=False) as f:
         f.write(rust_code)
         temp_rust_file = f.name
     
     try:
-        # Compilar
+        # Compile
         temp_binary = temp_rust_file.replace('.rs', '')
         
         compile_cmd = [
@@ -189,38 +189,38 @@ def run_benchmark(benchmark_name, rust_code, page_counts, iterations=3):
             temp_rust_file
         ]
         
-        print("📦 Compilando benchmark...")
+        print("📦 Compiling benchmark...")
         compile_result = subprocess.run(compile_cmd, capture_output=True, text=True)
         
         if compile_result.returncode != 0:
-            print("❌ Error de compilación. Intentando con cargo...")
-            # Fallback: usar cargo con el ejemplo existente
+            print("❌ Compilation error. Trying with cargo...")
+            # Fallback: use cargo with the existing example
             if "simple" in benchmark_name.lower():
                 binary_path = "target/release/examples/performance_benchmark_1000"
                 compile_result = subprocess.run([
                     "cargo", "build", "--release", "--example", "performance_benchmark_1000"
                 ], capture_output=True, text=True)
             else:
-                print(f"❌ No se pudo compilar {benchmark_name}")
+                print(f"❌ Could not compile {benchmark_name}")
                 return None
         else:
             binary_path = temp_binary
         
         if compile_result.returncode != 0:
-            print(f"❌ Error de compilación final:")
+            print(f"❌ Final compilation error:")
             print(compile_result.stderr)
             return None
         
         results = []
         
         for page_count in page_counts:
-            print(f"\n📋 {page_count} páginas:")
+            print(f"\n📋 {page_count} pages:")
             iteration_results = []
             
             for i in range(iterations):
-                print(f"  Iteración {i+1}/{iterations}...", end=" ")
+                print(f"  Iteration {i+1}/{iterations}...", end=" ")
                 
-                # Medir tiempo total real
+                # Measure the real total time
                 start_time = time.perf_counter()
                 
                 result = subprocess.run([
@@ -231,7 +231,7 @@ def run_benchmark(benchmark_name, rust_code, page_counts, iterations=3):
                 wall_time = end_time - start_time
                 
                 if result.returncode == 0:
-                    # Parsear output
+                    # Parse output
                     data = {}
                     for line in result.stdout.strip().split('\n'):
                         if '=' in line:
@@ -254,12 +254,12 @@ def run_benchmark(benchmark_name, rust_code, page_counts, iterations=3):
                     }
                     
                     iteration_results.append(iteration_data)
-                    print(f"{wall_pages_per_sec:.1f} pág/seg")
+                    print(f"{wall_pages_per_sec:.1f} pages/sec")
                 else:
                     print("❌ Error")
             
             if iteration_results:
-                # Calcular promedios
+                # Compute averages
                 avg_wall_pages_per_sec = sum(r['wall_pages_per_sec'] for r in iteration_results) / len(iteration_results)
                 avg_generation_ms = sum(r['generation_ms'] for r in iteration_results) / len(iteration_results)
                 avg_write_ms = sum(r['write_ms'] for r in iteration_results) / len(iteration_results)
@@ -277,7 +277,7 @@ def run_benchmark(benchmark_name, rust_code, page_counts, iterations=3):
                 
                 results.append(result_summary)
                 
-                print(f"  📊 Promedio: {avg_wall_pages_per_sec:.1f} pág/seg")
+                print(f"  📊 Average: {avg_wall_pages_per_sec:.1f} pages/sec")
                 print(f"      Gen: {avg_generation_ms:.0f}ms, Write: {avg_write_ms:.0f}ms ({write_percentage:.0f}% I/O)")
         
         return results
@@ -294,23 +294,23 @@ def main():
     print("🚀 oxidize-pdf Writer Benchmark")
     print("=" * 40)
     
-    # Asegurar directorio de resultados
+    # Ensure the results directory exists
     os.makedirs("examples/results", exist_ok=True)
     
-    # Verificar que tenemos el target compilado
+    # Check that we have the compiled target
     if not os.path.exists("target/release/liboxidize_pdf.rlib"):
-        print("📦 Compilando oxidize-pdf...")
+        print("📦 Compiling oxidize-pdf...")
         build_result = subprocess.run(["cargo", "build", "--release"], 
                                     capture_output=True, text=True)
         if build_result.returncode != 0:
-            print("❌ Error compilando oxidize-pdf:")
+            print("❌ Error compiling oxidize-pdf:")
             print(build_result.stderr)
             return 1
     
     all_results = {}
     
-    # Benchmark 1: Simple (texto básico)
-    print("\n🎯 TEST 1: DOCUMENTO SIMPLE")
+    # Benchmark 1: Simple (basic text)
+    print("\n🎯 TEST 1: SIMPLE DOCUMENT")
     print("=" * 40)
     simple_results = run_benchmark(
         "simple_document", 
@@ -320,12 +320,12 @@ def main():
     
     if simple_results:
         all_results['simple'] = {
-            'description': 'Documento simple (2 líneas de texto por página)',
+            'description': 'Simple document (2 lines of text per page)',
             'results': simple_results
         }
     
-    # Benchmark 2: Realistic (párrafos completos)
-    print("\n🎯 TEST 2: DOCUMENTO REALISTA")
+    # Benchmark 2: Realistic (full paragraphs)
+    print("\n🎯 TEST 2: REALISTIC DOCUMENT")
     print("=" * 40)
     realistic_results = run_benchmark(
         "realistic_document", 
@@ -335,15 +335,15 @@ def main():
     
     if realistic_results:
         all_results['realistic'] = {
-            'description': 'Documento realista (párrafos completos, múltiples fonts)',
+            'description': 'Realistic document (full paragraphs, multiple fonts)',
             'results': realistic_results
         }
     
     if not all_results:
-        print("❌ No se pudo ejecutar ningún benchmark")
+        print("❌ No benchmark could be run")
         return 1
     
-    # Guardar resultados
+    # Save results
     output = {
         'timestamp': time.time(),
         'benchmarks': all_results
@@ -352,9 +352,9 @@ def main():
     with open("tools/benchmarks/writer_results.json", 'w') as f:
         json.dump(output, f, indent=2)
     
-    # Mostrar resumen
+    # Show summary
     print("\n" + "=" * 50)
-    print("📈 RESUMEN DE RENDIMIENTO")
+    print("📈 PERFORMANCE SUMMARY")
     print("=" * 50)
     
     for test_name, test_data in all_results.items():
@@ -365,10 +365,10 @@ def main():
             perf = result['avg_pages_per_sec']
             write_pct = result['write_percentage']
             
-            print(f"   {pages:3d} páginas: {perf:7.1f} pág/seg ({write_pct:.0f}% I/O)")
+            print(f"   {pages:3d} pages: {perf:7.1f} pages/sec ({write_pct:.0f}% I/O)")
     
-    # Comparación con claims
-    print(f"\n🔍 ANÁLISIS:")
+    # Comparison with claims
+    print(f"\n🔍 ANALYSIS:")
     
     all_performances = []
     for test_data in all_results.values():
@@ -379,18 +379,18 @@ def main():
         best_perf = max(all_performances)
         avg_perf = sum(all_performances) / len(all_performances)
         
-        print(f"   Mejor rendimiento:     {best_perf:7.1f} pág/seg")
-        print(f"   Rendimiento promedio:  {avg_perf:7.1f} pág/seg")
-        print(f"   vs Claim anterior:     21,379 pág/seg")
-        print(f"   Factor real:           {avg_perf / 21379:.4f}x")
+        print(f"   Best performance:      {best_perf:7.1f} pages/sec")
+        print(f"   Average performance:   {avg_perf:7.1f} pages/sec")
+        print(f"   vs Previous claim:     21,379 pages/sec")
+        print(f"   Real factor:           {avg_perf / 21379:.4f}x")
         
         if avg_perf < 1000:
-            print(f"   ✅ Métricas realistas y creíbles")
+            print(f"   ✅ Realistic, credible metrics")
         else:
-            print(f"   ⚠️  Rendimiento aún sospechosamente alto")
+            print(f"   ⚠️  Performance still suspiciously high")
     
     print()
-    print("💾 Resultados guardados en: tools/benchmarks/writer_results.json")
+    print("💾 Results saved to: tools/benchmarks/writer_results.json")
     
     return 0
 

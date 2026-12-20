@@ -26,7 +26,9 @@ for kind in ['latin', 'ttf', 'cjk']:
             pages = [node for node in bbox.iter() if node.tag.endswith('}page')]
             assert len(pages) == 10
             words = [(word.text, word.attrib) for node in pages for word in node if word.tag.endswith('}word')]
-            line = '中文测试 中文测试 中文测试' if kind == 'cjk' else 'Español: acción, mañana; Français: été, cœur; café 25 €.'
+            # Payloads emitted verbatim by the unicode-* binaries; the Latin sample is
+            # ASCII-escaped in source to keep this repo English-only (same runtime value).
+            line = '中文测试 中文测试 中文测试' if kind == 'cjk' else 'Espa\u00f1ol: acci\u00f3n, ma\u00f1ana; Fran\u00e7ais: \u00e9t\u00e9, c\u0153ur; caf\u00e9 25 \u20ac.'
             expected = ''.join(line.split()) * 180
             actual = ''.join(''.join((word or '').split()) for word, _ in words)
             assert actual == expected, (kind, variant, actual[:100])

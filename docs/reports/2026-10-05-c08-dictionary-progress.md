@@ -1,25 +1,25 @@
-# #666 — C08, avance de diccionario y herencia
+# #666 — C08, dictionary and inheritance progress
 
-C08 sigue activa; no es un cierre de fase. Se resuelve la lectura y validación de CIDSystemInfo del diccionario del stream. El programa PostScript aún no aporta Registry/Ordering/Supplement: es el siguiente trabajo obligatorio, antes del QR final, agregado/corpus y U06.
+C08 remains active; this is not a phase closure. Reading and validation of CIDSystemInfo from the stream dictionary is resolved. The PostScript program does not yet contribute Registry/Ordering/Supplement: that is the next mandatory work, before the final QR, aggregate/corpus and U06.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-Reproducción pública: Encoding stream declarado Adobe/Japan1 con fuente Adobe/GB1 producía啊 para CID940. RED3/1 en red-dictionary.log. Ahora se exige que los metadatos presentes del stream tengan Registry/Ordering string y Supplement entero no negativo, resolviendo referencias indirectas; las colecciones conocidas incompatibles y los valores malformados no autorizan fallback Unicode. Se mantiene CID940 y avance600; ToUnicode explícitoZ siempre gana. La metadata ausente conserva la recuperación histórica.
+Public reproduction: a stream Encoding declared Adobe/Japan1 with an Adobe/GB1 font produced 啊 for CID940. RED 3/1 in red-dictionary.log. Now the present stream metadata must have Registry/Ordering strings and a non-negative integer Supplement, resolving indirect references; incompatible known collections and malformed values do not authorize Unicode fallback. CID940 and advance 600 are kept; explicit ToUnicode Z always wins. Absent metadata keeps the historical recovery.
 
-EncodingCMap distingue invalid_collection de collection ausente. La herencia propaga invalidez y detecta conflicto de colección entre hijo/padre; no se pierde el estado inválido al heredar una colección conocida. Named parent GB1 con suplemento99 sigue válido: suplementos acumulativos no requieren igualdad. Un padre Japan1 y un hijo GB1 son incompatibles aunque una entrada del hijo remapee el CID. No se alteran códigos, glifos o métricas.
+EncodingCMap distinguishes invalid_collection from an absent collection. Inheritance propagates invalidity and detects a collection conflict between child/parent; the invalid state is not lost when inheriting a known collection. A named GB1 parent with supplement 99 stays valid: cumulative supplements do not require equality. A Japan1 parent and a GB1 child are incompatible even though a child entry remaps the CID. Codes, glyphs and metrics are not altered.
 
-Tres tests nuevos: metadata directa/indirecta (incluido null, tipos/signos inválidos y campos ausentes), herencia con padre nombrado compatible/incompatible, y CID0 incompatible que debe conservar U+FFFD. Este último pasa desde su primera ejecución; cid0-control.log no es RED ni demuestra un defecto nuevo.
+Three new tests: direct/indirect metadata (including null, invalid types/signs and absent fields), inheritance with a compatible/incompatible named parent, and an incompatible CID0 that must preserve U+FFFD. The last one passes since its first execution; cid0-control.log is not RED nor does it demonstrate a new defect.
 
-El consumidor de recuperación tenía un fixture incoherente: declaraba colección privada y esperaba UnicodeJapan1. Se cambió únicamente su Registry/Ordering en diccionario/programa a Adobe/Japan1 para mantener el control positivo de truncación y sus expectativasA�/�/A. Se conserva consumers.log con el fallo anterior; no se relaja el contrato ni se recalibra un oráculo externo.
+The recovery consumer had an incoherent fixture: it declared a private collection and expected Japan1 Unicode. Only its Registry/Ordering in dictionary/program was changed to Adobe/Japan1 to keep the positive truncation control and its expectations `A�`/`�`/`A`. consumers.log with the earlier failure is kept; the contract is not relaxed nor an external oracle recalibrated.
 
-## Revisión parcial
+## Partial review
 
-Inspección manual de parse_encoding_stream, declare_collection/inherit y compatible_cid_ordering por los dos consumidores. Sin nuevo flujo de ejecución de programas; sólo lectura de objetos resueltos. No se cambia la profundidad16 ni el límite8MiB. Todavía pendiente el parsing estático de metadatos dentro del programa, evitando procedimientos no ejecutados, strings/comentarios engañosos y conflictos con el diccionario.
+Manual inspection of parse_encoding_stream, declare_collection/inherit and compatible_cid_ordering through the two consumers. No new program-execution flow; only reading resolved objects. Depth 16 and the 8MiB limit are unchanged. Static parsing of metadata inside the program is still pending, avoiding unexecuted procedures, misleading strings/comments and conflicts with the dictionary.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-Encoding93/12, extraction91/10, contrato90/6. Wrappers revisados: check_embedded invoca PdfReader, TextExtractor y ResolvedFontResource con expectativas literales y ambos ParseOptions. No se interpreta el score como cierre del contrato completo.
+Encoding 93/12, extraction 91/10, contract 90/6. Reviewed wrappers: check_embedded invokes PdfReader, TextExtractor and ResolvedFontResource with literal expectations and both ParseOptions. The score is not interpreted as closure of the full contract.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Sin alertas en tres alcances. No hay ejecución PostScript, nuevas dependencias ni asignaciones según Supplement; referencias indirectas pasan por document.resolve. Validación proporcional al incremento:69/69 en seis targets y Clippy -D warnings. QR de fase y agregado/corpus aún pendientes hasta terminar parsing de programa.
+No alerts in three scopes. No PostScript execution, new dependencies nor allocations by Supplement; indirect references go through document.resolve. Validation proportional to the increment: 69/69 in six targets and Clippy -D warnings. Phase QR and aggregate/corpus still pending until program parsing is finished.

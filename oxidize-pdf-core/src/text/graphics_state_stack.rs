@@ -97,8 +97,8 @@ impl<T> GraphicsStateStack<T> {
 mod tests {
     use super::*;
 
-    /// Un desenrollado equilibrado devuelve cada nivel dentro del tope, en
-    /// orden LIFO, y los de más allá del tope no devuelven nada.
+    /// A balanced unwind returns every level kept within the cap, in LIFO
+    /// order, and the ones past the cap return nothing.
     #[test]
     fn a_balanced_unwind_past_the_cap_pairs_every_push_with_its_own_pop() {
         let overflow = 7;
@@ -107,7 +107,7 @@ mod tests {
             stack.push_with(|| level);
         }
 
-        // Los `overflow` primeros `Q` cierran niveles cuyo empuje se descartó.
+        // The first `overflow` `Q`s close levels whose push was dropped.
         for _ in 0..overflow {
             assert_eq!(
                 stack.pop(),
@@ -115,16 +115,16 @@ mod tests {
                 "a pop closing a dropped push must restore nothing"
             );
         }
-        // Y a partir de ahí, cada nivel guardado sale exactamente una vez y en
-        // orden inverso: el tope recorta los niveles internos, no desplaza los
-        // que sí caben.
+        // And from there on, every stored level comes out exactly once and in
+        // reverse order: the cap trims the inner levels, it does not displace
+        // the ones that do fit.
         for level in (0..MAX_DEPTH).rev() {
             assert_eq!(stack.pop(), Some(level));
         }
         assert_eq!(stack.pop(), None, "the stack is empty after a full unwind");
     }
 
-    /// Los `pop` de más no dejan la cuenta en negativo ni resucitan entradas.
+    /// The extra `pop`s leave no negative count and resurrect no entries.
     #[test]
     fn extra_pops_are_ignored_and_do_not_corrupt_the_count() {
         let mut stack = GraphicsStateStack::default();
@@ -140,7 +140,7 @@ mod tests {
         );
     }
 
-    /// El tope no puede pagar la instantánea que va a rechazar.
+    /// The cap must not pay for the snapshot it is about to refuse.
     #[test]
     fn a_refused_push_never_builds_its_snapshot() {
         let mut captures = 0usize;
