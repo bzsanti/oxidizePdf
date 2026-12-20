@@ -1,26 +1,26 @@
 fn main() {
-    // Los datos del stream que está fallando según el debug log
+    // The stream data that is failing according to the debug log
     let failing_stream_data = [
         0x01, 0x00, 0x00, 0x0f, 0x00, 0x01, 0x00, 0x00, 0xd8, 0x00, 0x01, 0x00, 0x03, 0x34, 0x00,
         0x01, 0x00, 0x03, 0x78,
         0x00,
-        // Resto de datos omitidos por simplicidad, pero el patrón es claro
+        // Remaining data omitted for simplicity, but the pattern is clear
     ];
 
-    println!("🔍 Análisis del stream que falla:");
-    println!("Tamaño: 200 bytes");
-    println!("Primeros 20 bytes: {:02x?}", &failing_stream_data);
+    println!("🔍 Analysis of the failing stream:");
+    println!("Size: 200 bytes");
+    println!("First 20 bytes: {:02x?}", &failing_stream_data);
 
-    // Analizar si es compatible con estructura XRef de 5 bytes por entrada
+    // Analyze whether it is compatible with a 5-bytes-per-entry XRef structure
     let entry_size = 5;
     if 200 % entry_size == 0 {
         let num_entries = 200 / entry_size;
         println!(
-            "✅ Compatible con estructura XRef: {} entradas de {} bytes",
+            "✅ Compatible with XRef structure: {} entries of {} bytes",
             num_entries, entry_size
         );
 
-        // Analizar las primeras entradas
+        // Analyze the first entries
         for i in 0..std::cmp::min(4, num_entries) {
             let start = i * entry_size;
             if start + entry_size <= failing_stream_data.len() {
@@ -30,60 +30,60 @@ fn main() {
                 let campo2 = entry[4];
 
                 println!(
-                    "  Entrada {}: tipo={}, offset={}, generation={}",
+                    "  Entry {}: type={}, offset={}, generation={}",
                     i, tipo, campo1, campo2
                 );
             }
         }
     }
 
-    println!("\n🧩 DIAGNÓSTICO DEL PROBLEMA:");
-    println!("1. ❌ oxidize-pdf intenta aplicar zlib decode a estos 200 bytes");
-    println!("2. ❌ Pero estos 200 bytes NO están comprimidos con zlib");
-    println!("3. ✅ Son datos XRef ya decodificados y post-procesados con Predictor 12");
+    println!("\n🧩 PROBLEM DIAGNOSIS:");
+    println!("1. ❌ oxidize-pdf tries to apply zlib decode to these 200 bytes");
+    println!("2. ❌ But these 200 bytes are NOT compressed with zlib");
+    println!("3. ✅ They are XRef data already decoded and post-processed with Predictor 12");
     println!(
-        "4. 🔧 El problema está en el orden de aplicación: predictor ANTES de zlib, no después"
+        "4. 🔧 The problem is in the order of application: predictor BEFORE zlib, not after"
     );
 
-    println!("\n💡 SOLUCIÓN:");
+    println!("\n💡 SOLUTION:");
     println!(
-        "oxidize-pdf debe primero aplicar el predictor PNG para reconstruir los datos comprimidos,"
+        "oxidize-pdf must first apply the PNG predictor to reconstruct the compressed data,"
     );
-    println!("y LUEGO aplicar zlib decode, no al revés.");
+    println!("and THEN apply zlib decode, not the other way around.");
 
-    // Simular la aplicación correcta del predictor
-    println!("\n🔬 Simulando aplicación CORRECTA del predictor PNG:");
+    // Simulate the correct application of the predictor
+    println!("\n🔬 Simulating the CORRECT application of the PNG predictor:");
 
-    // Para Predictor 12 (PNG Up) con 5 columnas:
-    // Los datos están organizados en filas de 6 bytes (5 datos + 1 predictor)
-    // El predictor byte indica cómo decodificar esa fila
+    // For Predictor 12 (PNG Up) with 5 columns:
+    // The data is organized in rows of 6 bytes (5 data + 1 predictor)
+    // The predictor byte indicates how to decode that row
 
     let columns = 5;
     let predictor_size = 1;
-    let row_size = columns + predictor_size; // 6 bytes por fila
+    let row_size = columns + predictor_size; // 6 bytes per row
 
     if 200 % row_size != 0 {
         println!(
-            "❌ Los 200 bytes no son compatibles con filas de {} bytes",
+            "❌ The 200 bytes are not compatible with rows of {} bytes",
             row_size
         );
         return;
     }
 
     let num_rows = 200 / row_size;
-    println!("✅ {} filas de {} bytes cada una", num_rows, row_size);
+    println!("✅ {} rows of {} bytes each", num_rows, row_size);
 
-    // El predictor PNG necesita aplicarse ANTES de la decompresión zlib
-    // para reconstruir los datos originales comprimidos
+    // The PNG predictor must be applied BEFORE the zlib decompression
+    // to reconstruct the original compressed data
 
-    println!("\n🎯 CLAVE: El flujo correcto debería ser:");
-    println!("1. Leer el stream comprimido (zlib)");
-    println!("2. Aplicar zlib decode");
-    println!("3. Aplicar predictor PNG al resultado decodificado");
-    println!("4. Obtener los datos finales del XRef");
+    println!("\n🎯 KEY: The correct flow should be:");
+    println!("1. Read the compressed stream (zlib)");
+    println!("2. Apply zlib decode");
+    println!("3. Apply the PNG predictor to the decoded result");
+    println!("4. Obtain the final XRef data");
 
-    println!("\n❌ Pero oxidize-pdf está haciendo:");
-    println!("1. Leer datos (que ya son post-predictor)");
-    println!("2. Intentar zlib decode (falla porque no es zlib)");
+    println!("\n❌ But oxidize-pdf is doing:");
+    println!("1. Reading data (which is already post-predictor)");
+    println!("2. Trying zlib decode (fails because it is not zlib)");
     println!("3. Error: 'All FlateDecode strategies failed'");
 }

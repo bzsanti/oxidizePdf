@@ -1,49 +1,49 @@
 fn main() {
-    // Los 200 bytes que están causando el problema del predictor
-    // Sabemos que empiezan con: [01, 00, 00, 0f, 00, 01, 00, 00, d8, 00, 01, 00, 03, 34, 00, 01, 00, 03, 78, 00]
+    // The 200 bytes causing the predictor problem
+    // We know they start with: [01, 00, 00, 0f, 00, 01, 00, 00, d8, 00, 01, 00, 03, 34, 00, 01, 00, 03, 78, 00]
 
     let data_size = 200;
     let predictor = 12; // PNG predictor
     let columns = 5;
 
-    println!("🧪 Análisis de estructura del predictor PNG");
+    println!("🧪 Analysis of the PNG predictor structure");
     println!("==========================================");
-    println!("Datos: {} bytes", data_size);
+    println!("Data: {} bytes", data_size);
     println!("Predictor: {} (PNG Up)", predictor);
     println!("Columns: {}", columns);
 
-    // Para PNG predictor, cada fila tiene: columns + 1 byte predictor
+    // For a PNG predictor, each row has: columns + 1 predictor byte
     let expected_row_size = columns + 1;
-    println!("Tamaño esperado por fila: {} bytes", expected_row_size);
+    println!("Expected size per row: {} bytes", expected_row_size);
 
     let remainder = data_size % expected_row_size;
-    println!("Resto de división: {} bytes", remainder);
+    println!("Division remainder: {} bytes", remainder);
 
     if remainder != 0 {
-        println!("❌ Los datos NO son compatibles con Predictor PNG estándar");
+        println!("❌ Data is NOT compatible with the standard PNG predictor");
         println!();
 
-        // Intentar diferentes interpretaciones
-        println!("🔍 Probando estructuras alternativas:");
+        // Try different interpretations
+        println!("🔍 Trying alternative structures:");
 
-        // ¿Tal vez no usa predictor por fila?
+        // Maybe it does not use a per-row predictor?
         for test_columns in [1, 2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 40, 50] {
             let test_row_size = test_columns + 1;
             if data_size % test_row_size == 0 {
                 let num_rows = data_size / test_row_size;
                 println!(
-                    "  ✅ Compatible con {} columnas: {} filas de {} bytes",
+                    "  ✅ Compatible with {} columns: {} rows of {} bytes",
                     test_columns, num_rows, test_row_size
                 );
             }
         }
 
-        // ¿Tal vez es directamente sin predictors por fila?
+        // Maybe it is simply without per-row predictors?
         for test_columns in [5, 10, 20, 25, 40, 50] {
             if data_size % test_columns == 0 {
                 let num_rows = data_size / test_columns;
                 println!(
-                    "  ✅ Compatible SIN predictor: {} columnas, {} filas",
+                    "  ✅ Compatible WITHOUT predictor: {} columns, {} rows",
                     test_columns, num_rows
                 );
             }
@@ -51,34 +51,34 @@ fn main() {
     } else {
         let num_rows = data_size / expected_row_size;
         println!(
-            "✅ Los datos SON compatibles: {} filas de {} bytes",
+            "✅ Data IS compatible: {} rows of {} bytes",
             num_rows, expected_row_size
         );
     }
 
     println!();
-    println!("💡 Análisis del problema:");
-    println!("1. El stream está marcado con DecodeParms Predictor 12, Columns 5");
-    println!("2. Pero los 200 bytes no pueden organizarse en filas de 6 bytes (5+1)");
-    println!("3. Posibles causas:");
-    println!("   a) Los parámetros DecodeParms son incorrectos");
-    println!("   b) Este stream no usa predictor PNG realmente");
-    println!("   c) Los datos están truncados o hay un error de parsing");
+    println!("💡 Analysis of the problem:");
+    println!("1. The stream is marked with DecodeParms Predictor 12, Columns 5");
+    println!("2. But the 200 bytes cannot be organized into rows of 6 bytes (5+1)");
+    println!("3. Possible causes:");
+    println!("   a) The DecodeParms are incorrect");
+    println!("   b) This stream does not actually use a PNG predictor");
+    println!("   c) The data is truncated or there is a parsing error");
 
-    // Analizar si los datos tienen estructura de XRef
+    // Analyze whether the data has an XRef structure
     println!();
-    println!("🔍 ¿Son datos de XRef válidos?");
+    println!("🔍 Is this valid XRef data?");
     if data_size % 5 == 0 {
         let num_entries = data_size / 5;
         println!(
-            "✅ Compatible con estructura XRef: {} entradas de 5 bytes",
+            "✅ Compatible with XRef structure: {} entries of 5 bytes",
             num_entries
         );
-        println!("   Esto sugiere que son datos XRef sin predictor");
+        println!("   This suggests it is XRef data without a predictor");
     }
 
     println!();
-    println!("🎯 SOLUCIÓN PROPUESTA:");
-    println!("   Detectar cuando el predictor PNG falla y usar los datos raw");
-    println!("   como XRef entries sin post-procesamiento de predictor");
+    println!("🎯 PROPOSED SOLUTION:");
+    println!("   Detect when the PNG predictor fails and use the raw data");
+    println!("   as XRef entries without predictor post-processing");
 }

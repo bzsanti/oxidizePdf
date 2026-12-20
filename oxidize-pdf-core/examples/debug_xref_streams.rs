@@ -4,11 +4,11 @@ use std::io::Read;
 
 fn main() {
     let pdf_path = "test-pdfs/Cold_Email_Hacks.pdf";
-    let pdf_data = fs::read(pdf_path).expect("No se pudo leer el PDF");
+    let pdf_data = fs::read(pdf_path).expect("Failed to read the PDF");
 
     // Analizar ambos XRef streams
-    analyze_xref_stream(&pdf_data, 230, "Primer XRef stream");
-    analyze_xref_stream(&pdf_data, 929062, "Segundo XRef stream");
+    analyze_xref_stream(&pdf_data, 230, "First XRef stream");
+    analyze_xref_stream(&pdf_data, 929062, "Second XRef stream");
 }
 
 fn analyze_xref_stream(pdf_data: &[u8], offset: usize, name: &str) {
@@ -16,7 +16,7 @@ fn analyze_xref_stream(pdf_data: &[u8], offset: usize, name: &str) {
 
     if pdf_data.len() <= offset {
         println!(
-            "ERROR: PDF demasiado pequeño para contener XRef en offset {}",
+            "ERROR: PDF too small to contain XRef at offset {}",
             offset
         );
         return;
@@ -33,7 +33,7 @@ fn analyze_xref_stream(pdf_data: &[u8], offset: usize, name: &str) {
         if let Some(dict_end) = find_pattern(&context[dict_start..], b">>") {
             let dict_content = &context[dict_start..dict_start + dict_end + 2];
 
-            println!("📖 Diccionario del stream:");
+            println!("📖 Stream dictionary:");
             let dict_str = String::from_utf8_lossy(dict_content).into_owned();
             println!("{}", dict_str);
 
@@ -46,17 +46,17 @@ fn analyze_xref_stream(pdf_data: &[u8], offset: usize, name: &str) {
     if let Some(stream_start) = find_stream_start(xref_data) {
         if let Some(stream_end) = find_stream_end(&xref_data[stream_start..]) {
             let stream_data = &xref_data[stream_start..stream_start + stream_end];
-            println!("\n📊 Stream comprimido: {} bytes", stream_data.len());
+            println!("\n📊 Compressed stream: {} bytes", stream_data.len());
             println!(
-                "Primeros 20 bytes: {:02x?}",
+                "First 20 bytes: {:02x?}",
                 &stream_data[..std::cmp::min(20, stream_data.len())]
             );
 
             // Intentar decodificar
-            println!("\n🔧 Intentando decodificar...");
+            println!("\n🔧 Attempting to decode...");
             match try_standard_zlib_decode(stream_data) {
                 Ok(decoded) => {
-                    println!("✅ Decodificación EXITOSA: {} bytes", decoded.len());
+                    println!("✅ Decoding SUCCESSFUL: {} bytes", decoded.len());
 
                     // Analizar el contenido decodificado para XRef
                     analyze_xref_content(&decoded);
@@ -64,22 +64,22 @@ fn analyze_xref_stream(pdf_data: &[u8], offset: usize, name: &str) {
                     // Simular aplicación de Predictor 12
                     simulate_predictor_12(&decoded);
                 }
-                Err(e) => println!("❌ Decodificación falló: {}", e),
+                Err(e) => println!("❌ Decoding failed: {}", e),
             }
         } else {
-            println!("❌ No se encontró 'endstream'");
+            println!("❌ 'endstream' not found");
         }
     } else {
-        println!("❌ No se encontró 'stream'");
+        println!("❌ 'stream' not found");
     }
 }
 
 fn extract_decode_params(dict_str: &str) {
-    println!("\n🔍 Parámetros de decodificación:");
+    println!("\n🔍 Decode parameters:");
 
     // Buscar DecodeParms
     if dict_str.contains("/DecodeParms") {
-        println!("✅ Tiene DecodeParms");
+        println!("✅ Has DecodeParms");
 
         if dict_str.contains("/Predictor") {
             // Extraer valor del predictor
@@ -108,22 +108,22 @@ fn extract_decode_params(dict_str: &str) {
             }
         }
     } else {
-        println!("❌ No tiene DecodeParms");
+        println!("❌ No DecodeParms present");
     }
 }
 
 fn analyze_xref_content(data: &[u8]) {
-    println!("\n📋 Análisis del contenido XRef decodificado:");
+    println!("\n📋 Analysis of the decoded XRef content:");
 
     // Los XRef streams contienen datos binarios estructurados
     // con entradas para cada objeto referenciado
 
     if data.len() < 5 {
-        println!("❌ Contenido muy pequeño para ser XRef válido");
+        println!("❌ Content too small to be a valid XRef");
         return;
     }
 
-    println!("Primeros 50 bytes como hex:");
+    println!("First 50 bytes as hex:");
     for (i, chunk) in data[..std::cmp::min(50, data.len())].chunks(16).enumerate() {
         print!("{:04x}: ", i * 16);
         for &byte in chunk {
@@ -137,7 +137,7 @@ fn analyze_xref_content(data: &[u8]) {
     if data.len().is_multiple_of(5) {
         let entries = data.len() / 5;
         println!(
-            "✅ Posible estructura XRef: {} entradas de 5 bytes cada una",
+            "✅ Possible XRef structure: {} entries of 5 bytes each",
             entries
         );
 
@@ -149,36 +149,36 @@ fn analyze_xref_content(data: &[u8]) {
             let campo2 = entry[4];
 
             println!(
-                "  Entrada {}: tipo={}, campo1={}, campo2={}",
+                "  Entry {}: type={}, field1={}, field2={}",
                 i, tipo, campo1, campo2
             );
         }
     } else {
-        println!("❌ No tiene estructura XRef estándar de 5 bytes por entrada");
+        println!("❌ Does not have the standard XRef structure of 5 bytes per entry");
     }
 }
 
 fn simulate_predictor_12(data: &[u8]) {
-    println!("\n🧪 Simulando aplicación de Predictor 12...");
+    println!("\n🧪 Simulating application of Predictor 12...");
 
     // Predictor 12 es PNG predictor para 5 columnas
     let columns = 5;
     let row_size = columns + 1; // +1 para el byte predictor
 
     if !data.len().is_multiple_of(row_size) {
-        println!("❌ Los datos NO son compatibles con Predictor 12");
+        println!("❌ Data is NOT compatible with Predictor 12");
         println!(
-            "   Tamaño: {} bytes, esperado múltiplo de {} (columnas + 1)",
+            "   Size: {} bytes, expected a multiple of {} (columns + 1)",
             data.len(),
             row_size
         );
-        println!("   Resto: {} bytes", data.len() % row_size);
+        println!("   Remainder: {} bytes", data.len() % row_size);
         return;
     }
 
-    println!("✅ Los datos SON compatibles con Predictor 12");
+    println!("✅ Data IS compatible with Predictor 12");
     let num_rows = data.len() / row_size;
-    println!("   {} filas de {} bytes cada una", num_rows, row_size);
+    println!("   {} rows of {} bytes each", num_rows, row_size);
 
     // Analizar bytes predictores
     let mut predictor_counts = std::collections::HashMap::new();
@@ -187,18 +187,18 @@ fn simulate_predictor_12(data: &[u8]) {
         *predictor_counts.entry(predictor_byte).or_insert(0) += 1;
     }
 
-    println!("   Bytes predictores encontrados: {:?}", predictor_counts);
+    println!("   Predictor bytes found: {:?}", predictor_counts);
 
     // PNG predictors válidos son 0-4
     let valid_predictors: Vec<_> = predictor_counts.keys().filter(|&&b| b <= 4).collect();
 
     if !valid_predictors.is_empty() {
         println!(
-            "✅ Contiene predictores PNG válidos: {:?}",
+            "✅ Contains valid PNG predictors: {:?}",
             valid_predictors
         );
     } else {
-        println!("❌ NO contiene predictores PNG válidos (0-4)");
+        println!("❌ Does NOT contain valid PNG predictors (0-4)");
     }
 }
 
