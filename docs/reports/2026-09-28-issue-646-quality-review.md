@@ -1,101 +1,101 @@
-# Signature preparation — revisión del autor (#646)
+# Signature preparation — author review (#646)
 
-## Resumen ejecutivo
+## Executive summary
 
-Integración de `feature/signature-preparation` (12359b7) con develop 93e6796.
-Rust 2021/MSRV 1.88, biblioteca con compresión y feature opcional signatures.
-Alcance: preparación incremental de campos por participantes, apariencias,
-políticas DocMDP/FieldMDP, interfaz con firma CMS y documentación de release.
-Los cambios del merge de develop no son funcionalidad nueva de esta rama.
-QR del autor cerrado antes de publicar PR: revisión manual, Kripteia,
-regresiones y workspace/corpus pasan. CI remota e integración aún pendientes.
+Integration of `feature/signature-preparation` (12359b7) with develop 93e6796.
+Rust 2021/MSRV 1.88, library with compression and the optional signatures feature.
+Scope: incremental field preparation per participant, appearances,
+DocMDP/FieldMDP policies, the CMS signing interface and release documentation.
+The changes from the develop merge are not new functionality of this branch.
+Author QR closed before publishing the PR: manual review, Kripteia,
+regressions and workspace/corpus pass. Remote CI and integration still pending.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-| Contrato | Productor/consumidor y comprobación | Estado |
+| Contract | Producer/consumer and check | Status |
 | --- | --- | --- |
-| Las revisiones conservan los bytes originales | create/draw/remove → parser; prefijo exacto y reapertura | Demostrado |
-| Completar manuscrito no equivale a firma CMS | `/AP`, `/OxidizeCompleted`, `/Ff` y ausencia de `/V`; verify_signatures vacío | Demostrado |
-| Preparación combinada conserva la apariencia | draw(false) → SignaturePreparationOptions::existing → finalize | Demostrado estructuralmente; CMS sintético no acredita identidad ni validez criptográfica |
-| Listar/eliminar no afecta al otro participante | Dos slots, eliminar Alice, Bob conserva nombre/metadata | Demostrado |
-| Geometría válida y límites coherentes | Rectángulo fuera de página, rotación 45°, 101.º campo | RED tres fallos/6 controles; GREEN diez pruebas, incluido control de flags |
-| Dibujo rotado y etiqueta escapada | Cuatro rotaciones; contenido real de AP/N; paréntesis y barra inversa escapados | Demostrado |
-| Respetar DocMDP/FieldMDP | Crear/eliminar son FormStructure; completar es FormFill; P=1/2/3 y bloqueo Include | P=1/2/3 pasan; retirar DocMDP o FieldMDP por separado hace fallar la aserción de rechazo correspondiente |
-| API de consumidor real | Dependencia compression-only, sin dev-dependencies | Ejecutable compression-only pasa; qpdf acepta prepared/drawn/removed; Poppler renderiza trazo y etiqueta |
+| Revisions keep the original bytes | create/draw/remove → parser; exact prefix and reopening | Demonstrated |
+| Completing a manuscript is not a CMS signature | `/AP`, `/OxidizeCompleted`, `/Ff` and absence of `/V`; verify_signatures empty | Demonstrated |
+| Combined preparation preserves the appearance | draw(false) → SignaturePreparationOptions::existing → finalize | Demonstrated structurally; synthetic CMS does not certify identity or cryptographic validity |
+| Listing/removing does not affect the other participant | Two slots, remove Alice, Bob keeps name/metadata | Demonstrated |
+| Valid geometry and coherent limits | Rectangle off-page, rotation 45°, the 101st field | RED three failures/6 controls; GREEN ten tests, including a flags control |
+| Rotated drawing and escaped label | Four rotations; real AP/N content; escaped parentheses and backslash | Demonstrated |
+| DocMDP/FieldMDP respected | Create/remove are FormStructure; completing is FormFill; P=1/2/3 and Include blocking | P=1/2/3 pass; removing DocMDP or FieldMDP separately makes the corresponding rejection assertion fail |
+| Real consumer API | compression-only dependency, no dev-dependencies | The compression-only executable passes; qpdf accepts prepared/drawn/removed; Poppler renders the stroke and the label |
 
-No se usan mocks para sustituir writer/parser/permisos. Los fixtures geométricos
-se ensamblan de forma independiente. Las transformaciones esperadas son constantes
-PDF escritas en el test, no el resultado de llamar al algoritmo productivo.
-Las pruebas de CMS reales existentes complementan el control estructural del
-nuevo flujo; la apariencia manuscrita no se presenta como validación de identidad.
+Mocks are not used to replace the writer/parser/permissions. The geometric fixtures
+are assembled independently. The expected transformations are PDF constants
+written in the test, not the result of calling the productive algorithm.
+The existing real-CMS tests complement the structural control of the
+new flow; the handwritten appearance is not presented as identity validation.
 
-## Hallazgos
+## Findings
 
-1. **Creación excedía el límite de lectura (corregido)**:
-   `oxidize-pdf-core/src/signatures/preparation.rs:60` — crear el campo 101
-   producía un documento que list_signature_slots rechazaba. Se comprueba el
-   límite de 100 antes de crear. Fixture de 100 campos: listado válido y nueva
-   creación rechazada. RED/GREEN documentado.
-2. **Rotación aceptada al crear e ilegible después (corregido)**:
-   `oxidize-pdf-core/src/signatures/preparation.rs:69` — una página a 45° permitía
-   preparar un campo que read_signature_slot rechazaba. Se valida la rotación
-   soportada antes de escribir. RED específico y GREEN.
-3. **Lectura omitía el límite de página (corregido)**:
-   `oxidize-pdf-core/src/signatures/preparation.rs:175` — un campo externo con
-   rectángulo finito pero fuera de página pasaba lectura y podía dibujarse.
-   Se aplica el mismo límite crop/media que en create. Fixture independiente
-   con borde derecho 9000 en una página de ancho 600 reproduce el defecto.
+1. **Creation exceeded the reading limit (corrected)**:
+   `oxidize-pdf-core/src/signatures/preparation.rs:60` — creating field 101
+   produced a document that list_signature_slots rejected. The limit of 100 is
+   checked before creating. Fixture of 100 fields: valid listing and new
+   creation rejected. RED/GREEN documented.
+2. **Rotation accepted when creating and unreadable afterwards (corrected)**:
+   `oxidize-pdf-core/src/signatures/preparation.rs:69` — a page at 45° allowed
+   preparing a field that read_signature_slot rejected. The supported rotation is
+   validated before writing. Specific RED and GREEN.
+3. **Reading omitted the page limit (corrected)**:
+   `oxidize-pdf-core/src/signatures/preparation.rs:175` — an external field with a
+   finite rectangle but off-page passed reading and could be drawn.
+   The same crop/media limit as in create is applied. An independent fixture
+   with right border 9000 on a 600-wide page reproduces the defect.
 
-4. **Completar borraba otros flags del campo (corregido)**:
-   `oxidize-pdf-core/src/signatures/preparation.rs:480` — asignar Ff=1 eliminaba
-   NoExport y otros bits preexistentes. Se añade ReadOnly con OR, conservando
-   los flags originales. RED devuelve 1 frente a 5; GREEN comprueba NoExport
-   más ReadOnly en el diccionario reabierto.
+4. **Completing erased other field flags (corrected)**:
+   `oxidize-pdf-core/src/signatures/preparation.rs:480` — assigning Ff=1 removed
+   NoExport and other pre-existing bits. ReadOnly is added with OR, keeping
+   the original flags. RED returns 1 versus 5; GREEN checks NoExport
+   plus ReadOnly in the reopened dictionary.
 
-Se mantiene la semántica pública de digitally_signed como presencia de /V,
-con advertencia documental explícita: no verifica CMS. No hay promesas nuevas
-sobre PAdES, identidad, consentimiento o gestión de claves. Las dos correcciones
-de ejemplos que ya estaban en la rama se conservan y revisan: import de trait y
-aserciones sobre valores reales en lugar de formato Debug.
+The public semantics of digitally_signed as presence of /V are kept,
+with an explicit documentary warning: it does not verify CMS. There are no new
+promises about PAdES, identity, consent or key management. The two example
+corrections already present in the branch are kept and reviewed: the trait
+import and assertions over real values instead of the Debug format.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-Fuente signatures: **91/100**, 122 tests, nueve archivos detectados.
-Nuevas regresiones: **99/100**, diez tests. Integración de firma/permisos:
-**96/100**, 14 tests (tres de interoperabilidad omitidos por defecto).
-El fichero preparation.rs no contiene unitarias internas; sus tests viven en
-la integración pública. El primer escaneo aislado de ese fichero detectó cero
-pruebas; no se utiliza ese 100/100 como evidencia de cobertura.
-Avisos sobre constantes esperadas y unwrap de tests no invalidan estos oráculos:
-son resultados independientes y un unwrap fallido hace fallar la prueba.
-Las puntuaciones inferiores de tests CMS/error existentes no son hallazgos
-nuevos de esta feature y no se corrigen durante esta integración.
+Signatures source: **91/100**, 122 tests, nine files detected.
+New regressions: **99/100**, ten tests. Signing/permissions integration:
+**96/100**, 14 tests (three interoperability ones ignored by default).
+The preparation.rs file contains no internal unit tests; its tests live in
+the public integration. The first isolated scan of that file detected zero
+tests; that 100/100 is not used as coverage evidence. The warnings about expected
+constants and test unwraps do not invalidate these oracles:
+they are independent results and a failing unwrap fails the test.
+The lower scores of the existing CMS/error tests are not new findings of
+this feature and are not corrected during this integration.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Los tres escaneos (módulo de firmas y ambos ficheros de integración) informan
-**No security issues found**. Inspección manual adicional: límites de metadata,
-rectángulos finitos, puntos normalizados, tamaño de strokes, escaping WinAnsi,
-campos read-only/completed, FieldMDP y DocMDP antes de escribir revisiones.
-No se añade unsafe, FFI, dependencia, red ni operación con claves privadas.
-Las mutaciones de guard se realizan en una copia desechable, no en el árbol
-revisado. Un escaneo limpio no sustituye esos controles contractuales.
+The three scans (the signatures module and both integration files) report
+**No security issues found**. Additional manual inspection: metadata limits,
+finite rectangles, normalized points, stroke size, WinAnsi escaping,
+read-only/completed fields, FieldMDP and DocMDP before writing revisions.
+No unsafe, FFI, dependency, network or private-key operation is added.
+The guard mutations are performed on a disposable copy, not on the reviewed
+tree. A clean scan does not substitute those contractual controls.
 
-## Métricas
+## Metrics
 
-- Archivos del cambio revisados: 11, más consumidores/shared helpers de firmas,
-  IncrementalUpdate y parser de campos consultados.
-- Hallazgos: cuatro; cuatro corregidos bajo la tarea de integración #646.
-- Archivos de producto corregidos tras revisión: uno (preparation.rs).
-- Workspace final con signatures y corpus exigido: 9895 pasan, cero fallos,
-  72 omitidos. Gates de fusión (34) y orden (38) pasan; corpus T0–T6
-  disponible y ejecutado, sin recalibración de líneas base.
-- Focalizadas: 46 pasan, tres interop omitidas por defecto. Ejecutadas después
-  explícitamente: 3/3 pasan con qpdf/OpenSSL/Poppler. Default features: 10/10.
-  Consumidor externo compression-only pasa sobre fuente final.
-- Formato, diff check y Clippy workspace/all-targets con signatures pasan.
-- Mutaciones DocMDP/FieldMDP: un fallo esperado cada una; tests rechazan crear
-  bajo certificación y completar un campo bloqueado, respectivamente. Ejecutadas
-  antes del ajuste de flags; controles de autorización sin cambios, GREEN final pasa.
-- Pendiente: CI remota Windows/macOS, integración y futura release. No se afirma
-  validación nueva en Studio ni en bindings; esta revisión cubre la API Rust.
+- Change files reviewed: 11, plus the signatures consumers/shared helpers,
+  IncrementalUpdate and the field parser consulted.
+- Findings: four; four corrected under integration task #646.
+- Product files corrected after review: one (preparation.rs).
+- Final workspace with signatures and the required corpus: 9895 pass, zero failures,
+  72 skipped. Merge gates (34) and order gates (38) pass; the T0–T6 corpus is
+  available and executed, with no baseline recalibration.
+- Focal: 46 pass, three interop ignored by default. Run explicitly
+  afterwards: 3/3 pass with qpdf/OpenSSL/Poppler. Default features: 10/10.
+  The external compression-only consumer passes over the final source.
+- Format, diff check and Clippy workspace/all-targets with signatures pass.
+- DocMDP/FieldMDP mutations: one expected failure each; the tests reject creating
+  under certification and completing a locked field, respectively. Executed
+  before the flags adjustment; the authorization controls unchanged, final GREEN passes.
+- Pending: remote CI Windows/macOS, integration and the future release. No new
+  validation is claimed in Studio or in the bindings; this review covers the Rust API.

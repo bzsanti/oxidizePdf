@@ -1,47 +1,47 @@
-# Revisión #642 — ruta de destinatarios sobre la cadena rsa 0.10
+# Review #642 — recipient path over the rsa 0.10 chain
 
-Fecha: 2026-12-16 · Rama: `feat/recipient-encryption` · Base `develop 20c5789c` (incluye #905/#914)
-Código revisado: `oxidize-pdf-core/src/encryption/recipient.rs` (524 líneas), más los puntos
-tocados en `parser/encryption_handler.rs`, `parser/reader.rs` y `writer/pdf_writer/mod.rs`.
+Date: 2026-12-16 · Branch: `feat/recipient-encryption` · Base `develop 20c5789c` (includes #905/#914)
+Reviewed code: `oxidize-pdf-core/src/encryption/recipient.rs` (524 lines), plus the touched
+points in `parser/encryption_handler.rs`, `parser/reader.rs` and `writer/pdf_writer/mod.rs`.
 
-Reemplaza la parte criptográfica de `2026-09-29-issue-642-review.md`, que revisó `recipient.rs`
-contra `rsa 0.9.10`: ese código ya no existe (port `ecd584a6`).
+Replaces the cryptographic part of `2026-09-29-issue-642-review.md`, which reviewed `recipient.rs`
+against `rsa 0.9.10`: that code no longer exists (port `ecd584a6`).
 
-## Qué se verificó ejecutando
+## What was verified by running
 
-| Comprobación | Resultado |
+| Check | Result |
 |---|---|
-| `cargo test --features "signatures,recipient-encryption" --lib bound_tests` | 3 pasan |
-| `cargo test --test recipient_encryption_test` | 9 pasan, incluidos fixtures independientes de pyHanko y las dos claves |
-| `cargo test --lib encryption::` | 287 pasan |
-| `cargo tree --edges normal,build -i cc` con la feature | vacío: sin compilador C en el grafo de producto |
-| `cargo audit --no-fetch` sobre el lock | RUSTSEC-2023-0071 ausente. Quedan RUSTSEC-2026-0620 (`curve25519-dalek 4.1.3` vía `ed25519-dalek`, dentro de `oxidize-webpki 0.2`) y otras, registradas en #906 |
+| `cargo test --features "signatures,recipient-encryption" --lib bound_tests` | 3 pass |
+| `cargo test --test recipient_encryption_test` | 9 pass, including the independent pyHanko fixtures and the two keys |
+| `cargo test --lib encryption::` | 287 pass |
+| `cargo tree --edges normal,build -i cc` with the feature | empty: no C compiler in the product graph |
+| `cargo audit --no-fetch` over the lock | RUSTSEC-2023-0071 absent. RUSTSEC-2026-0620 (`curve25519-dalek 4.1.3` via `ed25519-dalek`, inside `oxidize-webpki 0.2`) and others remain, recorded in #906 |
 
-## Propiedades confirmadas en el diseño
+## Properties confirmed in the design
 
-- **Recuperación con cegamiento**: `key.decrypt_blinded(&mut SysRng, Oaep::<Sha256>::new(), …)` (`:405`), no `decrypt`.
-- **Sin oráculo en el texto de error**: el fallo de OAEP (`:410`) y el de unpadding CBC (`:430`) producen el mismo mensaje, `"recipient key recovery failed"`. Verificado con test nuevo que muta el `enc_key` de 256 bytes y el contenido de 32 bytes y compara mensajes. Ninguno menciona "padding".
-- **Límites antes del análisis**: `MAX_DER = 65536` por contenedor y por certificado (`:83`, `:449`), clave privada ≤ 16 KiB, módulo 2048–4096 bits **medido sobre el DER antes** de construir el entero (`:381`), `MAX_RECIPIENTS = 32` en escritura y lectura. Test nuevo: `oversized_certificate_and_private_key_are_rejected_before_parsing`, `oversized_container_and_recipient_count_are_bounded_on_read`.
-- **Perfil cerrado**: `envelope()` rechaza versión ≠ V0, `originatorInfo`, `unprotectedAttrs`, `content_type ≠ data`, `CFM ≠ AESV3`, IV ≠ 16 bytes, ciphertext ≠ 32 bytes, `rid` que no sea issuer/serial, y compara campo a campo los parámetros OAEP (hash, MGF1, `p_source`) contra SHA-256/MGF1-SHA-256/etiqueta vacía.
-- **Gestión de material sensible**: semilla, CEK, búfer de payload y salida del CSPRNG en `Zeroizing`. El IV no: no es secreto.
-- **Coherencia certificado/clave** exigida (`key.to_public_key() != public`, `:390`) y tamaño del `enc_key` igual al módulo (`:401`). Detectado por la mutación `retain-old-key` del 16-dic.
-- **Clave de fichero derivada del contenido**: `SHA-256(seed ‖ todos los contenedores)`, así que alterar el conjunto de destinatarios cambia la clave y el documento no se abre.
+- **Recovery with blinding**: `key.decrypt_blinded(&mut SysRng, Oaep::<Sha256>::new(), …)` (`:405`), not `decrypt`.
+- **No oracle in the error text**: the OAEP failure (`:410`) and the CBC unpadding failure (`:430`) produce the same message, `"recipient key recovery failed"`. Verified with a new test that mutates the 256-byte `enc_key` and the 32-byte content and compares messages. None mentions "padding".
+- **Limits before parsing**: `MAX_DER = 65536` per container and per certificate (`:83`, `:449`), private key ≤ 16 KiB, modulus 2048–4096 bits **measured over the DER before** building the integer (`:381`), `MAX_RECIPIENTS = 32` on write and on read. New tests: `oversized_certificate_and_private_key_are_rejected_before_parsing`, `oversized_container_and_recipient_count_are_bounded_on_read`.
+- **Closed profile**: `envelope()` rejects version ≠ V0, `originatorInfo`, `unprotectedAttrs`, `content_type ≠ data`, `CFM ≠ AESV3`, IV ≠ 16 bytes, ciphertext ≠ 32 bytes, an `rid` that is not issuer/serial, and compares the OAEP parameters (hash, MGF1, `p_source`) field by field against SHA-256/MGF1-SHA-256/empty label.
+- **Sensitive material handling**: seed, CEK, payload buffer and CSPRNG output in `Zeroizing`. The IV does not: it is not a secret.
+- **Certificate/key coherence** is demanded (`key.to_public_key() != public`, `:390`) and the `enc_key` size equals the modulus (`:401`). Detected by the `retain-old-key` mutation of December 16.
+- **File key derived from the content**: `SHA-256(seed ‖ all containers)`, so altering the recipient set changes the key and the document does not open.
 
-## Hallazgos
+## Findings
 
-1. **Resuelto por esta revisión**: el texto de documentación seguía afirmando que la advisory estaba sin arreglar. Corregido en el rustdoc del módulo y en `docs/CLAIMS.md`.
-2. **Cobertura de límites inexistente** (arreglada aquí): `MAX_DER`, tope de clave privada, `MAX_RECIPIENTS` en lectura y la uniformidad del mensaje de fallo no tenían ningún test. Añadidos tres tests en el módulo, que es el único sitio donde son construibles: `RecipientState` y `unlock` son `pub(crate)`, así que **la API pública no permite colocar un contenedor CMS válido con la clave envuelta corrupta**. Consecuencia: esa propiedad no es verificable por un consumidor externo; queda cubierta como test de unidad.
-3. **Mensajes de error reutilizados**: `der_err` ("invalid DER structure") se aplica a fallos que no son DER — por ejemplo la inicialización del cifrador AES en `:194-195`. Sin impacto de seguridad (longitudes ya validadas), pero confunde al depurar. Menor.
-4. **Rama muerta**: en `:434`, `payload[20..24].try_into().map_err(der_err)` es infalible porque `payload.len() == 24` se comprueba justo antes. Inofensivo.
-5. **No verificado aquí**: ausencia de canales laterales de temporización. Que rsa 0.10 declare mitigaciones constant-time y que se use `decrypt_blinded` es la mitigación documentada aguas arriba, pero **no se midió nada**: sin instrumentación de tiempos ni análisis de variables secretas, esto no constituye el "conclusive independent assessment" que pide #642.
-6. **Límites del perfil, confirmados como reales**: `encryptedContent` no lleva MAC; bit 13 del campo `P` permite explícitamente la ausencia de MAC del PDF; no hay validación de cadena ni revocación (`suitable()` comprueba validez y KeyUsage si existen, y lo comenta); la imposición de permisos depende del lector.
+1. **Resolved by this review**: the documentation text still claimed the advisory was unfixed. Corrected in the module rustdoc and in `docs/CLAIMS.md`.
+2. **Missing bound coverage** (fixed here): `MAX_DER`, the private-key cap, `MAX_RECIPIENTS` on read, and the uniformity of the failure message had no test at all. Three tests were added in the module, the only place they are constructible: `RecipientState` and `unlock` are `pub(crate)`, so **the public API cannot place a valid CMS container with a corrupted wrapped key**. Consequence: that property is not verifiable by an external consumer; it is covered as a unit test.
+3. **Reused error messages**: `der_err` ("invalid DER structure") is applied to failures that are not DER — for example the AES cipher initialization at `:194-195`. No security impact (lengths are already validated), but it confuses debugging. Minor.
+4. **Dead branch**: at `:434`, `payload[20..24].try_into().map_err(der_err)` is infallible because `payload.len() == 24` is checked right before. Harmless.
+5. **Not verified here**: absence of timing side channels. That rsa 0.10 declares constant-time mitigations and that `decrypt_blinded` is used is the mitigation documented upstream, but **nothing was measured**: without timing instrumentation or secret-variable analysis, this does not constitute the "conclusive independent assessment" #642 asks for.
+6. **Profile limits, confirmed as real**: `encryptedContent` carries no MAC; bit 13 of the `P` field explicitly allows the absence of a PDF MAC; there is no chain validation nor revocation (`suitable()` checks validity and KeyUsage when present, and says so); permission enforcement depends on the reader.
 
-## Estado del criterio 8 de #642
+## Status of #642 criterion 8
 
-Parcialmente: el pase enfocado está hecho y sus huecos de test, cerrados. Falta la parte que
-define "acceptance": una evaluación **independiente** de la ruta de clave privada que no puede
-sustituirse por esta revisión, más decidir si el crate expone o no `RecipientState` para que un
-consumidor pueda auditar ese comportamiento desde fuera.
+Partially: the focused pass is done and its test gaps are closed. What is missing is the part that
+defines "acceptance": an **independent** assessment of the private-key path that this review cannot
+substitute, plus deciding whether the crate exposes `RecipientState` so a consumer can audit that
+behavior from outside.
 
-Mientras tanto: sigue sin aprobarse uso soportado, el PR permanece en draft y no se declara la
-capacidad en README.
+Meanwhile: supported use remains unapproved, the PR stays in draft, and the capability is not
+declared in the README.

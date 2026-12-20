@@ -39,11 +39,11 @@ Check: https://lib.rs/~bzsanti/dash.xml
 - Read specific line ranges
 - Keep this file under 50 lines
 - Reference docs/ instead of copying
-- los analisis estrategicos siempre son confidenciales y se tienen que almacenar en el directorio .private
-- Cuando trabajes en oxidize-pdf:
-1. SIEMPRE lee .private/roadmap_detailed_executable.md PRIMERO
-2. NO implementes nada que no esté en ese roadmap
-3. Si una feature parece necesaria pero no está:
-   - Pregunta al humano
-   - No la implementes sin confirmación
-- Lee siempre el archivo .private/ROADMAP_MASTER.md al inicio de la sesion. Actualiza el archivo ROADMAP_MASTER.md con los avances del proyecto
+- strategic analyses are always confidential and must be stored in the .private directory
+- When working on oxidize-pdf:
+1. ALWAYS read .private/roadmap_detailed_executable.md FIRST
+2. Do NOT implement anything that is not in that roadmap
+3. If a feature seems necessary but is not listed:
+   - Ask the human
+   - Do not implement it without confirmation
+- Always read the .private/ROADMAP_MASTER.md file at the start of the session. Update the ROADMAP_MASTER.md file with the project's progress

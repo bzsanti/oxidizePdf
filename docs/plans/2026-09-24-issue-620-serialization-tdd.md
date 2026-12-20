@@ -1,191 +1,199 @@
-# Plan TDD — contrato de serialización OmniDocBench (#620)
+# TDD Plan — OmniDocBench serialization contract (#620)
 
 Issue: #620 — benchmark(quality): define a consistent OmniDocBench text serialization contract — https://github.com/bzsanti/oxidizePdf/issues/620
 
-Estado verificado el 2026-11-21: integración en `develop` y `main` mediante
-PR #628 (`410358d8`). Este plan conserva la secuencia TDD histórica; la
-adopción en oxidize-stats es un seguimiento separado. Prioridad original: P2.
+State verified on 2026-11-21: integrated into `develop` and `main` via
+PR #628 (`410358d8`). This plan preserves the historical TDD sequence; adoption
+in oxidize-stats is tracked separately. Original priority: P2.
 
-Ejecución: `docs/reports/2026-09-24-issue-620-implementation.md`. Las secciones
-siguientes conservan el plan original; la evidencia final está en ese informe.
-Responsable de implementación: mantenimiento de oxidizePdf; coordinación y
-adopción del contrato: mantenimiento de oxidize-stats (`bzsanti`).
+Execution: `docs/reports/2026-09-24-issue-620-implementation.md`. The sections
+below preserve the original plan; the final evidence is in that report.
+Implementation owner: oxidizePdf maintenance; contract coordination and
+adoption: oxidize-stats maintenance (`bzsanti`).
 
-## Diagnóstico y evidencia revisada
+## Diagnosis and reviewed evidence
 
-- GitHub confirma la issue OPEN, sin comentarios, el 2026-09-24.
+- GitHub confirms the issue OPEN, with no comments, on 2026-09-24.
 - `oxidize-pdf-core/examples/omnidocbench_export.rs`, `write_predictions`,
-  escribe `result.text` directamente. Su informe solo describe extracción.
+  writes `result.text` directly. Its report only describes extraction.
 - `../oxidize-stats/benchmark/src/bin/quality_oracle.rs`, `extract_text`,
-  llama a `normalize_text` antes de escribir predicciones Markdown. Aplica
+  calls `normalize_text` before writing Markdown predictions. It applies
   `split_whitespace().collect::<Vec<_>>().join(" ")`.
-- `tools/benchmarks/omnidocbench_gate.py` tiene hashes de predicciones y
-  exportador, pero no un contrato explícito de postprocesamiento en
-  `IDENTITY_FIELDS`. `compare_summaries` compara también hashes del exportador,
-  lockfile y versiones de herramientas: separar compatibilidad semántica de
-  procedencia exige pruebas positivas, además de añadir rechazos.
-- `../oxidize-stats/benchmark/scripts/release_oracle.py` registra ejecución,
-  runner y artefactos, pero usa otra etiqueta de protocolo
-  (`omnidocbench-v1-official`). El gate local etiqueta únicamente texto.
-  Compartir serialización no convierte métricas distintas en intercambiables.
-- Las pruebas locales del ejemplo comprueban nombres y configuración, no los
-  bytes exportados. El test de integración Python comprueba existencia/hash;
-  el test de normalización de stats cubre whitespace ASCII.
-- La equivalencia histórica de 981 predicciones consta en la issue y en el
-  informe local de revisión; no se ha vuelto a ejecutar durante este plan.
+- `tools/benchmarks/omnidocbench_gate.py` has prediction and exporter hashes,
+  but no explicit post-processing contract in
+  `IDENTITY_FIELDS`. `compare_summaries` also compares exporter hashes,
+  lockfile and tool versions: separating semantic compatibility from
+  provenance requires positive tests, in addition to adding rejections.
+- `../oxidize-stats/benchmark/scripts/release_oracle.py` records execution,
+  runner and artifacts, but uses a different protocol label
+  (`omnidocbench-v1-official`). The local gate labels text only.
+  Sharing serialization does not make distinct metrics interchangeable.
+- Local tests of the example check names and configuration, not the
+  exported bytes. The Python integration test checks existence/hash;
+  the stats normalization test covers ASCII whitespace.
+- The historical equivalence of 981 predictions is recorded in the issue and in
+  the local review report; it has not been re-run during this plan.
 
-El checkout inspeccionado está en `release/v5.1.3-606`, HEAD
-`f947ba0a076385d07144514aa992ae40ac6db400`, con cambios previos. GitHub confirma
-develop remoto en `e1792e83dbf0fdb42f65742fbc705dc8de906e25`; las referencias
-locales están desactualizadas. La reproducción ejecutable sobre esa integración
-queda como primer paso. El árbol vecino de stats también tiene cambios previos.
+The inspected checkout is on `release/v5.1.3-606`, HEAD
+`f947ba0a076385d07144514aa992ae40ac6db400`, with prior changes. GitHub confirms
+remote develop at `e1792e83dbf0fdb42f65742fbc705dc8de906e25`; the local
+references are outdated. Executable reproduction against that integration
+remains the first step. The neighboring stats tree also has prior changes.
 
-## Decisión propuesta
+## Proposed decision
 
-Adoptar `rust-split-whitespace-v1` como serialización predeterminada del
-benchmark en ambos repositorios, compatible con el histórico de stats.
-Mantener `preserve-text-v1` como opción explícita para exportar el texto exacto,
-con identidad incompatible con la primera. La coordinación debe confirmar
-estos nombres y el cambio de predeterminado antes de integrar ambos cambios.
+Adopt `rust-split-whitespace-v1` as the default benchmark serialization in
+both repositories, compatible with the stats historical output.
+Keep `preserve-text-v1` as an explicit option to export the exact text,
+with identity incompatible with the first one. Coordination must confirm
+these names and the default change before integrating both changes.
 
-El contrato normalizado escribe UTF-8, elimina whitespace inicial/final,
-colapsa cada secuencia reconocida por Rust `split_whitespace` a U+0020 y no
-añade EOL ni BOM. Vacío y solo whitespace producen cero bytes. Conserva los
-demás caracteres, puntuación, composición Unicode y orden. Fijar en el contrato
-el conjunto de caracteres whitespace y cubrirlo con vectores explícitos; un
-cambio de semántica Unicode requiere otra versión, no reutilizar el mismo ID.
-La variante preservada escribe exactamente los bytes UTF-8 del texto extraído.
+The normalized contract writes UTF-8, strips leading/trailing whitespace,
+collapses each sequence recognized by Rust `split_whitespace` to U+0020 and
+adds no EOL or BOM. Empty and whitespace-only inputs produce zero bytes. It
+preserves all other characters, punctuation, Unicode composition and order. The
+contract must fix the whitespace character set and cover it with explicit
+vectors; a change in Unicode semantics requires a new version, not reusing the
+same ID. The preserved variant writes exactly the UTF-8 bytes of the extracted
+text.
 
-Aplicar la transformación en la frontera de exportación del benchmark, sin
-cambiar `PlainTextExtractor` ni su API pública. Compartir especificación y
-vectores de conformidad versionados entre repositorios; no introducir una
-dependencia de la librería PDF en el protocolo del benchmark.
+Apply the transformation at the benchmark's export boundary, without changing
+`PlainTextExtractor` or its public API. Share a versioned specification and
+conformance vectors between repositories; do not introduce a PDF-library
+dependency into the benchmark protocol.
 
-## Secuencia RED → GREEN → REFACTOR
+## RED → GREEN → REFACTOR sequence
 
-### 0. Preparar la reproducción
+### 0. Prepare the reproduction
 
-- Obtener develop remoto y crear un checkout aislado; registrar SHA. Revisar
-  allí las instrucciones y volver a comprobar las rutas y comportamientos.
-- Capturar identidad de stats, fuentes efectivas y diff/hash de los archivos
-  locales necesarios, sin atribuir sus cambios al commit base ni sobrescribirlos.
-- Usar inicialmente un PDF válido de dos líneas y texto crudo controlado.
-  Comparar bytes de ambos exportadores con la misma versión/configuración del
-  extractor y la misma página. Registrar la divergencia antes de corregir.
-- Cada ciclo debe conservar comando, fallo esperado y resultado posterior.
-  Fallos de compilación o dependencias no cuentan como reproducción funcional.
+- Fetch remote develop and create an isolated checkout; record the SHA. Review
+  the instructions there and re-verify the paths and behaviors.
+- Capture the stats identity, effective sources and diff/hash of the required
+  local files, without attributing their changes to the base commit or
+  overwriting them.
+- Initially use a valid two-line PDF and controlled raw text.
+  Compare bytes from both exporters with the same extractor
+  version/configuration and the same page. Record the divergence before fixing
+  it.
+- Each cycle must keep the command, expected failure and subsequent result.
+  Compilation or dependency failures do not count as functional reproduction.
 
-### 1. Serialización pura y vectores de conformidad
+### 1. Pure serialization and conformance vectors
 
-RED: añadir casos con salidas literales independientes de la implementación.
-La ruta actual del exportador local debe fallar para el contrato normalizado.
+RED: add cases with literal outputs independent of the implementation.
+The current local exporter path must fail for the normalized contract.
 
-| Entrada (escapes) | Salida normalizada |
+| Input (escapes) | Normalized output |
 | --- | --- |
 | `" A\r\n\tB  C \n"` | `"A B C"` |
 | `"A\rB\nC"` | `"A B C"` |
 | `"A\u00a0B\u2003C\u202fD\u3000E"` | `"A B C D E"` |
 | `"A\u0085B\u2028C\u2029D"` | `"A B C D"` |
 | `""` / `" \t\r\n\u00a0"` | `""` |
-| `"A\u200bB\ufeffC"` | idéntica; no son separadores del contrato |
-| `"árbol, 中文 e\u0301"` | idéntica; sin normalizar composición |
+| `"A\u200bB\ufeffC"` | identical; these are not contract separators |
+| `"árbol, 中文 e\u0301"` | identical; composition not normalized |
 
-Añadir cobertura de todo el conjunto whitespace fijado, incluyendo VT/FF,
-y controles negativos U+001C–U+001F para detectar sustituciones por semánticas
-distintas en Python. Para `preserve-text-v1`, todas las entradas son idénticas
-byte por byte. Verificar idempotencia como propiedad adicional, no único oráculo.
+Cover the entire fixed whitespace set, including VT/FF,
+and add negative controls U+001C–U+001F to detect substitutions via different
+semantics in Python. For `preserve-text-v1`, every input is identical
+byte for byte. Verify idempotence as an additional property, not the sole
+oracle.
 
-GREEN: función pequeña de serialización con selección validada; ID desconocido
-produce error. Integrarla en la escritura real de ambos exportadores.
-REFACTOR: centralizar cada implementación y consumir los mismos vectores
-con hash de fixture registrado. No recalcular los resultados esperados con
-`split_whitespace` dentro de los tests.
+GREEN: small serialization function with validated selection; an unknown ID
+produces an error. Integrate it into the actual writing of both exporters.
+REFACTOR: centralize each implementation and consume the same vectors
+with a recorded fixture hash. Do not recompute the expected results with
+`split_whitespace` inside the tests.
 
-### 2. Integración de los exportadores
+### 2. Exporter integration
 
-RED: ejecutar las rutas reales de escritura con un PDF válido de dos líneas;
-comparar archivos con bytes esperados y entre ambos exportadores para cada
-contrato. Usar PDFs de una página equivalentes a los slices que usa stats;
-no comparar su página 0 con otra página del exportador por jobs.
+RED: run the real write paths with a valid two-line PDF;
+compare files against expected bytes and between both exporters for each
+contract. Use single-page PDFs equivalent to the slices that stats uses;
+do not compare its page 0 against another page of the per-jobs exporter.
 
-Incluir texto vacío válido y error de extracción: ambos producen archivo vacío,
-pero solo el error incrementa fallos y conserva identificación de página.
-Comprobar nombres, población, configuración y contrato efectivos del informe.
-Los casos Unicode puros del ciclo 1 no dependen del soporte de fuentes del PDF.
+Include valid empty text and an extraction error: both produce an empty file,
+but only the error increments failures and preserves page identification.
+Check the report's names, population, configuration and effective contract.
+The pure Unicode cases from cycle 1 do not depend on PDF font support.
 
-GREEN: propagar la opción desde las CLI hasta la escritura y los informes.
-Probar el predeterminado histórico y la opción preservada. REFACTOR: evitar
-normalización duplicada; mantener intacta la evaluación aproximada de stats
-y las anotaciones originales del evaluador oficial.
+GREEN: propagate the option from the CLIs down to writing and reports.
+Test the historical default and the preserved option. REFACTOR: avoid
+duplicated normalization; leave the stats approximate evaluation and
+the official evaluator's original annotations intact.
 
-### 3. Manifiestos y compatibilidad
+### 3. Manifests and compatibility
 
-RED: añadir pruebas en `omnidocbench_gate_test.py` y
-`benchmark/scripts/test_release_oracle.py` de stats. Una pareja válida de
-resúmenes sellados debe rechazarse al variar solo serialización, configuración,
-dataset, evaluador, OCR, métrica o población. Reseñar y recalcular el sello en
-estos tests para que fallen por incompatibilidad, no por un hash roto.
+RED: add tests in `omnidocbench_gate_test.py` and
+stats' `benchmark/scripts/test_release_oracle.py`. A valid pair of sealed
+summaries must be rejected when only serialization, configuration,
+dataset, evaluator, OCR, metric or population varies. Re-seal and recompute the
+seal in these tests so they fail on incompatibility, not on a broken hash.
 
-También rechazar contrato ausente/desconocido, incluso si falta en ambos lados.
-Manipular bytes de predicción debe fallar en validación de integridad. Añadir
-caso positivo: implementaciones con hashes de fuente distintos y conformidad
-verificada pueden compararse bajo el mismo contrato; una versión candidata del
-extractor y sus predicciones pueden diferir de la base. No exigir igualdad de
-hashes de salida como condición general para comparar calidad.
+Also reject a missing/unknown contract, even if it is absent on both sides.
+Tampering with prediction bytes must fail integrity validation. Add a
+positive case: implementations with different source hashes and verified
+conformance can be compared under the same contract; a candidate version of the
+extractor and its predictions may differ from the base. Do not require output
+hash equality as a general condition for comparing quality.
 
-GREEN: versionar el esquema y distinguir:
+GREEN: version the schema and distinguish:
 
-- Identidad semántica: serialización y sus opciones, extracción efectiva,
-  dataset/anotaciones, evaluador/configuración efectiva, OCR, métrica y población.
-- Procedencia verificable: commit/estado de fuentes, hashes del exportador y
-  módulos de serialización, vectores, lockfile, toolchain y comandos reales.
-- Artefactos: hashes de predicciones finales por página y árbol, informe de
-  errores, resultados por página y resumen. Calcularlos después de transformar.
+- Semantic identity: serialization and its options, effective extraction,
+  dataset/annotations, evaluator/effective configuration, OCR, metric and
+  population.
+- Verifiable provenance: source commit/state, hashes of the exporter and
+  serialization modules, vectors, lockfile, toolchain and actual commands.
+- Artifacts: hashes of final predictions per page and of the tree, error
+  report, per-page results and summary. Compute them after transforming.
 
-Conservar las comprobaciones actuales de integridad/procedencia; no eliminar
-globalmente restricciones para permitir que dos herramientas sean compatibles.
-Configurar una identidad común explícita para texto y otra para orden, con
-huella de configuración que no dependa de las rutas absolutas de ejecución;
-guardar además el YAML exacto como evidencia.
+Keep the current integrity/provenance checks; do not remove constraints
+globally just to make two tools compatible.
+Configure one explicit common identity for text and another for order, with a
+configuration fingerprint that does not depend on absolute execution paths;
+also store the exact YAML as evidence.
 
-REFACTOR: validador común por flujo que use la identidad efectiva del informe,
-no valores predeterminados supuestos. Auditar la copia del harness: el gate
-actual archiva HEAD y copia solo `omnidocbench_export.rs`; si se añade un módulo
-auxiliar, copiarlo, identificarlo y probarlo también sobre la release antigua.
+REFACTOR: a common per-flow validator that uses the report's effective
+identity, not assumed defaults. Audit the harness copy: the current gate
+archives HEAD and copies only `omnidocbench_export.rs`; if a helper module
+is added, copy it, identify it and test it against the old release too.
 
-### 4. Compatibilidad histórica y evidencia completa local
+### 4. Historical compatibility and complete local evidence
 
-RED: prueba de comparación de árboles detecta archivo faltante/extra, mismos
-nombres con bytes distintos y distinto conjunto de errores. Separar dos ensayos:
+RED: the tree-comparison test detects a missing/extra file, same names with
+different bytes and a different error set. Separate two trials:
 
-1. **Histórico:** extractor 5.1.3 exacto y el contrato normalizado deben reproducir
-   las 981 predicciones de
+1. **Historical:** the exact 5.1.3 extractor and the normalized contract must
+   reproduce the 981 predictions from
    `../oxidize-stats/benchmark/results/releases/5.1.3/omnidocbench-v1-official/attempt-1/predictions`.
-   Registrar hashes antes/después del histórico para confirmar que no cambia.
-2. **Develop integrado:** ambos exportadores con el mismo SHA candidato y
-   configuración deben coincidir entre sí; no exigir igualdad con 5.1.3, porque
-   develop contiene cambios legítimos del extractor.
+   Record hashes before/after the historical run to confirm it does not change.
+2. **Integrated develop:** both exporters with the same candidate SHA and
+   configuration must match each other; do not require equality with 5.1.3,
+   because develop contains legitimate extractor changes.
 
-GREEN: generar en directorios nuevos y comparar nombre por nombre y byte por
-byte, incluidos archivos vacíos y errores. Si el histórico no se reproduce,
-diagnosticar versión, opciones, entradas y normalización; no reescribirlo. Una
-migración alternativa exige documento y artefactos nuevos con identidad propia.
-Los manifiestos antiguos sin contrato no se infieren automáticamente: generar
-un sidecar de procedencia y equivalencia comprobada que referencia sus hashes.
+GREEN: generate into new directories and compare name by name and byte by
+byte, including empty files and errors. If the historical output does not
+reproduce, diagnose version, options, inputs and normalization; do not rewrite
+it. An alternative migration requires a document and new artifacts with their
+own identity. Old manifests without a contract are not inferred automatically:
+generate a provenance and verified-equivalence sidecar that references their
+hashes.
 
-Ejecutar después OmniDocBench **localmente**, dataset
-`f5f559bddf50e36f7f9899d842d0006f13ce8afc`, evaluador
+Then run OmniDocBench **locally**, dataset
+`f5f559bddf50e36f7f9899d842d0006f13ce8afc`, evaluator
 `337cc26965893db3ef53ddc119a6d6bb5bde096f`, `end2end_eval / quick_match`, OCR
-apagado. Conservar las 981 predicciones, 921 páginas puntuables de texto y 780
-nativas, así como errores y fallbacks. Obtener artefactos de texto y orden por
-página. Registrar cualquier divergencia de scores aun con bytes idénticos;
-investigar configuración/runtime/timeouts sin descartar páginas ni recalibrar.
-No es necesario evaluar la variante preservada para cerrar si solo se ofrece
-como protocolo distinto sin atribuirle scores; si se evalúa, separar su identidad.
+disabled. Preserve the 981 predictions, 921 text-scorable pages and 780
+native ones, as well as errors and fallbacks. Obtain text and order artifacts
+per page. Record any score divergence even with identical bytes;
+investigate configuration/runtime/timeouts without discarding pages or
+recalibrating.
+Evaluating the preserved variant is not required to close if it is only
+offered as a distinct protocol without attributing scores to it; if it is
+evaluated, keep its identity separate.
 
-## Validación y entregables
+## Validation and deliverables
 
-Comandos focalizados previstos, desde el checkout de cada repositorio:
+Planned focused commands, from each repository's checkout:
 
 ```bash
 cargo test --locked -p oxidize-pdf --example omnidocbench_export
@@ -194,32 +202,32 @@ cargo fmt --check
 cargo clippy --locked -p oxidize-pdf --examples -- -D warnings
 ```
 
-En stats: pruebas Rust del binario `quality_oracle` con
-`--manifest-path benchmark/Cargo.toml`, y
+In stats: Rust tests for the `quality_oracle` binary with
+`--manifest-path benchmark/Cargo.toml`, and
 `python3 -m unittest discover -s benchmark/scripts -p 'test_release_oracle.py'`.
-Añadir el comando del harness de conformidad entre repositorios al implementar.
-Las pruebas ligeras pueden ejecutarse en CI; el corpus oficial completo se
-ejecuta exclusivamente en local para esta issue.
+Add the cross-repository conformance harness command when implementing.
+The light tests can run in CI; the full official corpus is
+run exclusively locally for this issue.
 
-Comprobar sensibilidad introduciendo temporalmente estas mutaciones: omitir
-normalización, usar `split_ascii_whitespace`, añadir LF final, ignorar el campo
-de serialización y omitir un archivo vacío. Cada una debe romper su prueba;
-retirarlas antes de la validación final.
+Check sensitivity by temporarily introducing these mutations: omit
+normalization, use `split_ascii_whitespace`, add a trailing LF, ignore the
+serialization field and omit an empty file. Each one must break its test;
+remove them before the final validation.
 
-Entregables: contrato documentado, vectores compartidos, exportadores e informes
-consistentes, validadores y pruebas negativas/positivas, manifiestos nuevos,
-informe local con equivalencia de 981 archivos y resultados oficiales por página.
-Actualizar la documentación del gate y de stats; conservar los informes
-históricos como evidencia fechada. Registrar cada estado y validación en TASKS.md.
+Deliverables: documented contract, shared vectors, consistent exporters and
+reports, validators and negative/positive tests, new manifests,
+a local report with equivalence of 981 files and official results per page.
+Update the gate and stats documentation; keep the historical
+reports as dated evidence. Record each state and validation in TASKS.md.
 
-Cierre de #620: ambos repositorios adoptan el contrato, pasan conformidad y
-rechazos, y están disponibles las evidencias históricas y oficiales locales.
-La implementación local aislada no basta para cerrar la issue. Dependencia
-externa: adopción en stats, responsable `bzsanti`; si no está disponible,
-registrar bloqueo con desbloqueo al disponer de su implementación validada.
-Mantener fuera de alcance #581, otros defectos del parser y cambios de baseline.
+Closing #620: both repositories adopt the contract, pass conformance and
+rejections, and the historical and official local evidence is available.
+The isolated local implementation alone is not enough to close the issue.
+External dependency: adoption in stats, owner `bzsanti`; if unavailable,
+record a block with unblocking once their validated implementation is
+available. Keep #581, other parser defects and baseline changes out of scope.
 
-Validación de este plan: lectura del código local y consulta remota de issue,
-backlog y SHA de develop; no se han ejecutado tests ni nuevos benchmarks.
-Siguiente acción exacta: preparar el checkout aislado de develop y ejecutar
-la reproducción y el primer RED del ciclo 1.
+Validation of this plan: reading local code and remote queries of the issue,
+backlog and develop SHA; no tests or new benchmarks have been run.
+Exact next action: prepare the isolated develop checkout and run
+the reproduction and the first RED of cycle 1.

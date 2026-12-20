@@ -1,55 +1,56 @@
-# #666 — MuPDF incorporado al flujo de validación
+# #666 — MuPDF incorporated into the validation flow
 
 Issue: #666 — test(text): build normative encoding and glyph-spacing contract batteries — https://github.com/bzsanti/oxidizePdf/issues/666
 
-Implementado un validador reproducible en tools/text_contracts/validate_readers.py,
-manifest de casos y requisitos fijados. Sin dependencia nueva de producto ni
-cambio de expectativas o correcciones Rust. #666 sigue abierta.
+A reproducible validator was implemented in tools/text_contracts/validate_readers.py,
+with a case manifest and fixed requirements. No new product dependency nor change
+of expectations or Rust fixes. #666 remains open.
 
-## Contrato
+## Contract
 
-MuPDF contrasta texto exacto; Poppler aporta una segunda lectura con excepciones
-acotadas y qpdf verifica estructura. Las expectativas proceden de ToUnicode
-explícito o del par normativo MacExpert/AGL, no de los lectores. Se fijan
-PyMuPDF 1.26.5 y MuPDF 1.26.10; se registran versiones Poppler/qpdf.
+MuPDF compares exact text; Poppler provides a second reading with bounded
+exceptions and qpdf verifies structure. The expectations come from explicit
+ToUnicode or from the normative MacExpert/AGL pair, not from the readers.
+PyMuPDF 1.26.5 and MuPDF 1.26.10 are pinned; Poppler/qpdf versions are recorded.
 
-Cada PDF tiene SHA256 y fuente de expectativa. El manifest inicial reutiliza
-14 PDFs durables de la investigación: nueve umbrales, cuatro mapas CID y uno
-MacExpert. No duplica sus programas de fuente ni depende de archivos /tmp.
-El contrato actual es una página/una línea: MuPDF añade LF y pdftotext LF+FF.
-Se comparan salidas completas, sin trim ni normalización Unicode.
+Each PDF has a SHA256 and an expectation source. The initial manifest reuses
+14 durable PDFs from the research: nine thresholds, four CID maps and one
+MacExpert. It does not duplicate their source programs nor depend on /tmp files.
+The current contract is one page/one line: MuPDF appends LF and pdftotext LF+FF.
+Full outputs are compared, without trim nor Unicode normalization.
 
-Los límites conocidos de Poppler exigen coincidencia exacta de versión, salida,
-aviso y exit code por caso. No basta reconocer el mensaje de aviso. Nunca
-permiten omitir o aprobar una discrepancia de MuPDF. Un lector ausente, versión
-MuPDF no revisada, fixture cambiado o fallo inesperado da exit 1 y un informe.
-No hay recalibración automática ni escritura de expectativas desde resultados.
+Poppler's known limitations require exact matching of version, output, warning
+and exit code per case. Recognizing the warning message is not enough. They
+never allow omitting or approving a MuPDF discrepancy. A missing reader, an
+unreviewed MuPDF version, a changed fixture or an unexpected failure gives
+exit 1 and a report. There is no automatic recalibration nor writing of
+expectations from results.
 
-## Validación TDD
+## TDD validation
 
-Primero, las pruebas del validador fallaron porque faltaba su implementación.
-Después, ocho pruebas pasan:
+First, the validator's tests failed because its implementation was missing.
+Then, eight tests pass:
 
-- Control real: pérdida conocida Poppler y salida exacta MuPDF.
-- Expectativa fi→fl: falla aunque Poppler coincida con su limitación conocida.
-- Hash de fixture alterado: falla antes de invocar lectores para ese caso.
-- Mismo aviso con texto inesperado: no queda cubierto por la excepción.
-- Diferente versión Poppler: no hereda la excepción histórica.
-- Fixture ausente: falla sin resultados de lectores para ese caso.
-- Herramienta requerida ausente: error, sin skip silencioso.
-- MuPDF de versión no revisada: error.
+- Real control: known Poppler loss and exact MuPDF output.
+- fi→fl expectation: fails even though Poppler matches its known limitation.
+- Altered fixture hash: fails before invoking readers for that case.
+- Same warning with unexpected text: not covered by the exception.
+- Different Poppler version: does not inherit the historical exception.
+- Missing fixture: fails without reader results for that case.
+- Required tool missing: error, no silent skip.
+- Unreviewed-version MuPDF: error.
 
-Ejecución completa con lectores reales: exit 0, 14 comparaciones MuPDF exactas,
-6 comparaciones Poppler exactas, 8 límites Poppler explícitos, 14 comprobaciones
-qpdf correctas. Cero discrepancias inesperadas. Esto no convierte las ocho
-limitaciones en acuerdos entre lectores ni valida toda la matriz del producto.
+Full run with real readers: exit 0, 14 exact MuPDF comparisons, 6 exact
+Poppler comparisons, 8 explicit Poppler limits, 14 correct qpdf checks. Zero
+unexpected discrepancies. This does not turn the eight limitations into
+reader agreements nor validate the whole product matrix.
 
-La CLI también se probó con expectativa mutada: exit 1; informe conserva
-mismatch de MuPDF y known_limitation de Poppler. Ejecutada sin la instalación
-MuPDF de /tmp: exit 1 e informe de dependencia ausente. No requiere ocultar
-warnings SWIG de Python; los avisos internos de MuPDF se registran por separado.
+The CLI was also tested with a mutated expectation: exit 1; the report keeps
+the MuPDF mismatch and the Poppler known_limitation. Run without the /tmp MuPDF
+installation: exit 1 and a missing-dependency report. It does not require hiding
+Python SWIG warnings; MuPDF's internal notices are recorded separately.
 
-## Reproducción
+## Reproduction
 
 ```sh
 PYTHONPATH=/tmp/issue666-pymupdf python3 tools/text_contracts/validate_readers.py \
@@ -58,16 +59,18 @@ PYTHONPATH=/tmp/issue666-pymupdf python3 -m unittest discover \
   -s tools/text_contracts/tests -v
 ```
 
-La instalación limpia y los comandos con entorno independiente se documentan
-en tools/text_contracts/README.md. La herramienta no instala ni descarga nada.
-Resultados y hashes en [evidencia](2026-10-01-issue-666-reader-validation-evidence/).
+The clean installation and the commands with an independent environment are
+documented in tools/text_contracts/README.md. The tool installs nor downloads
+nothing. Results and hashes in
+[evidence](2026-10-01-issue-666-reader-validation-evidence/).
 
-## Alcance pendiente
+## Pending scope
 
-La suite Rust permanece en 58 tests con los RED ya documentados. Estas ocho
-pruebas Python validan el nuevo flujo, no se suman como contratos PDF de producto.
-No se ha ejecutado de nuevo Rust porque no cambió, ni se ha integrado este flujo
-en CI mientras la matriz general sigue en construcción. Tampoco se declara
-completo el corpus, la comparación geométrica o la revisión de calidad final.
-Siguiente paso: usar este validador al añadir CMaps CJK, CIDFontType0 y vertical,
-ampliando explícitamente el schema cuando cambie el contrato de página/layout.
+The Rust suite remains at 58 tests with the already documented REDs. These
+eight Python tests validate the new flow, they are not added as product PDF
+contracts. Rust was not re-run because it did not change, nor has this flow
+been integrated into CI while the general matrix is still under construction.
+The corpus, the geometric comparison or the final quality review are also not
+declared complete. Next step: use this validator when adding CJK CMaps,
+CIDFontType0 and vertical writing, explicitly extending the schema when the
+page/layout contract changes.

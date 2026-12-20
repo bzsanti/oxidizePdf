@@ -1,84 +1,84 @@
-# #666 — discrepancia ToUnicode con Poppler resuelta
+# #666 — ToUnicode discrepancy with Poppler resolved
 
 Issue: #666 — test(text): build normative encoding and glyph-spacing contract batteries — https://github.com/bzsanti/oxidizePdf/issues/666
 
-Conclusión: los avisos y la pérdida de texto observados se explican por dos
-límites numéricos de Poppler 24.02.0. No requieren corregir los fixtures CID ni
-cambiar su expectativa. La extracción queda contrastada con MuPDF 1.26.10,
-accedido mediante PyMuPDF 1.26.5. No se amplió la matriz ni se modificó producción.
+Conclusion: the warnings and text loss observed are explained by two
+numeric limits of Poppler 24.02.0. They do not require correcting the CID fixtures nor
+changing their expectation. The extraction is contrasted with MuPDF 1.26.10,
+accessed through PyMuPDF 1.26.5. The matrix was not widened and production was not modified.
 
-## Causa concreta
+## Concrete cause
 
-El código oficial de la versión instalada configura la lectura de ToUnicode de
-fuentes CID con 16 bits en [GfxFont.cc, línea 1786](https://gitlab.freedesktop.org/poppler/poppler/-/blob/poppler-24.02.0/poppler/GfxFont.cc#L1786).
-El parser calcula por tanto un máximo 0xFFFF y emite el aviso al excederlo,
-pero continúa intentando almacenar el mapeo. Independientemente, el almacenamiento
-descarta códigos mayores que 0xFFFFFF. Ambas condiciones están en
-[CharCodeToUnicode.cc, líneas 298, 334 y 472](https://gitlab.freedesktop.org/poppler/poppler/-/blob/poppler-24.02.0/poppler/CharCodeToUnicode.cc#L298).
+The official code of the installed version configures the ToUnicode reading of
+CID fonts at 16 bits in [GfxFont.cc, line 1786](https://gitlab.freedesktop.org/poppler/poppler/-/blob/poppler-24.02.0/poppler/GfxFont.cc#L1786).
+The parser therefore computes a maximum of 0xFFFF and emits the warning when exceeding it,
+but keeps attempting to store the mapping. Independently, the storage
+discards codes greater than 0xFFFFFF. Both conditions are in
+[CharCodeToUnicode.cc, lines 298, 334 and 472](https://gitlab.freedesktop.org/poppler/poppler/-/blob/poppler-24.02.0/poppler/CharCodeToUnicode.cc#L298).
 
-En el fixture original, C00001 excede el primer límite pero no el segundo:
-avisa y conserva é. E0000001 excede ambos: avisa y descarta la secuencia fi.
-Resultado de Poppler: ABé en lugar de ABéfi. El mapa de glifos sí funciona, lo
-que explica que los rasters anteriores coincidieran a pesar del texto perdido.
-No es un problema de Unicode fuera del BMP: el destino perdido aquí es `fi`.
+In the original fixture, C00001 exceeds the first limit but not the second:
+it warns and keeps é. E0000001 exceeds both: it warns and discards the fi sequence.
+Poppler's result: ABé instead of ABéfi. The glyph map does work, which
+explains why the earlier rasters matched despite the lost text.
+It is not an out-of-BMP Unicode problem: the lost target here is `fi`.
 
-## Contraste normativo
+## Normative contrast
 
-PDF 32000-1:2008 §9.10.3 exige codespacerange consistente con Encoding y destinos
-UTF-16BE; el límite de un byte citado allí corresponde a fuentes simples. Estos
-fixtures son Type0 con CMaps propios. La especificación de CMaps admite códigos
-multibyte y describe rangos de tres y cuatro bytes; no justifica los límites
-numéricos anteriores. Referencias: [PDF 32000-1](https://developer.adobe.com/document-services/docs/assets/35e4369068f86065372c18787171a17e/PDF_ISO_32000-1.pdf)
-y [Adobe Technical Note 5014](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5014.CIDFont_Spec.pdf),
-§7 y apéndice A (página impresa 90 para rangos multibyte).
+PDF 32000-1:2008 §9.10.3 requires a codespacerange consistent with the Encoding and UTF-16BE
+targets; the one-byte limit quoted there corresponds to simple fonts. These
+fixtures are Type0 with their own CMaps. The CMaps specification admits
+multibyte codes and describes three- and four-byte ranges; it does not justify the
+numeric limits above. References: [PDF 32000-1](https://developer.adobe.com/document-services/docs/assets/35e4369068f86065372c18787171a17e/PDF_ISO_32000-1.pdf)
+and [Adobe Technical Note 5014](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5014.CIDFont_Spec.pdf),
+§7 and appendix A (printed page 90 for multibyte ranges).
 
-Los códigos fuente se mantienen dentro de sus codespaces, no solapados; las
-colecciones del Encoding y descendiente coinciden; CID/GID/ToUnicode conservan
-las asociaciones declaradas. No se encontró un error del fixture que explique
-los avisos. Esto resuelve la discrepancia concreta, no certifica todos los
-contratos PDF de la matriz.
+The source codes stay within their codespaces, without overlapping; the
+Encoding and descendant collections coincide; CID/GID/ToUnicode keep
+the declared associations. No fixture error explaining the warnings was
+found. This resolves the concrete discrepancy; it does not certify all the
+PDF contracts of the matrix.
 
-## Experimento mínimo
+## Minimal experiment
 
-Nueve PDFs derivados del mismo fixture, cada uno con un solo código, CID 17,
-GID 2 y destino ToUnicode `fi`. Se actualizan exclusivamente Encoding,
-ToUnicode y contenido de página; el lector independiente reescribe xref/longitudes.
-Todos pasan qpdf --check. Las salidas completas, incluidos saltos de línea y
-form-feed añadidos por las herramientas CLI, se conservan en JSON.
+Nine PDFs derived from the same fixture, each with a single code, CID 17,
+GID 2 and ToUnicode target `fi`. Only Encoding,
+ToUnicode and page content are updated; the independent reader rewrites the xref/lengths.
+All pass qpdf --check. The complete outputs, including line breaks and
+form feeds added by the CLI tools, are preserved in JSON.
 
-| Código fuente | Bytes | Poppler 24.02.0 | MuPDF 1.26.10 | oxidize base |
+| Source code | Bytes | Poppler 24.02.0 | MuPDF 1.26.10 | oxidize base |
 | --- | ---: | --- | --- | --- |
-| 41 | 1 | fi, sin aviso | fi | fi |
-| 0041 | 2 | fi, sin aviso | fi | fi |
-| 000041 | 3 | fi, sin aviso | fi | fi |
-| 00000041 | 4 | fi, sin aviso | fi | fi |
-| FFFF | 2 | fi, sin aviso | fi | fi |
-| 010000 | 3 | fi, con aviso | fi | fi |
-| FFFFFF | 3 | fi, con aviso | fi | fi |
-| 01000000 | 4 | sin texto, con aviso | fi | fi |
-| E0000001 | 4 | sin texto, con aviso | fi | fi |
+| 41 | 1 | fi, no warning | fi | fi |
+| 0041 | 2 | fi, no warning | fi | fi |
+| 000041 | 3 | fi, no warning | fi | fi |
+| 00000041 | 4 | fi, no warning | fi | fi |
+| FFFF | 2 | fi, no warning | fi | fi |
+| 010000 | 3 | fi, with warning | fi | fi |
+| FFFFFF | 3 | fi, with warning | fi | fi |
+| 01000000 | 4 | no text, with warning | fi | fi |
+| E0000001 | 4 | no text, with warning | fi | fi |
 
-Esto separa longitud de valor numérico y prueba ambos umbrales. Poppler devuelve
-exit 0 incluso cuando pierde texto: su código de salida no basta para validar.
-El probe Rust exige igualdad exacta con `fi` en los nueve PDFs y termina exit 0,
-sobre base 48d8b8f8bbf08b2976fd739e6c2462c9552a3cc6 sin cambios de producto.
+This separates length from numeric value and tests both thresholds. Poppler returns
+exit 0 even when it loses text: its exit code alone is not enough to validate.
+The Rust probe demands exact equality with `fi` on the nine PDFs and ends with exit 0,
+over base 48d8b8f8bbf08b2976fd739e6c2462c9552a3cc6 with no product changes.
 
-Además, MuPDF lee los cinco PDFs originales del incremento 5 sin avisos:
-cidchar/cidrange/Identity-H/GIDs intercambiados → ABéfi; MacExpert → ,.ﬁ.
-Esto confirma externamente tanto los códigos largos como U+FB01 sin la
-normalización de ligaduras observada en pdftotext.
+In addition, MuPDF reads the five original PDFs of increment 5 without warnings:
+cidchar/cidrange/Identity-H/swapped GIDs → ABéfi; MacExpert → ,.ﬁ.
+This externally confirms both the long codes and U+FB01 without the
+ligature normalization observed in pdftotext.
 
-## Decisión y evidencia
+## Decision and evidence
 
-Conservar los tests y expectativas. Para estos casos, Poppler se mantiene como
-contraste raster y como lector con un límite conocido; MuPDF aporta el contraste
-independiente de extracción. No generalizar la limitación a versiones distintas
-sin comprobarlas. No hay cambio de producto oxidize-pdf que realizar por esta
-discrepancia ni se crea una issue correctiva de producto por ella.
+Keep the tests and expectations. For these cases, Poppler remains as
+the raster contrast and as a reader with a known limit; MuPDF provides the
+independent extraction contrast. Do not generalize the limitation to other versions
+without checking them. There is no oxidize-pdf product change to make for this
+discrepancy, and no corrective product issue is created because of it.
 
-Evidencia: [directorio](2026-10-01-issue-666-poppler-evidence/), con versiones,
-resultados originales, nueve PDFs mínimos, generador, probe público Rust y
-hashes/URLs de las fuentes oficiales inspeccionadas. PyMuPDF se instaló solo en
-/tmp para esta investigación; no se añade dependencia al producto ni a cargo test.
-La suite permanente sigue en 58 tests, con sus RED previos. TASKS, plan y
-manifiesto quedan actualizados; el trabajo general continúa pendiente.
+Evidence: [directory](2026-10-01-issue-666-poppler-evidence/), with versions,
+original results, the nine minimal PDFs, the generator, the public Rust probe and
+the hashes/URLs of the official sources inspected. PyMuPDF was installed only in
+/tmp for this investigation; no dependency is added to the product nor to cargo test.
+The permanent suite stays at 58 tests, with its previous REDs. TASKS, plan and
+manifest are left updated; the general work remains pending.

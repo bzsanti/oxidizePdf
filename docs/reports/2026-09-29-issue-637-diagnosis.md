@@ -1,165 +1,165 @@
-# #637 — diagnóstico de cobertura y recuperación
+# #637 — coverage and recovery diagnosis
 
-Issue: [#637](https://github.com/bzsanti/oxidizePdf/issues/637), confirmada OPEN
-el 2026-09-29. Diagnóstico solicitado por el mantenedor antes de retomar #639.
-No cambios de producto, umbrales, baselines, PR ni publicación.
+Issue: [#637](https://github.com/bzsanti/oxidizePdf/issues/637), confirmed OPEN
+on 2026-09-29. Diagnosis requested by the maintainer before resuming #639.
+No product, threshold or baseline changes, no PR, no publication.
 
-## Resultado
+## Result
 
-Los rechazos de Flate están justificados como validación de integridad, pero
-el rechazo de toda la página/documento elimina también texto recuperable.
-No hay evidencia que justifique deshacer la verificación de checksum o aceptar
-recuperación silenciosa. Tampoco procede bajar automáticamente los gates.
+The Flate rejections are justified as integrity validation, but
+rejecting the whole page/document also eliminates recoverable text.
+There is no evidence justifying undoing the checksum verification or accepting
+silent recovery. Automatically lowering the gates is likewise not warranted.
 
-Recomendación: conservar la API estricta y añadir una vía **explícita de
-recuperación con resultado y diagnóstico estructurados**. El llamador debe
-poder distinguir íntegro, recuperado sin integridad verificada e incompleto;
-un stream agotado o vacío inválido sigue siendo un error, aunque otra parte
-del documento pueda recuperarse. El mantenedor autorizó esta vía el 2026-09-29 tras confirmar que la corrupción
-está en los PDFs de entrada, no introducida por oxidize-pdf. La implementación
-continúa en un clon sobre develop actualizado; este informe conserva el
-diagnóstico previo.
+Recommendation: keep the strict API and add an **explicit recovery
+path with a structured result and diagnostics**. The caller must be
+able to distinguish intact, recovered without verified integrity, and incomplete;
+an exhausted or invalid empty stream remains an error, even if another part
+of the document can be recovered. The maintainer authorized this path on 2026-09-29 after confirming the
+corruption is in the input PDFs, not introduced by oxidize-pdf. The implementation
+continues in a clone over current develop; this report keeps the
+prior diagnosis.
 
-## Comparación controlada
+## Controlled comparison
 
 - Base: `b76f7382186a704f74c1beb7c48037523ebee715`.
-- Candidato: esa misma base con los tres archivos de producto del WIP #637.
-  Sus SHA-256 coinciden con el informe del 28 de septiembre.
-- Dos binarios separados, compilados offline desde una copia en `/tmp`,
-  misma configuración default. Sonda por API pública; cada PDF se ejecuta en
-  un proceso con timeout de 60 s. Cuatro procesos concurrentes por pasada.
-- Se examinan los mismos 1.802 PDFs T3. Ambos parsean 1.761; ninguna sonda
-  termina con error de proceso o timeout en la primera comparación.
-- Primera pasada: base 1.613 extracciones, candidato 1.560, reproduciendo el
-  resultado anterior. **54 documentos pasan de éxito a error** y uno cambia
-  de error a éxito vacío por un comportamiento no determinista previo.
-- Los documentos que extraen en ambas versiones conservan la longitud de
-  texto. Esto no es una nueva comprobación de igualdad de bytes ni de orden.
-- Seis de los 54 éxitos anteriores ya tenían texto vacío. Los otros 48
-  tenían texto en alguna parte del documento.
+- Candidate: that same base with the three #637 WIP product files.
+  Their SHA-256 match the September 28 report.
+- Two separate binaries, compiled offline from a copy in `/tmp`,
+  same default configuration. Probe via public API; each PDF runs in
+  a process with a 60 s timeout. Four concurrent processes per pass.
+- The same 1.802 T3 PDFs are examined. Both parse 1.761; neither probe
+  ends with a process error or timeout in the first comparison.
+- First pass: base 1.613 extractions, candidate 1.560, reproducing the
+  previous result. **54 documents move from success to error** and one changes
+  from error to empty success due to prior non-deterministic behavior.
+- Documents that extract in both versions keep the text length. This is not a new
+  byte-equality or order check.
+- Six of the 54 former successes already had empty text. The other 48
+  had text somewhere in the document.
 
-Una segunda pasada completa da base 1.614 y candidato 1.559; el único archivo
-que cambia entre repeticiones es `qpdf_issue-99.pdf`. Los 54 rechazos se
-reproducen sin cambios en sus resultados.
+A second full pass gives base 1.614 and candidate 1.559; the only file
+that changes between repetitions is `qpdf_issue-99.pdf`. The 54 rejections
+reproduce with unchanged results.
 
-La cifra neta de cobertura no debe ocultar el caso no determinista descrito
-abajo. Los resultados completos por pasada y por documento están en
+The net coverage figure must not hide the non-deterministic case described
+below. Full per-pass and per-document results are in
 `2026-09-29-issue-637-diagnosis-evidence/`.
 
-## Qué contenido se pierde
+## What content is lost
 
-Se inspeccionan todas las páginas fallidas de esos 54 documentos:
+All failed pages of those 54 documents are inspected:
 
-- 129 páginas pasan de éxito a error. La base emitía 138.865 bytes UTF-8,
-  10.437 palabras de al menos cuatro letras; 117 páginas tenían texto.
-- Poppler termina con código 0 para las 129 páginas. Hay **8.430 ocurrencias
-  de palabras compartidas** con la base, distribuidas en 93 páginas de 26
-  documentos. La comparación usa min(multiplicidades), minúsculas y palabras
-  alfabéticas de cuatro o más caracteres. No mide corrección visual ni orden.
-- Las páginas afectadas de 45 documentos tenían texto en la base; en nueve
-  documentos eran vacías, aunque otras páginas podían tener contenido.
-- En `preserve_027613.pdf`, las once páginas rechazadas contenían 658 palabras
-  comparables, todas presentes en Poppler. El gran deterioro de la métrica
-  de orden a nivel de documento no equivale a miles de palabras físicamente
-  transpuestas: perder ocurrencias tempranas cambia el emparejamiento k-ésimo.
-- En 21 documentos, los Contents de la página se decodifican correctamente,
-  pero un Form con `/FlateDecode` y longitud cero provoca el error. qpdf
-  confirma un Form vacío en los 21. Por ejemplo, la página del fixture
-  `pdfium_FRC_10_8.2.2__T8.3_original_file.pdf` invoca `/F Do` (Form vacío)
-  antes de `/FFT0 Do` (Form válido con otros Forms). La base extrae 406 bytes;
-  el candidato rechaza la página. Poppler da texto vacío en este fixture:
-  no se presenta como corroboración independiente de esas palabras.
-- `qpdf_overlay-no-resources.pdf` pierde `Potato` por un Form vacío previo.
+- 129 pages move from success to error. The base emitted 138.865 UTF-8 bytes,
+  10.437 words of at least four letters; 117 pages had text.
+- Poppler finishes with code 0 for all 129 pages. There are **8.430 shared
+  word occurrences** with the base, spread over 93 pages in 26
+  documents. The comparison uses min(multiplicities), lowercase and alphabetic
+  words of four or more characters. It measures neither visual correctness nor order.
+- The affected pages of 45 documents had text in the base; in nine
+  documents they were empty, though other pages could have content.
+- In `preserve_027613.pdf`, the eleven rejected pages contained 658 comparable
+  words, all present in Poppler. The large deterioration of the document-level
+  order metric does not equate to thousands of physically transposed words:
+  losing early occurrences changes the k-th pairing.
+- In 21 documents, the page Contents decode correctly,
+  but a Form with `/FlateDecode` and zero length triggers the error. qpdf
+  confirms an empty Form in all 21. For example, the page of the fixture
+  `pdfium_FRC_10_8.2.2__T8.3_original_file.pdf` invokes `/F Do` (empty Form)
+  before `/FFT0 Do` (valid Form with other Forms). The base extracts 406 bytes;
+  the candidate rejects the page. Poppler yields empty text for this fixture:
+  it is not presented as independent corroboration of those words.
+- `qpdf_overlay-no-resources.pdf` loses `Potato` due to a preceding empty Form.
 
-## Integridad de los streams
+## Stream integrity
 
-Los 115 streams fallidos de Contents capturados en esta pasada se clasifican
-con Python zlib, independiente del decoder Rust:
+The 115 failed Contents streams captured in this pass are classified
+with Python zlib, independent of the Rust decoder:
 
-| Categoría | Streams |
+| Category | Streams |
 | --- | ---: |
-| Checksum incorrecto | 83 |
-| Cabecera o DEFLATE inválido | 27 |
-| Incompleto | 3 |
-| Cero bytes con filtro Flate | 2 |
-| Zlib completo válido | 0 |
+| Wrong checksum | 83 |
+| Invalid header or DEFLATE | 27 |
+| Incomplete | 3 |
+| Zero bytes with Flate filter | 2 |
+| Complete valid zlib | 0 |
 
-Estos 115 no incluyen los Forms vacíos; no son un inventario de todos los
-streams del corpus ni de los documentos que ya fallaban en la base.
+These 115 do not include the empty Forms; they are not an inventory of all
+streams in the corpus nor of the documents that already failed on the base.
 
-También se reexaminan los 107 streams del diagnóstico diferencial anterior:
+The 107 streams from the previous differential diagnosis are also re-examined:
 
-- 80 terminan al decodificar DEFLATE sin la cabecera zlib, pero ninguno tiene
-  checksum correcto. Los bytes recuperados son exactamente los que devolvía
-  la base, contrastados por SHA-256. No se pueden certificar como íntegros.
-- 24 fallan incluso con DEFLATE sin cabecera y tres quedan incompletos.
-- La base devolvía éxito con bytes en 105 y éxito vacío en dos.
-- qpdf devuelve los mismos bytes en 53 y un prefijo más corto en los otros
-  54 (recuperación de longitudes erróneas). **Ninguno de los 107 streams
-  extraídos por qpdf es zlib completo válido**. Por tanto, las diferencias
-  de delimitación observadas no explican estos rechazos como falsos positivos.
+- 80 finish when decoding DEFLATE without the zlib header, but none has
+  a correct checksum. The recovered bytes are exactly what the base returned,
+  contrasted by SHA-256. They cannot be certified as intact.
+- 24 fail even with headerless DEFLATE and three remain incomplete.
+- The base returned success with bytes in 105 and empty success in two.
+- qpdf returns the same bytes in 53 and a shorter prefix in the other
+  54 (recovery of wrong lengths). **None of the 107 streams
+  extracted by qpdf is complete valid zlib**. Therefore, the observed
+  delimitation differences do not explain these rejections as false positives.
 
-No se ensaya ni recomienda suprimir checksums en modo estricto. Alcanzar
-el final de DEFLATE no garantiza integridad cuando el checksum discrepa.
+Suppressing checksums in strict mode is neither tried nor recommended. Reaching
+the end of DEFLATE does not guarantee integrity when the checksum disagrees.
 
-## Incidencia previa: cobertura no determinista
+## Prior incident: non-deterministic coverage
 
-`qpdf_issue-99.pdf` alterna entre `Ok([])` con cero páginas y error de Contents
-con una página. Reproducción en 30 procesos independientes por versión:
+`qpdf_issue-99.pdf` alternates between `Ok([])` with zero pages and a Contents
+error with one page. Reproduction in 30 independent processes per version:
 
-- Base: 17 éxitos vacíos y 13 errores.
-- Candidato: 14 éxitos vacíos y 16 errores.
+- Base: 17 empty successes and 13 errors.
+- Candidate: 14 empty successes and 16 errors.
 
-qpdf tampoco reconstruye su Root. Las sondas del reader muestran que la
-recuperación puede devolver un diccionario Pages vacío; introducir lecturas
-adicionales cambia su resultado. No se ha aislado la causa interna exacta.
-La existencia en ambas versiones descarta atribuir este caso a #637.
-La diferencia inicial de +1 éxito no es una mejora del candidato.
+qpdf also fails to rebuild its Root. Reader probes show that the
+recovery can return an empty Pages dictionary; introducing additional
+reads changes its result. The exact internal cause has not been isolated.
+Its presence in both versions rules out attributing this case to #637.
+The initial +1 success difference is not a candidate improvement.
 
-Seguimiento bloqueado por falta de issue específica para esa recuperación
-estructural no determinista. Responsable de crear/vincular: mantenimiento /
-bzsanti. Desbloqueo: issue aplicable confirmada OPEN. No se modifica el
-parser estructural ni se recalibran métricas bajo ese hallazgo.
+Tracking blocked for lack of a specific issue for that non-deterministic
+structural recovery. Owner for creating/linking it: maintenance /
+bzsanti. Unblock: confirmed applicable issue OPEN. The structural
+parser is not modified and metrics are not recalibrated under that finding.
 
-## Opciones concretas para desbloquear #637
+## Concrete options to unblock #637
 
-1. **Recuperación explícita (recomendada).** Las APIs que solo devuelven bytes
-   conservan su contrato estricto. Una nueva API devuelve contenido y estado,
-   con errores por objeto/página. La extracción tolerante puede conservar
-   streams sanos y contenido recuperado, sin ocultar omisiones ni integridad
-   fallida. Mantener límites absolutos, ratio y límites del llamador; errores
-   de recursos nunca habilitan fallback. No usar heurísticas de predictores
-   como reparación de compresión. Medir por separado extracción íntegra y
-   recuperación en T3; comparar orden solo dentro del protocolo declarado.
-2. **Rechazo total.** Mantener el candidato actual y aceptar explícitamente
-   la pérdida de recuperación. Requiere aprobar un cambio de protocolo/gates
-   respaldado por la clasificación anterior. No bastaría sustituir 90% por
-   88%: hay que conservar controles de contenido, fallos y población evaluada,
-   y resolver el ruido de la incidencia estructural por separado.
+1. **Explicit recovery (recommended).** APIs that only return bytes
+   keep their strict contract. A new API returns content and status,
+   with per-object/page errors. Tolerant extraction can keep
+   healthy streams and recovered content, without hiding omissions or failed
+   integrity. Keep absolute limits, ratio and caller limits; resource
+   errors never enable fallback. Do not use predictor heuristics
+   as compression repair. Measure intact extraction and
+   recovery separately in T3; compare order only within the declared protocol.
+2. **Total rejection.** Keep the current candidate and explicitly accept
+   the loss of recovery. Requires approving a protocol/gates change
+   backed by the classification above. Substituting 90% with
+   88% would not suffice: content, failure and evaluated-population controls
+   must be kept, and the structural-incident noise resolved separately.
 
-Para la primera opción, el cierre verificable exige RED/GREEN de corrupto,
-truncado, checksum, vacío legítimo, límite/ratio y Forms mixtos; diagnóstico
-observable en el consumidor; ningún éxito completo cuando hubo recuperación;
-corpus bajo ambos contratos, QR completo y validación contra develop actual
-(que ya incluye #638) antes del PR. Este diagnóstico no implementa esa API
-ni da por aprobada una recalibración.
+For the first option, verifiable closing requires RED/GREEN of corrupt,
+truncated, checksum, legitimate empty, limit/ratio and mixed Forms; observable
+diagnostics in the consumer; no complete success when recovery occurred;
+corpus under both contracts, full QR and validation against current develop
+(which already includes #638) before the PR. This diagnosis does not implement
+that API nor take any recalibration as approved.
 
-## Evidencia y reproducción
+## Evidence and reproduction
 
-El directorio contiguo contiene resultados por PDF, páginas, streams, Forms,
-verificación qpdf/zlib, repeticiones del caso inestable y fuentes de sondas.
-`probe.rs` se compila como ejemplo `diagnose637` con
-`cargo build --locked --offline -p oxidize-pdf --example diagnose637` en una
-copia aislada. Guardar el binario de cada variante antes de recompilar;
-actualizar los mtimes al copiar fuentes o usar targets separados. Los
-scripts registran las rutas locales exactas usadas en esta sesión.
+The adjacent directory contains per-PDF results, pages, streams, Forms,
+qpdf/zlib verification, repetitions of the unstable case, and probe sources.
+`probe.rs` compiles as the `diagnose637` example with
+`cargo build --locked --offline -p oxidize-pdf --example diagnose637` in an
+isolated copy. Save each variant's binary before recompiling;
+update the mtimes when copying sources or use separate targets. The
+scripts record the exact local paths used in this session.
 
-`coverage_runner.py BINARIO SALIDA.jsonl` reproduce la pasada de cobertura.
-La sonda acepta `PDF DIRECTORIO failed` para capturar páginas fallidas y
-`PDF DIRECTORIO 0,1,2` para contrastar esas páginas en la base.
-Los bytes crudos/textos auxiliares permanecen en
-`/tmp/issue-637-details-20260929`; sus hashes y resultados son durables.
+`coverage_runner.py BINARIO SALIDA.jsonl` reproduces the coverage pass.
+The probe accepts `PDF DIRECTORIO failed` to capture failed pages and
+`PDF DIRECTORIO 0,1,2` to contrast those pages on the base.
+Raw bytes/auxiliary texts remain in
+`/tmp/issue-637-details-20260929`; their hashes and results are durable.
 
-No se ha repetido la suite completa de producto ni los gates de orden:
-el código del repositorio no cambió. Los números de orden del informe del
-28 siguen siendo evidencia anterior, no una nueva ejecución de hoy.
+The full product suite and the order gates were not re-run:
+the repository code did not change. The order figures from the
+September 28 report remain prior evidence, not a new run from today.

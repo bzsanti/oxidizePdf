@@ -1,59 +1,32 @@
-# #670 — fallo de integración en la política de CR
+# #670 — integration failure in the CR policy
 
-## Resumen ejecutivo
+## Executive summary
 
-Ubuntu falló en tres pruebas de issue_476_carriage_return_policy_test.rs.
-La validación focalizada anterior omitió esta suite. El fixture asignaba
-semántica de CR/LF a 0x0D/0x0A de WinAnsi, que el oráculo independiente ya
-registraba como indefinidos. La corrección normativa de #668 recupera esos
-códigos como U+FFFD; la política de CR actúa después de decodificar Unicode.
+Ubuntu failed three tests in issue_476_carriage_return_policy_test.rs. The prior focused validation omitted this suite. The fixture assigned CR/LF semantics to WinAnsi 0x0D/0x0A, which the independent oracle already recorded as undefined. The normative correction of #668 recovers those codes as U+FFFD; the CR policy acts after Unicode decoding.
 
-Se corrige únicamente el fixture: declara ASCII y CR/LF mediante ToUnicode.
-Las tres aserciones originales se conservan. Dos controles nuevos prueban
-NormalizeLineEnding y el caso sin ToUnicode, donde todas las políticas deben
-conservar U+FFFD. No cambian tablas, expectativas normativas ni producto.
+Only the fixture is fixed: it declares ASCII and CR/LF via ToUnicode. The three original assertions are kept. Two new controls test NormalizeLineEnding and the case without ToUnicode, where every policy must keep U+FFFD. Tables, normative expectations and product do not change.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-RED local: 1 PASS/3 FAIL, mismas aserciones y salidas que Ubuntu. GREEN:
-6/6 pruebas de CR y 29/29 contratos de codificación. El control sin ToUnicode
-activa el mismo PDF sin asociar el CMap; detectaría que se volvieran a tratar
-los bytes indefinidos como controles. Las salidas de Remove, ReplaceWithSpace
-y NormalizeLineEnding son distintas y comprobadas exactamente.
+Local RED: 1 PASS/3 FAIL, the same assertions and outputs as Ubuntu. GREEN: 6/6 CR tests and 29/29 encoding contracts. The control without ToUnicode activates the same PDF without associating the CMap; it would detect undefined bytes being treated as controls again. The Remove, ReplaceWithSpace and NormalizeLineEnding outputs are distinct and checked exactly.
 
-La batería ampliada selecciona todos los targets de integración versionados
-con internal-testing, además de la biblioteca. Excluye los tests no versionados
-de otros bloques pendientes de #666. El helper local preexistente solo añade
-una función no utilizada por estos targets; no se mezcla en el commit.
-Resultado de integración final: 375 targets y biblioteca, 9766 PASS,
-cero fallos, 47 omitidas; exit 0. Doctests: 220 PASS/24 omitidos.
-Clippy y formato pasan. La corrección está publicada como a8b595e; la nueva CI
-remota sigue en curso, sin fallos a última consulta.
+The expanded battery selects all versioned integration targets with internal-testing, plus the library. It excludes the unversioned tests of other pending #666 blocks. The pre-existing local helper only adds one function unused by these targets; it is not mixed into the commit. Final integration result: 375 targets and library, 9766 PASS, zero failures, 47 skipped; exit 0. Doctests: 220 PASS/24 skipped. Clippy and format pass. The fix is published as a8b595e; the new remote CI is still running, no failures at last check.
 
-## Hallazgos
+## Findings
 
-1. El fixture antiguo mezclaba decodificación de glifos con normalización de
-   texto Unicode. Corregido mediante ToUnicode explícito, manteniendo las
-   aserciones de política y añadiendo el control negativo de bytes indefinidos.
-2. La validación anterior del PR omitió la suite #476. Se amplía a todos los
-   targets de integración versionados para registrar por separado su resultado completo.
+1. The old fixture mixed glyph decoding with Unicode text normalization. Fixed via explicit ToUnicode, keeping the policy assertions and adding the negative undefined-bytes control.
+2. The PR's earlier validation omitted the #476 suite. It is expanded to all versioned integration targets to record their full result separately.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-93/100, seis tests, un archivo. Se inspeccionaron las alertas de constantes
-esperadas y de ausencia de llamadas a producto: las constantes son los
-resultados del contrato y el helper llama PdfReader/PdfDocument/TextExtractor
-reales. No se sustituyen las expectativas por cálculos del producto.
+93/100, six tests, one file. The expected-constants and missing-product-calls alerts were inspected: the constants are the contract results and the helper calls the real PdfReader/PdfDocument/TextExtractor. Expectations are not replaced with product computations.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-No security issues found. Cambio de fixture y tests; sin código de producto,
-FFI, unsafe o dependencias nuevas.
+No security issues found. Fixture and tests change; no product code, FFI, unsafe or new dependencies.
 
-## Métricas
+## Metrics
 
-Un archivo Rust revisado; dos hallazgos, fixture corregido y ampliación de
-validación completa con exit 0. Evidencia en 2026-10-01-pr-670-ci-fix-evidence/.
-Pendiente: nueva CI remota. Hook y publicación completados.
+One Rust file reviewed; two findings, fixture fixed, and full validation expanded with exit 0. Evidence in 2026-10-01-pr-670-ci-fix-evidence/. Pending: new remote CI. Hook and publication completed.
 
-Skill: [quality-review](/home/santi/.codex/skills/quality-review/SKILL.md).
+Skill: [quality-review](~/.codex/skills/quality-review/SKILL.md).
