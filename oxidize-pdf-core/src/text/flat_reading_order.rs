@@ -70,6 +70,10 @@ pub(crate) struct CutConfig {
     /// Vertical section-break significance, in multiples of the median glyph
     /// size.
     pub vertical_k: f64,
+    /// Band join tolerance, in multiples of the smaller box height (the leaf
+    /// rule of §5.4, #899). Same calibration-deferral policy as the two cut
+    /// thresholds; [`BAND_TOLERANCE_FACTOR`] is the calibrated default.
+    pub band_k: f64,
 }
 
 /// Order line-group boxes and return a permutation of `0..boxes.len()`.
@@ -106,7 +110,7 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
         return;
     }
     let Some(scale) = median_font_size(boxes, indices) else {
-        emit_leaf(boxes, indices, order);
+        emit_leaf(boxes, indices, cfg, order);
         return;
     };
 
@@ -121,7 +125,7 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
         (Some(_), None) => true,
         (None, Some(_)) => false,
         (None, None) => {
-            emit_leaf(boxes, indices, order);
+            emit_leaf(boxes, indices, cfg, order);
             return;
         }
     };
@@ -135,7 +139,7 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
         // to a leaf. This makes termination unconditional, independent of any
         // geometric precondition on untrusted input.
         if left.is_empty() || right.is_empty() {
-            emit_leaf(boxes, indices, order);
+            emit_leaf(boxes, indices, cfg, order);
             return;
         }
         // Left column before right column.
@@ -144,7 +148,7 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
     } else {
         let (top, bottom) = partition_y(boxes, indices, section.unwrap().split);
         if top.is_empty() || bottom.is_empty() {
-            emit_leaf(boxes, indices, order);
+            emit_leaf(boxes, indices, cfg, order);
             return;
         }
         // Higher-on-the-page section before lower.
@@ -153,14 +157,17 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
     }
 }
 
-/// Band join tolerance, as a factor of the smaller box height. The number is
-/// borrowed from the positioned path's line-grouping tolerance
-/// (`merge_into_lines` in `extraction.rs`): the same `0.2` factor, a different
-/// comparison shape. Bands widen a one-sided interval-overlap test against a
-/// growing band top; the positioned path anchors to the line head and compares
-/// absolute baseline distance. Recalibrating one does not move the other, and
-/// neither is tested by the other's suite.
-const BAND_TOLERANCE_FACTOR: f64 = 0.2;
+/// Band join tolerance, as a factor of the smaller box height: the calibrated
+/// default for [`CutConfig::band_k`]. The number is borrowed from the
+/// positioned path's line-grouping tolerance (`merge_into_lines` in
+/// `extraction.rs`): the same `0.2` factor, a different comparison shape. The
+/// band join widens a one-sided interval-overlap test against a growing band
+/// top; the positioned path anchors to the line head and compares absolute
+/// baseline distance. Recalibrating one does not move the other, and neither
+/// is tested by the other's suite. For equal-size groups the join threshold
+/// follows directly: consecutive bands appear only when the bottom-edge pitch
+/// exceeds 1.2x the box height.
+pub(crate) const BAND_TOLERANCE_FACTOR: f64 = 0.2;
 
 /// One horizontal band of a leaf: the merged vertical interval and the
 /// indices of the boxes that joined it, in sweep order.
@@ -174,10 +181,9 @@ struct Band {
 /// `None` when any box lacks a finite, non-inverted Y interval (the guards of
 /// §5.5: a degenerate leaf must fall back to pure stream order). The ascending
 /// sweep merges touching or overlapping intervals: box `b` joins the current
-/// band when `b.min_y` reaches the band top within
-/// [`BAND_TOLERANCE_FACTOR`] of the smaller height; band tops grow as boxes
-/// join.
-fn leaf_bands(boxes: &[OrderBox], indices: &[usize]) -> Option<Vec<Band>> {
+/// band when `b.min_y` reaches the band top within [`CutConfig::band_k`] of
+/// the smaller height; band tops grow as boxes join.
+fn leaf_bands(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig) -> Option<Vec<Band>> {
     if indices.iter().any(|&i| {
         let b = &boxes[i];
         !(b.min_y.is_finite() && b.max_y.is_finite() && b.min_y <= b.max_y)
@@ -190,7 +196,7 @@ fn leaf_bands(boxes: &[OrderBox], indices: &[usize]) -> Option<Vec<Band>> {
     for i in by_bottom {
         let b = &boxes[i];
         if let Some(band) = bands.last_mut().filter(|band| {
-            let tol = BAND_TOLERANCE_FACTOR * (b.max_y - b.min_y).min(band.top - band.bottom);
+            let tol = cfg.band_k * (b.max_y - b.min_y).min(band.top - band.bottom);
             b.min_y <= band.top + tol
         }) {
             band.top = band.top.max(b.max_y);
@@ -210,8 +216,8 @@ fn leaf_bands(boxes: &[OrderBox], indices: &[usize]) -> Option<Vec<Band>> {
 /// (see [`leaf_bands`]) and the bands are emitted top-to-bottom. Within a band,
 /// content-stream order stands. Degenerate leaves (a non-finite or inverted Y
 /// interval) fall back to pure stream order so the guards of §5.5 keep holding.
-fn emit_leaf(boxes: &[OrderBox], indices: &[usize], order: &mut Vec<usize>) {
-    let Some(bands) = leaf_bands(boxes, indices) else {
+fn emit_leaf(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: &mut Vec<usize>) {
+    let Some(bands) = leaf_bands(boxes, indices, cfg) else {
         let mut leaf = indices.to_vec();
         leaf.sort_unstable();
         order.extend(leaf);

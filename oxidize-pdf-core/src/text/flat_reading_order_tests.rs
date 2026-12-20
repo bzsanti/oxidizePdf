@@ -19,6 +19,7 @@ fn cfg() -> CutConfig {
     CutConfig {
         horizontal_k: 1.0,
         vertical_k: 1.5,
+        band_k: super::flat_reading_order::BAND_TOLERANCE_FACTOR,
     }
 }
 
@@ -99,7 +100,7 @@ fn horizontal_threshold_degrades_on_both_sides() {
     let split = cfg();
     let no_split = CutConfig {
         horizontal_k: 3.0,
-        vertical_k: 1.5,
+        ..cfg()
     };
     assert_eq!(
         reading_order(&boxes, &split),
@@ -128,8 +129,8 @@ fn stacked_leaf_orders_top_to_bottom_regardless_of_vertical_k() {
     ];
     let split = cfg();
     let no_split = CutConfig {
-        horizontal_k: 1.0,
         vertical_k: 6.0,
+        ..cfg()
     };
     assert_eq!(
         reading_order(&boxes, &split),
@@ -207,6 +208,25 @@ fn band_tolerance_window_brackets_join_and_split() {
         vec![1, 0],
         "gap 4.5 > tol 2: two bands, top band first"
     );
+}
+
+/// #899 QR2 finding 5: the band tolerance is a calibration knob, not a welded
+/// constant. The 4.5 pt split above is decided by the default `band_k` (0.2,
+/// tol 2.0); raising the knob to 0.5 (tol 5.0) must join the pair into one
+/// band and keep stream order. Same region, no cut fires (ratio 0.45 <
+/// `vertical_k`), so the only thing that changed is the knob.
+#[test]
+fn band_knob_moves_the_window() {
+    let boxes = vec![
+        line(50.0, 640.0, 200.0, 10.0), // lower box (0)
+        line(50.0, 654.5, 200.0, 10.0), // 4.5 pt above (1): default splits
+    ];
+    let infl = CutConfig {
+        band_k: 0.5,
+        ..cfg()
+    };
+    assert_eq!(reading_order(&boxes, &cfg()), vec![1, 0]);
+    assert_eq!(reading_order(&boxes, &infl), vec![0, 1]);
 }
 
 /// #899 review finding 10: the Y-cut keeps teeth independent of the band

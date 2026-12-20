@@ -4659,6 +4659,7 @@ const SAME_LINE_EPS: f64 = 1e-6;
 const READING_ORDER_CFG: flat_reading_order::CutConfig = flat_reading_order::CutConfig {
     horizontal_k: 1.0,
     vertical_k: 1.5,
+    band_k: flat_reading_order::BAND_TOLERANCE_FACTOR,
 };
 
 /// Fallback forward pen jump, in em, when font space metrics are unavailable.
