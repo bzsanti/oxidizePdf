@@ -181,12 +181,14 @@ fn band_members_sort_to_stream_order_not_sweep_order() {
     assert_eq!(reading_order(&boxes, &cfg()), vec![3, 0, 1, 2]);
 }
 
-/// #899 review finding 6: bracket the [`BAND_TOLERANCE_FACTOR`] window with
-/// two boxes 10 pt tall (tol = 0.2 * 10 = 2 pt). A 1.5 pt gap joins the band
-/// only inside the window; a 4.5 pt gap splits only outside it. Shrinking the
-/// factor to 0.0 fails the join case; inflating it past 0.45 fails the split
-/// case. Both gaps (ratios 0.15 / 0.45) stay under `vertical_k`, so neither
-/// fixture takes the cut path and both exercise the band join directly.
+/// #899 review finding 6: bracket the [`CutConfig::band_k`] window with
+/// two boxes 10 pt tall (default band_k 0.2, tol 2.0 pt). The join test is
+/// inclusive, so the pair pins the surviving factor window to [0.15, 0.45):
+/// a 1.5 pt gap joins only for band_k >= 0.15 (shrinking below fails here),
+/// and a 4.5 pt gap splits only for band_k < 0.45 (reaching 0.45 already
+/// joins, failing the split assert). Both gaps (ratios 0.15 / 0.45) stay
+/// under `vertical_k`, so neither fixture takes the cut path and both
+/// exercise the band join directly.
 #[test]
 fn band_tolerance_window_brackets_join_and_split() {
     let joins = vec![

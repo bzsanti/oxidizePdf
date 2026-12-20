@@ -21,13 +21,17 @@
 //!   order preserved within each band. A stream already emitted line-by-line
 //!   comes back unchanged (the identity case that keeps the permutation
 //!   byte-preserving for the caller, §5.2). A shuffled single-column stream
-//!   recovers visual order only when line groups are separated beyond 1.2x
-//!   the font height; ordinary prose leading chains the groups into a single
-//!   band and stream order stands (#899, [`BAND_TOLERANCE_FACTOR`]). The
-//!   probe measured a fully geometric leaf as worse on the corpus (−13% vs
-//!   −17%); band ordering only diverges from the stream between vertically
-//!   stacked bands, never inside a shared band, so column interleave the cut
-//!   could not split and that shares bands stays untouched.
+//!   recovers visual order only when consecutive groups are separated by a
+//!   vertical gap past [`CutConfig::band_k`] times the smaller of the joining
+//!   heights; for equal-size groups that is a bottom-edge pitch above 1.2x
+//!   the box height at the 0.2 default, and text at leading below it chains
+//!   into a single band with stream order standing (#899). The probe on the
+//!   then-current corpus measured the stream leaf better than a fully
+//!   geometric leaf (−17% vs −13% misplaced rate; figures recorded in
+//!   `research/issue-899-reading-order` at `b6df72e7`); band ordering only
+//!   diverges from the stream between vertically stacked bands, never inside
+//!   a shared band, so column interleave the cut could not split and that
+//!   shares bands stays untouched.
 
 /// A box the flat-path orderer permutes: one per line group (§5.1).
 ///
@@ -35,10 +39,12 @@
 /// (§5.3), so the orderer never looks at rotation itself. PDF convention: `y`
 /// grows upward, `min_y` is the bottom edge and `max_y` the top edge.
 ///
-/// The flat path builds each box as a font-sized line-group interval
-/// `[y, y + font_size]` (`record_line_group` in `extraction.rs`); that is the
-/// caller-side invariant that makes the band tolerance in [`emit_leaf`] mean
-/// "a fifth of a line".
+/// Caller shape: `record_line_group` builds each text run as a font-sized
+/// interval `[y, y + font_size]` and the group box is the union of its runs'
+/// intervals, so a single-run (or single-baseline) group is font-sized while a
+/// merged group can be taller. The band tolerance in [`leaf_bands`] reads
+/// against the smaller of the two joining heights, i.e. "a fifth of a line"
+/// holds exactly for the uniform case.
 ///
 /// A well-formed box has `min_x <= max_x` and `min_y <= max_y`. An inverted box
 /// (e.g. from a negative-scale CTM upstream) is not rejected: the orderer

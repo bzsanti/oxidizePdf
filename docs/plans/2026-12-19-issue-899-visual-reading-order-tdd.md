@@ -5,6 +5,12 @@ https://github.com/bzsanti/oxidizePdf/issues/899
 Rama de repro: `research/issue-899-reading-order` (`b6df72e7`), test
 `oxidize-pdf-core/tests/issue_899_reading_order_shuffled_test.rs`.
 
+> Nota (QR de #936, hallazgo 7): todas las referencias `archivo:línea` de este
+> documento son de la revisión diagnosticada (`develop` `57cf669a`, pre-#932).
+> Tras el refactor `680a2452` los símbolos citados se han movido (por ejemplo
+> `emit_leaf` vive ahora más abajo en `flat_reading_order.rs`); buscar por
+> nombre, no por número de línea.
+
 ## Diagnóstico verificado sobre develop (`57cf669a`)
 
 El modo opt-in `TextExtractor::with_reading_order(true)` no recupera orden

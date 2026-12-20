@@ -11,15 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `TextExtractor::with_reading_order(true)` recovers visual top-to-bottom
-  order for a single-column content stream emitted shuffled when the line
-  groups are separated beyond 1.2x the font height (#899): a leaf the
-  scale-relative XY-cut cannot split is grouped into horizontal bands
-  (interval-overlap join widened by `0.2 · min(height)`, the same factor the
-  positioned path's line grouping uses but a different comparison shape: a
-  one-sided overlap against a growing band top, not head-anchored baseline
-  distance) and the bands are emitted top-to-bottom, with content-stream
-  order preserved inside each band. Groups at ordinary prose leading chain
-  into one band and keep stream order. Streams already emitted in visual
+  order for a single-column content stream emitted shuffled when the gap
+  between consecutive line groups exceeds the band tolerance (0.2 times the
+  smaller joining height; a bottom-edge pitch above 1.2x box height for
+  equal-size groups) (#899): a leaf the scale-relative XY-cut cannot split is
+  grouped into horizontal bands (interval-overlap join widened by that
+  tolerance, the same factor the positioned path's line grouping uses but a
+  different comparison shape: a one-sided overlap against a growing band top,
+  not head-anchored baseline distance) and the bands are emitted
+  top-to-bottom, with content-stream order preserved inside each band. This
+  changes the output of an already-shipped opt-in flag: releases through
+  5.9.0 read such leaves in stream order. Streams already emitted in visual
   order keep the byte-identical identity result (§5.2); degenerate leaves
   (non-finite or inverted Y) degrade to stream order; column interleave the
   cut could not split shares bands and stays in stream order, while side
