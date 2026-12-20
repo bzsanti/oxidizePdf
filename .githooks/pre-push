@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Local, sub-second enforcement of the public-repo content rules. Nothing here needs a
+# GitHub Actions runner: these are regex scans over tracked text that finish in seconds,
+# so they belong BEFORE the push, not in a per-PR CI job.
+#   --english  : full-tree Spanish-prose scan (the repo is English-only).
+#   content    : changed-file boundary checks (client data, machine paths, secrets,
+#                bulk blobs, run-output drops) vs origin/develop.
+# A weekly scheduled copy runs on CI as a backstop for pushes made from clones that
+# never opted in:  git config core.hooksPath .githooks
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+python3 scripts/test_docs_hygiene.py -q
+python3 scripts/check_docs_hygiene.py HEAD --english
+if git rev-parse --verify -q origin/develop >/dev/null; then
+    python3 scripts/check_docs_hygiene.py origin/develop
+fi
+echo "pre-push hygiene: clean"

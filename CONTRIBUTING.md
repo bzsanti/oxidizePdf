@@ -69,25 +69,29 @@ Thank you for your interest in contributing to oxidizePdf! This document provide
    - Add examples for new features
    - Update CHANGELOG.md for significant changes
 
-### Pre-commit Validation
+### Pre-push Validation
 
-**Automated Pre-commit Hook** (Recommended)
+**Automated Hooks** (recommended)
 
-The project includes a pre-commit hook that automatically validates your changes:
+The tracked `.githooks/` directory holds the repository hooks. Activate them per clone:
 
 ```bash
-# Install the hook (one-time setup)
+# Install the hooks (one-time setup)
 ./scripts/install-hooks.sh
 ```
 
-The hook will check:
-1. ✅ No backup files (*.backup, *_old.rs)
-2. ✅ Code formatting (cargo fmt)
-3. ✅ Clippy lints (including performance checks from Sprint 2)
-4. ✅ Library build success
-5. ✅ Library tests passing
+The `pre-push` hook runs sub-second text scans so violations die before they ever
+cost a CI minute:
 
-**Manual Validation** (if hook disabled):
+1. ✅ Hygiene checker contract tests
+2. ✅ English-only prose across the whole tree (public repository policy)
+3. ✅ Content boundaries on changed files: no client data, no local machine paths,
+   no credential-shaped values, no oversized blobs, no run-output drops in `docs/reports/`
+
+Code quality checks (`cargo fmt`, Clippy, tests) are **manual** — the old documented
+pre-commit hook never had a tracked source and did not exist on fresh clones:
+
+**Manual Validation**:
 
 ```bash
 # 1. Format code

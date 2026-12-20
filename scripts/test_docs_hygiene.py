@@ -23,11 +23,14 @@ SPEC.loader.exec_module(checker)
 
 
 class FindingsTest(unittest.TestCase):
-    def check(self, name: str, content: bytes) -> list[str]:
+    def check(self, name: str, content: bytes, scope: str = "content", base=None) -> list[str]:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / name
             path.write_bytes(content)
-            return checker.findings(path)
+            return checker.findings(path, scope=scope, base_files=base)
+
+    def spanish(self, name: str, content: bytes) -> list[str]:
+        return self.check(name, content, scope="language")
 
     def test_clean_document_passes(self):
         text = b"# Bounded decoding\n\nAdds CCITT Group 4 support (#882).\n"
@@ -92,6 +95,67 @@ class FindingsTest(unittest.TestCase):
             is None
         )
         self.assertFalse(checker.RUN_DROP.match("docs/reports/2026-12-16-issue-642-security-review.md"))
+
+    def test_spanish_prose_in_markdown_is_reported(self):
+        problems = self.spanish("plan.md", "# Plan TDD — decodificación completa\n".encode())
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Spanish prose", problems[0])
+
+    def test_english_prose_passes(self):
+        text = b"## Findings\n\nThe band join widens a one-sided overlap test.\n"
+        self.assertEqual(self.spanish("review.md", text), [])
+
+    def test_spanish_comment_in_rust_is_reported(self):
+        text = "/// Ensambla una página con un Form XObject.\n".encode()
+        problems = self.spanish("widget.rs", text)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Spanish prose", problems[0])
+
+    def test_spanish_string_literal_in_rust_is_data_not_violation(self):
+        # Invoice-detection keywords and Latin-1 tables are product data: they stay.
+        text = (
+            'let needles = ["número", "total"]; // invoice keywords\n'
+            'let latin1 = "¡¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅ";\n'
+        ).encode()
+        self.assertEqual(self.spanish("patterns.rs", text), [])
+
+    def test_single_cited_token_is_not_spanish_prose(self):
+        # A Unicode/encoding library cites accented strings as examples; one token,
+        # no second signal, must never fire the precision rule.
+        self.assertEqual(self.spanish("note.md", "handles café and 世界 and é ñ ü ç\n".encode()), [])
+
+    def test_author_name_in_toml_is_exempt(self):
+        # .toml is configuration (surnames, keys): not a language target.
+        self.assertEqual(self.spanish("Cargo.toml", 'authors = ["Santiago Fernández Muñoz"]\n'.encode()), [])
+
+    def test_spanish_in_python_and_shell_comments_and_strings_is_reported(self):
+        # Dev-tool scripts speak to their maintainer: prose lives there, no data excuse.
+        self.assertTrue(self.spanish("tool.py", 'print("Estado: pendiente")\n'.encode()))
+        self.assertTrue(self.spanish("run.sh", "# actualizar la versión\n".encode()))
+
+    def test_json_and_yaml_are_data_formats_exempt_from_language_scan(self):
+        text = '{"contract": "Acentos y mezcla de scripts"}\n'.encode()
+        self.assertEqual(self.spanish("coverage.json", text), [])
+
+    def test_check_tool_is_exempt_because_it_carries_the_fixtures(self):
+        self.assertIn(Path("scripts/check_docs_hygiene.py"), checker.EXEMPT)
+        self.assertIn(Path("scripts/test_docs_hygiene.py"), checker.EXEMPT)
+
+    def test_run_drop_is_flagged_when_new(self):
+        # A drop that does not exist at the base ref is a NEW drop: prospective rule fires.
+        path = Path("docs/reports/2026-12-20-issue-999-evidence/run.jsonl")
+        problems = checker.findings(path, base_files=frozenset())
+        self.assertTrue(any("run output does not go" in p for p in problems), problems)
+
+    def test_editing_a_legacy_run_drop_is_allowed(self):
+        # The English-only conversion edits files inside pre-gate evidence directories;
+        # the drop rule forbids NEW drops, not touch-ups of grandfathered ones.
+        path = Path("docs/reports/2026-10-26-issue-822-evidence/unicode/validate_unicode.py")
+        if not path.exists():
+            self.skipTest("historical evidence directory absent")
+        problems = checker.findings(path, base_files=frozenset({str(path)}))
+        self.assertEqual([p for p in problems if "run output" in p], [])
+
 
 if __name__ == "__main__":
     unittest.main()

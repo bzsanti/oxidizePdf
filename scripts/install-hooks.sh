@@ -1,45 +1,39 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #
-# Install Git hooks for oxidizePdf
-# Run this after cloning the repository
+# Install Git hooks for oxidizePdf. Run this once after cloning.
 #
-
-set -e
+# Hooks live in the tracked .githooks/ directory; activation is one git config line,
+# so hook updates land through normal code review instead of rotting per-clone.
+#
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-HOOKS_DIR="$REPO_ROOT/.git/hooks"
 
-echo "🔧 Installing Git hooks for oxidizePdf..."
+cd "$REPO_ROOT"
 
-# Check if .git directory exists
-if [ ! -d "$REPO_ROOT/.git" ]; then
-    echo "❌ Error: Not in a git repository"
-    echo "💡 Run this script from inside the oxidize-pdf repository"
+if [ ! -d .githooks ]; then
+    echo "❌ Error: .githooks/ not found (run from inside the oxidize-pdf repository)"
     exit 1
 fi
 
-# Install pre-commit hook
-HOOK_SOURCE="$HOOKS_DIR/pre-commit"
-if [ ! -f "$HOOK_SOURCE" ]; then
-    echo "❌ Error: pre-commit hook not found at $HOOK_SOURCE"
-    echo "💡 The hook should be committed to .git/hooks/"
-    exit 1
+chmod +x .githooks/*
+git config core.hooksPath .githooks
+echo "✅ Git hooks activated: core.hooksPath = .githooks"
+
+if [ -f .git/hooks/pre-commit ] && [ -x .git/hooks/pre-commit ]; then
+    echo "⚠️  A personal pre-commit hook exists in .git/hooks; it is inactive while"
+    echo "   core.hooksPath points at .githooks. Copy it to .githooks/ to keep it."
 fi
 
-# Make executable
-chmod +x "$HOOK_SOURCE"
-
-echo "✅ Pre-commit hook installed and activated"
 echo ""
-echo "📋 The hook will check:"
-echo "   1. No backup files (*.backup, *_old.rs)"
-echo "   2. Code formatting (cargo fmt)"
-echo "   3. Clippy lints (including performance checks)"
-echo "   4. Build success (library)"
-echo "   5. Tests passing (library tests)"
+echo "📋 .githooks/pre-push will check, in well under a minute and without CI minutes:"
+echo "   1. Checker contract tests (scripts/test_docs_hygiene.py)"
+echo "   2. English-only prose across the whole tree"
+echo "   3. Content boundaries (client data, machine paths, secrets, bulk blobs,"
+echo "      run-output drops) on files changed against origin/develop"
 echo ""
-echo "💡 To bypass the hook temporarily: git commit --no-verify"
-echo "💡 To disable permanently: rm .git/hooks/pre-commit"
+echo "💡 To bypass temporarily: git push --no-verify"
+echo "💡 To disable: git config --unset core.hooksPath"
 echo ""
 echo "🎉 Setup complete! Happy coding!"
