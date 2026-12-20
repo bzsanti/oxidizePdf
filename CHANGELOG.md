@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CI corpus population: `t3-stress-reading-order` improved 0.2255 → 0.1227
   and the committed ratchet now enforces the improved rates.
 
+## [5.9.0] - 2026-12-18
+
 ### Added
 
 - `TextExtractor::with_preserve_run_geometry` (#911): with `preserve_layout`,
