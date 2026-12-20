@@ -3,8 +3,10 @@
 External-consumer probe for contracts that downstream bridges depend on, verified
 against the **published** `oxidize-pdf` from crates.io (never the workspace path).
 Standalone crate: excluded from the main workspace; its `Cargo.lock` is generated
-at run time (gitignored), and the lock of a recorded run is kept as evidence under
-`docs/reports/` (e.g. `2026-12-20-794-795-contrast-evidence/probe-Cargo.lock`).
+at run time (gitignored; the repo hygiene gate forbids committing run-output drops
+under `docs/reports/`). A recorded run is reproduced by pinning the release exactly
+(`cargo update -p oxidize-pdf --precise <version>`) and identified in the acta by
+its crates.io checksum plus the `resolved_release_is_expected` test.
 
 Why it exists: core issues #794 (DocMDP policy in `IncrementalFormFiller`) and
 #795 (public polyline/polygon option types) were fixed and released in 5.5.1/5.5.2
