@@ -1,6 +1,6 @@
-// Test de regresión para Issue #47
-// Verifica que el parsing de diccionarios anidados funciona correctamente
-// y que la extracción de texto de PDFs con Object Streams funciona
+// Regression test for Issue #47
+// Verifies that nested dictionary parsing works correctly
+// and that text extraction from PDFs with Object Streams works
 
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
 use oxidize_pdf::{PdfDocument, PdfReader};
@@ -10,21 +10,21 @@ use std::path::Path;
 fn test_issue47_nested_dictionary_parsing() {
     let pdf_path = "test-pdfs/Cold_Email_Hacks.pdf";
 
-    // Skip si el PDF no existe (para CI)
+    // Skip if the PDF does not exist (for CI)
     if !Path::new(pdf_path).exists() {
         return;
     }
 
-    // Abrir el PDF debe funcionar
+    // Opening the PDF must work
     let reader = PdfReader::open(pdf_path).expect("Should open PDF");
     let document = PdfDocument::new(reader);
 
-    // Obtener la página 14 debe funcionar (antes fallaba con "Page not found in tree")
+    // Getting page 14 must work (it used to fail with "Page not found in tree")
     let _page = document
         .get_page(13)
         .expect("Should get page 14 (0-indexed as 13)");
 
-    // La extracción de texto debe funcionar correctamente
+    // Text extraction must work correctly
     let options = ExtractionOptions::default();
     let mut extractor = TextExtractor::with_options(options);
 
@@ -32,7 +32,7 @@ fn test_issue47_nested_dictionary_parsing() {
         .extract_from_page(&document, 14)
         .expect("Should extract text from page 14");
 
-    // El texto debe contener la frase correcta, no texto garbled
+    // The text must contain the correct sentence, not garbled text
     assert!(
         text.text.contains("Read"),
         "Text should contain 'Read', got: {}",
@@ -45,7 +45,7 @@ fn test_issue47_nested_dictionary_parsing() {
         "Text should not contain garbled text like '5 H D G'"
     );
 
-    // Verificar que es texto legible, no codificado
+    // Verify that it is legible text, not encoded
     assert!(
         text.text.len() > 500,
         "Text should be substantial (>500 chars), got {}",
@@ -64,8 +64,8 @@ fn test_object_stream_reconstruction() {
     let reader = PdfReader::open(pdf_path).expect("Should open PDF");
     let document = PdfDocument::new(reader);
 
-    // Verificar que podemos acceder a páginas que requieren reconstrucción
-    // (páginas 15, 17, 19, 21, 23, 25 estaban faltando del XRef original)
+    // Verify that we can access pages that require reconstruction
+    // (pages 15, 17, 19, 21, 23, 25 were missing from the original XRef)
     for page_num in [15, 17, 19, 21, 23, 25] {
         let page_result = document.get_page(page_num - 1); // 0-indexed
         assert!(
@@ -87,8 +87,8 @@ fn test_font_resources_extraction() {
     let reader = PdfReader::open(pdf_path).expect("Should open PDF");
     let document = PdfDocument::new(reader);
 
-    // Verificar que podemos acceder a los objetos Font del Object Stream
-    // (116, 119, 124 son objetos Font importantes en el Object Stream 111)
+    // Verify that we can access the Font objects from the Object Stream
+    // (116, 119, 124 are important Font objects in Object Stream 111)
     for font_id in [116, 119, 124] {
         let font_result = document.get_object(font_id, 0);
         assert!(

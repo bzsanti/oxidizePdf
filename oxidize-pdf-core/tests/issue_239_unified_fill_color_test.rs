@@ -81,16 +81,16 @@ fn window_contains(window: &[u8], needle: &[u8]) -> bool {
     window.windows(needle.len()).any(|w| w == needle)
 }
 
-/// Reproductor literal del issue body: una banda magenta dibujada con
-/// `graphics().set_fill_color(magenta).fill()`, luego
-/// `graphics().set_fill_color(white)` y `text().write("Hello white")`.
-/// El texto debe pintarse en BLANCO porque el caller dejó el último
-/// non-stroking colour del graphics state en blanco antes de emitir el
-/// texto, y el texto NO tiene colour explícito propio.
+/// Literal reproducer from the issue body: a magenta band drawn with
+/// `graphics().set_fill_color(magenta).fill()`, then
+/// `graphics().set_fill_color(white)` and `text().write("Hello white")`.
+/// The text must be painted WHITE because the caller left the last
+/// non-stroking colour of the graphics state as white before emitting the
+/// text, and the text has NO explicit colour of its own.
 ///
-/// Pre-fix, el `BT … ET` de "Hello white" no contenía ningún `rg`, y el
-/// último `rg` del stream era el magenta de la banda; el viewer pintaba
-/// el texto en magenta.
+/// Pre-fix, the `BT … ET` of "Hello white" contained no `rg` at all, and the
+/// last `rg` in the stream was the magenta of the band; the viewer painted
+/// the text in magenta.
 #[test]
 fn graphics_fill_color_inherited_by_text_when_text_has_no_explicit_color() {
     let mut page = Page::a4();
@@ -154,13 +154,13 @@ fn explicit_text_fill_color_overrides_graphics_color() {
     );
 }
 
-/// Guard contra `is_none()` mal aplicado: si el caller fija un colour
-/// explícito en `text()` ANTES de cualquier `graphics().set_fill_color`,
-/// el handoff posterior NO debe sobreescribirlo. Secuencia:
+/// Guard against a misapplied `is_none()`: if the caller sets an explicit
+/// colour on `text()` BEFORE any `graphics().set_fill_color`, the later
+/// handoff must NOT overwrite it. Sequence:
 ///   1. `text().set_fill_color(green)` → text_context.fill_color = Some(green).
 ///   2. `graphics().set_fill_color(red).fill()` → graphics state = red.
-///   3. `text().write("X")` → segundo handoff; el guard `is_none()` es
-///      `false`, por tanto el verde sobrevive.
+///   3. `text().write("X")` → second handoff; the `is_none()` guard is
+///      `false`, so the green survives.
 #[test]
 fn text_fill_color_set_before_graphics_is_not_overwritten_by_handoff() {
     let mut page = Page::a4();
@@ -195,12 +195,11 @@ fn text_fill_color_set_before_graphics_is_not_overwritten_by_handoff() {
     );
 }
 
-/// Edge case behavioural change: una página recién creada (sin que
-/// nadie haya llamado `set_fill_color`) ahora emite el operador del
-/// colour por defecto del graphics state (`Color::Gray(0.0)`) dentro
-/// del `BT … ET` del texto, en lugar de no emitir ningún colour. El
-/// resultado visual es idéntico (negro = default) pero el contenido del
-/// stream cambia. Documentado en CHANGELOG.
+/// Edge case behavioural change: a freshly created page (no one has called
+/// `set_fill_color`) now emits the graphics-state default colour operator
+/// (`Color::Gray(0.0)`) inside the text's `BT … ET`, instead of emitting no
+/// colour at all. The visual result is identical (black = default) but the
+/// stream content changes. Documented in CHANGELOG.
 #[test]
 fn graphics_default_black_propagates_to_text_on_fresh_page() {
     let mut page = Page::a4();
@@ -225,10 +224,10 @@ fn graphics_default_black_propagates_to_text_on_fresh_page() {
     );
 }
 
-/// `Page::text_flow()` también debe heredar el non-stroking colour del
-/// graphics state cuando el text_context no tiene colour propio. Pre-fix,
-/// `Page::text_flow()` SOLO copiaba `text_context.fill_color()`; el del
-/// graphics state se perdía.
+/// `Page::text_flow()` must also inherit the non-stroking colour of the
+/// graphics state when the text_context has no colour of its own. Pre-fix,
+/// `Page::text_flow()` ONLY copied `text_context.fill_color()`; the one from
+/// the graphics state was lost.
 #[test]
 fn text_flow_inherits_graphics_color_when_text_context_has_no_explicit_color() {
     let mut page = Page::a4();
@@ -257,12 +256,11 @@ fn text_flow_inherits_graphics_color_when_text_context_has_no_explicit_color() {
     );
 }
 
-/// Integración end-to-end del reproductor exacto del issue #239. Además
-/// de inspeccionar el stream emitido (cobertura del Ciclo 5), parseamos
-/// el PDF resultante con `PdfReader` + `TextExtractor` y verificamos
-/// que el texto "Hello white" sobrevive el round-trip. Esto asegura
-/// que el fix de colour no rompió la extracción de texto (regresión
-/// trivial pero documentada).
+/// End-to-end integration of the exact reproducer from issue #239. Besides
+/// inspecting the emitted stream (coverage from Cycle 5), we parse the
+/// resulting PDF with `PdfReader` + `TextExtractor` and verify that the text
+/// "Hello white" survives the round-trip. This ensures the colour fix did not
+/// break text extraction (a trivial but documented regression).
 #[test]
 fn issue_239_reproducer_white_text_on_colored_band_round_trip() {
     let mut page = Page::a4();

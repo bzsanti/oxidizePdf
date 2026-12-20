@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Análisis completo y optimizado de todos los PDFs para oxidize-pdf.
-Diseñado para ser usado como comando slash personalizado.
+Complete, optimized analysis of all PDFs for oxidize-pdf.
+Designed to be used as a custom slash command.
 """
 
 import subprocess
@@ -14,13 +14,13 @@ from collections import defaultdict
 import signal
 
 def signal_handler(sig, frame):
-    print('\n\nAnálisis interrumpido por el usuario.')
+    print('\n\nAnalysis interrupted by the user.')
     sys.exit(0)
 
 signal.signal(signal.SIGINT, signal_handler)
 
 def analyze_pdf(pdf_path, binary_path):
-    """Analiza un PDF individual."""
+    """Analyze a single PDF."""
     result = {
         'file': os.path.basename(pdf_path),
         'path': pdf_path,
@@ -41,7 +41,7 @@ def analyze_pdf(pdf_path, binary_path):
         
         if cmd_result.returncode == 0:
             result['status'] = 'success'
-            # Extraer versión PDF del output
+            # Extract the PDF version from the output
             for line in cmd_result.stdout.split('\n'):
                 if 'PDF Version:' in line:
                     result['pdf_version'] = line.split(':', 1)[1].strip()
@@ -50,7 +50,7 @@ def analyze_pdf(pdf_path, binary_path):
             stderr = cmd_result.stderr.strip()
             result['error_message'] = stderr
             
-            # Categorizar errores - ORDEN IMPORTANTE: encriptación primero
+            # Categorize errors - IMPORTANT ORDER: encryption first
             if 'PDF is encrypted' in stderr or 'Encryption not supported' in stderr:
                 result['error_type'] = 'EncryptionNotSupported'
             elif 'Invalid header' in stderr:
@@ -84,20 +84,20 @@ def analyze_pdf(pdf_path, binary_path):
     return result
 
 def main():
-    print("Análisis Completo de PDFs - oxidize-pdf")
+    print("Complete PDF Analysis - oxidize-pdf")
     print("=" * 40)
     
-    # Verificar que existe el binary
+    # Verify the binary exists
     binary_path = "./target/release/oxidizepdf"
     if not os.path.exists(binary_path):
-        print(f"Error: Binary no encontrado en {binary_path}")
-        print("Ejecuta: cargo build --release")
+        print(f"Error: Binary not found at {binary_path}")
+        print("Run: cargo build --release")
         return 1
     
-    # Obtener todos los PDFs
+    # Get all the PDFs
     fixtures_dir = "tests/fixtures"
     if not os.path.exists(fixtures_dir):
-        print(f"Error: Directorio {fixtures_dir} no encontrado")
+        print(f"Error: Directory {fixtures_dir} not found")
         return 1
     
     pdf_files = []
@@ -106,29 +106,29 @@ def main():
             pdf_files.append(os.path.join(fixtures_dir, f))
     
     if not pdf_files:
-        print(f"Error: No se encontraron PDFs en {fixtures_dir}")
+        print(f"Error: No PDFs found in {fixtures_dir}")
         return 1
     
-    pdf_files.sort()  # Para consistencia
+    pdf_files.sort()  # For consistency
     total_pdfs = len(pdf_files)
     
-    print(f"Encontrados {total_pdfs} PDFs para analizar")
-    print(f"Procesando en grupos de 50 con 8 workers paralelos...")
-    print("Presiona Ctrl+C para interrumpir\n")
+    print(f"Found {total_pdfs} PDFs to analyze")
+    print(f"Processing in groups of 50 with 8 parallel workers...")
+    print("Press Ctrl+C to interrupt\n")
     
-    # Análisis paralelo
+    # Parallel analysis
     results = []
     start_time = time.time()
     completed = 0
     
     with ThreadPoolExecutor(max_workers=8) as executor:
-        # Enviar todas las tareas
+        # Submit all the tasks
         future_to_pdf = {
             executor.submit(analyze_pdf, pdf, binary_path): pdf 
             for pdf in pdf_files
         }
         
-        # Procesar resultados conforme se completan
+        # Process results as they complete
         for future in as_completed(future_to_pdf):
             completed += 1
             pdf = future_to_pdf[future]
@@ -137,68 +137,68 @@ def main():
                 result = future.result()
                 results.append(result)
                 
-                # Mostrar progreso cada 50 PDFs o en importantes
+                # Show progress every 50 PDFs or at milestones
                 if completed % 50 == 0 or completed in [1, 10, 25] or completed == total_pdfs:
                     progress_pct = (completed / total_pdfs) * 100
                     elapsed = time.time() - start_time
                     rate = completed / elapsed if elapsed > 0 else 0
                     eta = (total_pdfs - completed) / rate if rate > 0 else 0
-                    print(f"Progreso: {completed}/{total_pdfs} ({progress_pct:.1f}%) - "
-                          f"Velocidad: {rate:.1f} PDFs/s - ETA: {eta:.1f}s")
+                    print(f"Progress: {completed}/{total_pdfs} ({progress_pct:.1f}%) - "
+                          f"Rate: {rate:.1f} PDFs/s - ETA: {eta:.1f}s")
                     
             except Exception as exc:
-                print(f"Error procesando {pdf}: {exc}")
+                print(f"Error processing {pdf}: {exc}")
     
     total_time = time.time() - start_time
     
-    # Analizar resultados
+    # Analyze the results
     success_count = sum(1 for r in results if r['status'] == 'success')
     error_count = sum(1 for r in results if r['status'] == 'error')
     timeout_count = sum(1 for r in results if r['status'] == 'timeout')
     exception_count = sum(1 for r in results if r['status'] == 'exception')
     
-    # Agrupar errores por tipo
+    # Group errors by type
     error_types = defaultdict(int)
     for r in results:
         if r['error_type']:
             error_types[r['error_type']] += 1
     
-    # Generar reporte
-    print(f"\n\nAnálisis Completo de PDFs - oxidize-pdf")
+    # Generate the report
+    print(f"\n\nComplete PDF Analysis - oxidize-pdf")
     print("=" * 40)
-    print(f"Total PDFs analizados: {total_pdfs}")
-    print(f"Exitosos: {success_count} ({success_count/total_pdfs*100:.1f}%)")
-    print(f"Errores: {error_count} ({error_count/total_pdfs*100:.1f}%)")
+    print(f"Total PDFs analyzed: {total_pdfs}")
+    print(f"Successful: {success_count} ({success_count/total_pdfs*100:.1f}%)")
+    print(f"Errors: {error_count} ({error_count/total_pdfs*100:.1f}%)")
     print(f"Timeouts: {timeout_count}")
-    print(f"Excepciones: {exception_count}")
-    print(f"Tiempo total: {total_time:.1f}s")
-    print(f"Velocidad promedio: {total_pdfs/total_time:.1f} PDFs/s")
+    print(f"Exceptions: {exception_count}")
+    print(f"Total time: {total_time:.1f}s")
+    print(f"Average rate: {total_pdfs/total_time:.1f} PDFs/s")
     
     if error_types:
-        print(f"\nDesglose de Errores:")
+        print(f"\nError Breakdown:")
         for error_type, count in sorted(error_types.items(), key=lambda x: x[1], reverse=True):
             pct = (count / total_pdfs) * 100
             print(f"  {error_type}: {count} ({pct:.1f}%)")
     
-    # Comparación con baseline
+    # Comparison with baseline
     baseline_total = 743
     baseline_success = 550
     baseline_pct = (baseline_success / baseline_total) * 100
     current_pct = (success_count / total_pdfs) * 100
     improvement = current_pct - baseline_pct
     
-    print(f"\nMejoras desde baseline:")
+    print(f"\nImprovements since baseline:")
     print(f"  Baseline: {baseline_success}/{baseline_total} ({baseline_pct:.1f}%)")
-    print(f"  Actual: {success_count}/{total_pdfs} ({current_pct:.1f}%)")
-    print(f"  Mejora: {improvement:+.1f}%")
+    print(f"  Current: {success_count}/{total_pdfs} ({current_pct:.1f}%)")
+    print(f"  Improvement: {improvement:+.1f}%")
     
-    # Próximas prioridades
-    print(f"\nPróximas prioridades:")
+    # Next priorities
+    print(f"\nNext priorities:")
     priority_errors = sorted(error_types.items(), key=lambda x: x[1], reverse=True)[:3]
     for i, (error_type, count) in enumerate(priority_errors, 1):
-        print(f"{i}. {error_type} ({count} casos)")
+        print(f"{i}. {error_type} ({count} cases)")
     
-    # Guardar resultados detallados
+    # Save the detailed results
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     json_filename = f"pdf_analysis_complete_{timestamp}.json"
     
@@ -223,13 +223,13 @@ def main():
     with open(json_filename, 'w') as f:
         json.dump(summary, f, indent=2)
     
-    print(f"\nResultados detallados guardados en: {json_filename}")
+    print(f"\nDetailed results saved to: {json_filename}")
     
-    # Mostrar algunos casos específicos si hay mejoras notables
-    if improvement > 5:  # Si la mejora es significativa
-        print(f"\n✅ ¡Mejora significativa! (+{improvement:.1f}%)")
+    # Show a few specific cases if there are notable improvements
+    if improvement > 5:  # If the improvement is significant
+        print(f"\n✅ Significant improvement! (+{improvement:.1f}%)")
         
-        # Mostrar PDFs que ahora funcionan (solo algunos ejemplos)
+        # Show PDFs that now work (just a few examples)
         newly_working = []
         known_problematic = [
             "Course_Glossary_SUPPLY_LIST.pdf",
@@ -242,7 +242,7 @@ def main():
                 newly_working.append(result['file'])
         
         if newly_working:
-            print(f"\nPDFs problemáticos ahora funcionando:")
+            print(f"\nPreviously problematic PDFs now working:")
             for pdf in newly_working:
                 print(f"  ✓ {pdf}")
     
