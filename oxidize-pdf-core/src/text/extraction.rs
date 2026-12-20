@@ -4643,10 +4643,13 @@ const SAME_LINE_EPS: f64 = 1e-6;
 ///
 /// Validated against the opt-in differential order gate on the full `t3-stress`
 /// corpus (`t3-stress-reading-order` baseline): with the option on, the
-/// misplaced-word rate drops 0.2486 → 0.2255 (−9.3%) versus the default flat
+/// misplaced-word rate drops 0.1538 → 0.1227 (−20.2%) versus the default flat
 /// path, at identical alignment coverage — the gain is reordering, not dropped
-/// text. That clears the design probe's ceiling estimate (~0.2375), so these
-/// values are kept rather than sweeping for a marginal further gain. (An
+/// text. (Original #448 calibration on the pre-#899 corpus state was
+/// 0.2486 → 0.2255; the baseline was re-recorded after the band-ordered leaves
+/// shipped, CI run 50556106777.) That clears the design probe's ceiling
+/// estimate (~0.2375 on the then-current corpus), so these values are kept
+/// rather than sweeping for a marginal further gain. (An
 /// earlier, geometrically wrong build that fed the cut un-CTM-scaled boxes
 /// scored a hair better here, 0.2226, purely because the corpus is
 /// identity-CTM-dominated; the correct page-space geometry is kept.)

@@ -20,8 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leaves (non-finite or inverted Y) degrade to stream order, and column
   interleave the cut could not split is untouched because such fragments share
   bands. The #448 unit guards that pinned "stream order stands" for a stacked
-  leaf are replaced by the band contract; the differential order gate
-  (`t3-stress-reading-order`) is unchanged.
+  leaf are replaced by the band contract. The differential order gate was
+  re-recorded on the CI corpus population: `t3-stress-reading-order` improved
+  0.2255 → 0.1227 and the committed ratchet now enforces the improved rates.
 
 ### Added
 
