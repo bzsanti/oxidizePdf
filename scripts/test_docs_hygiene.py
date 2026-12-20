@@ -124,6 +124,17 @@ class FindingsTest(unittest.TestCase):
         # no second signal, must never fire the precision rule.
         self.assertEqual(self.spanish("note.md", "handles café and 世界 and é ñ ü ç\n".encode()), [])
 
+    def test_technical_spanish_below_density_fires_on_accent_plus_function(self):
+        # Real Spanish whose code-token clutter keeps function-word density under 5:
+        # the accented word plus two function words must still be enough (2026-12-20
+        # audit found ~200 such lines slipping past the original rule).
+        self.assertTrue(self.spanish("audit.md", "JPX y la semántica DCT no pertenecen a #882\n".encode()))
+
+    def test_english_line_with_two_function_collisions_stays_clean(self):
+        # English prose never pairs an accented lowercase word with Spanish function
+        # words; "de Plan" style proper nouns alone (density 1) must not fire.
+        self.assertEqual(self.spanish("note.md", "see the de Plan reference in van Dijk 2020\n".encode()), [])
+
     def test_author_name_in_toml_is_exempt(self):
         # .toml is configuration (surnames, keys): not a language target.
         self.assertEqual(self.spanish("Cargo.toml", 'authors = ["Santiago Fernández Muñoz"]\n'.encode()), [])

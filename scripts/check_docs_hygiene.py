@@ -87,7 +87,13 @@ def spanish_prose_lines(path: Path, text: str) -> list[int]:
         strong = {m.group(0).lower() for m in ES_STRONG.finditer(line)}
         accented = {m.group(0) for m in ES_ACCESSIONED.finditer(line)}
         density = len(ES_FUNCTION.findall(line))
-        if len(strong) >= 2 or (strong and accented) or density >= 5:
+        if (
+            len(strong) >= 2
+            or (strong and accented)
+            or (accented and density >= 2)  # technical Spanish dilutes density below 5
+            or (strong and density >= 3)
+            or density >= 5
+        ):
             hits.append(number)
     return hits
 
