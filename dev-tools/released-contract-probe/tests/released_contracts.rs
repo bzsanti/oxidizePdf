@@ -9,10 +9,11 @@
 //! `issue_795_public_polygon_options_test.rs`; this probe deliberately keeps
 //! only the acceptance claims of the two issues.
 //!
-//! #794 fixture provenance (carried over from the issue): these are synthetic
-//! structural policy fixtures, not cryptographically valid signatures. The
-//! claim under test is inconsistent enforcement of the recognized DocMDP
-//! policy, not demonstrated cryptographic signature forgery.
+//! #794 fixture provenance (from the issue, rephrased faithfully): these are
+//! synthetic structural policy fixtures, not cryptographically valid
+//! signatures. The claim under test is enforcement consistency of the
+//! recognized DocMDP policy, not demonstrated cryptographic signature
+//! forgery.
 
 use oxidize_pdf::annotations::{
     BorderStyle, LineAnnotation, LineEndingStyle, PolygonAnnotation, PolygonBorderStyle,
@@ -83,6 +84,20 @@ fn field_value(pdf: &[u8], object: u32) -> Vec<u8> {
 }
 
 #[test]
+fn resolved_release_is_expected() {
+    // Every green run of this probe documents claims about one specific
+    // release (the acta in docs/reports/2026-12-20-issue-794-795-contrast.md).
+    // Without this assert a caret-floor resolution could silently describe a
+    // newer artifact. Raising the floor in Cargo.toml MUST bump this expected
+    // value and the acta wording in the same commit.
+    assert_eq!(
+        oxidize_pdf::VERSION, "5.9.0",
+        "the probe resolved {} instead of the release this run documents (5.9.0): bump the floor, this assert, and the acta together",
+        oxidize_pdf::VERSION
+    );
+}
+
+#[test]
 fn writable_control_preserves_prefix_and_updates_value() {
     let base = template(None, false);
     let output = IncrementalFormFiller::new(&base)
@@ -96,7 +111,7 @@ fn writable_control_preserves_prefix_and_updates_value() {
 }
 
 #[test]
-fn missing_field_batch_returns_no_output() {
+fn missing_field_batch_is_rejected() {
     let base = template(None, false);
     assert!(IncrementalFormFiller::new(&base)
         .fill_many(&[("name", "changed"), ("missing", "bad")])
@@ -153,6 +168,20 @@ fn certified_forms_and_fill_p2_p3_allow_fill_with_prefix_preserved() {
         );
         assert_eq!(field_value(&output, 5), b"changed", "P={p}");
     }
+}
+
+#[test]
+fn certified_p2_mixed_batch_aborts_without_output() {
+    // Batch atomicity on the released crate: with P=2 the valid entry is
+    // fillable alone, but a batch mixing it with a missing field must fail
+    // closed with FieldNotFound and produce no partial output (the Err arm
+    // carries no bytes by type; the in-repo counterpart asserts the same at
+    // oxidize-pdf-core/tests/issue_794_form_policy_test.rs:108).
+    let base = template(Some(2), false);
+    assert!(matches!(
+        IncrementalFormFiller::new(&base).fill_many(&[("name", "changed"), ("missing", "bad")]),
+        Err(PdfError::FieldNotFound(_))
+    ));
 }
 
 // ---------------------------------------------------------------------------

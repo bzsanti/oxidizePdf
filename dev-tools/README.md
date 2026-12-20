@@ -2,6 +2,13 @@
 
 This directory contains development and debugging scripts for the oxidizePdf project.
 
+## Standalone crates (workspace-excluded)
+
+- `iso-curator`: ISO 32000-1:2008 compliance matrix curation CLI.
+- `pipeline-profiler`: extraction pipeline profiler.
+- `released-contract-probe`: external-consumer probe of released-crate contracts
+  (see its README for the pin policy); run manually per release cycle.
+
 ## Scripts
 
 ### test_parsing.py

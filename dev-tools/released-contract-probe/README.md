@@ -2,7 +2,9 @@
 
 External-consumer probe for contracts that downstream bridges depend on, verified
 against the **published** `oxidize-pdf` from crates.io (never the workspace path).
-Standalone crate: excluded from the main workspace, has its own `Cargo.lock`.
+Standalone crate: excluded from the main workspace; its `Cargo.lock` is generated
+at run time (gitignored), and the lock of a recorded run is kept as evidence under
+`docs/reports/` (e.g. `2026-12-20-794-795-contrast-evidence/probe-Cargo.lock`).
 
 Why it exists: core issues #794 (DocMDP policy in `IncrementalFormFiller`) and
 #795 (public polyline/polygon option types) were fixed and released in 5.5.1/5.5.2
@@ -13,6 +15,8 @@ project status (`docs/reports/2026-12-18-status.md`) required the contrast again
 the released version before writing the downstream acceptance criteria.
 
 ## Run
+
+Manual-only: no CI job runs this crate. Re-run it when raising the pin (below).
 
 ```sh
 cd dev-tools/released-contract-probe
