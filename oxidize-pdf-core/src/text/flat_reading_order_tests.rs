@@ -226,6 +226,32 @@ fn stacked_two_column_page_reads_section_major() {
     assert_eq!(reading_order(&boxes, &cfg()), vec![1, 3, 0, 2]);
 }
 
+/// QR of #936 finding 1: the degenerate-leaf guard is load-bearing. The sweep
+/// visits boxes by `min_y`, so an inverted box (min_y 654 > max_y 646, a
+/// negative-scale CTM upstream) would otherwise sit in its own top band above
+/// the (0,1) group (bottom 640, top 655: the inverted box fails the join at
+/// any tolerance because its own height is negative), and the leaf would read
+/// [2, 0, 1]. The guard instead degrades the whole leaf to stream order.
+/// Deleting the guard keeps every other test green (verified by mutation in
+/// the QR); this fixture is the one that must fail.
+#[test]
+fn degenerate_leaf_falls_back_to_stream_order() {
+    let boxes = vec![
+        line(50.0, 640.0, 200.0, 10.0), // (0) 640..650
+        line(50.0, 645.0, 200.0, 10.0), // (1) 645..655, overlaps (0)
+        OrderBox {
+            min_x: 50.0,
+            max_x: 250.0,
+            min_y: 654.0,
+            max_y: 646.0,
+            font_size: 10.0,
+        }, // (2) inverted Y interval
+    ];
+    // No cut fires (identical X extents, no positive Y gap), so this is the
+    // leaf path end to end.
+    assert_eq!(reading_order(&boxes, &cfg()), vec![0, 1, 2]);
+}
+
 /// §5.5 guard 6 (adversarial): degenerate inputs must not panic and must still
 /// return a valid permutation.
 #[test]
