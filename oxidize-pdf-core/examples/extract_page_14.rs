@@ -64,10 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // Text fragments if available
                 if !page_text.fragments.is_empty() {
                     println!("\n📝 Additional information:");
-                    println!(
-                        "   • Text fragments found: {}",
-                        page_text.fragments.len()
-                    );
+                    println!("   • Text fragments found: {}", page_text.fragments.len());
 
                     // Show a few fragments as an example
                     for (i, fragment) in page_text.fragments.iter().take(5).enumerate() {
@@ -81,7 +78,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
 
                     if page_text.fragments.len() > 5 {
-                        println!("   ... and {} more fragments", page_text.fragments.len() - 5);
+                        println!(
+                            "   ... and {} more fragments",
+                            page_text.fragments.len() - 5
+                        );
                     }
                 }
             }

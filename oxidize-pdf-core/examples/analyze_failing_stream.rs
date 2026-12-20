@@ -41,14 +41,10 @@ fn main() {
     println!("1. ❌ oxidize-pdf tries to apply zlib decode to these 200 bytes");
     println!("2. ❌ But these 200 bytes are NOT compressed with zlib");
     println!("3. ✅ They are XRef data already decoded and post-processed with Predictor 12");
-    println!(
-        "4. 🔧 The problem is in the order of application: predictor BEFORE zlib, not after"
-    );
+    println!("4. 🔧 The problem is in the order of application: predictor BEFORE zlib, not after");
 
     println!("\n💡 SOLUTION:");
-    println!(
-        "oxidize-pdf must first apply the PNG predictor to reconstruct the compressed data,"
-    );
+    println!("oxidize-pdf must first apply the PNG predictor to reconstruct the compressed data,");
     println!("and THEN apply zlib decode, not the other way around.");
 
     // Simulate the correct application of the predictor

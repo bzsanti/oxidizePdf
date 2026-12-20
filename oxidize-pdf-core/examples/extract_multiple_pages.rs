@@ -43,10 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let trimmed_text = text.trim();
                     println!("   📊 Statistics:");
                     println!("      • Characters: {}", trimmed_text.len());
-                    println!(
-                        "      • Words: {}",
-                        trimmed_text.split_whitespace().count()
-                    );
+                    println!("      • Words: {}", trimmed_text.split_whitespace().count());
                     println!("      • Lines: {}", trimmed_text.lines().count());
 
                     // If it is page 14, show the full content
@@ -79,7 +76,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             );
                         }
                         if page_text.fragments.len() > 10 {
-                            println!("   ... and {} more fragments", page_text.fragments.len() - 10);
+                            println!(
+                                "   ... and {} more fragments",
+                                page_text.fragments.len() - 10
+                            );
                         }
                     }
                 }
@@ -91,10 +91,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if page_idx == 13 {
                     println!("   💡 For page 14 specifically:");
                     println!("      • The PDF opens correctly (Issue #47 resolved)");
-                    println!("      • The error is due to object references that require reconstruction");
                     println!(
-                        "      • This is an implementation problem, not PDF corruption"
+                        "      • The error is due to object references that require reconstruction"
                     );
+                    println!("      • This is an implementation problem, not PDF corruption");
                 }
             }
         }

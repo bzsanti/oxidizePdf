@@ -40,10 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if let Some(font_obj) = resources_dict.get("Font") {
                                 println!("🔤 Font dictionary found!");
                                 if let Some(font_dict) = font_obj.as_dict() {
-                                    println!(
-                                        "📚 Font dictionary has {} fonts:",
-                                        font_dict.0.len()
-                                    );
+                                    println!("📚 Font dictionary has {} fonts:", font_dict.0.len());
                                     for (font_name, font_ref) in font_dict.0.iter() {
                                         println!("  📖 {} -> {:?}", font_name.0, font_ref);
                                     }
@@ -90,10 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if let Some(font_obj) = resources_dict.get("Font") {
                                 println!("🔤 Font dictionary found!");
                                 if let Some(font_dict) = font_obj.as_dict() {
-                                    println!(
-                                        "📚 Font dictionary has {} fonts:",
-                                        font_dict.0.len()
-                                    );
+                                    println!("📚 Font dictionary has {} fonts:", font_dict.0.len());
                                     for (font_name, font_ref) in font_dict.0.iter() {
                                         println!("  📖 {} -> {:?}", font_name.0, font_ref);
                                     }
