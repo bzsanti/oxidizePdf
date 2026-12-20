@@ -19,18 +19,26 @@
 //!   split is divided into horizontal bands (boxes whose vertical intervals
 //!   overlap within tolerance) ordered top-to-bottom, with content-stream
 //!   order preserved within each band. A stream already emitted line-by-line
-//!   comes back unchanged — the identity case that keeps the permutation
-//!   byte-preserving for the caller (§5.2) — while a shuffled single-column
-//!   stream recovers visual order (#899). The probe measured a fully
-//!   geometric leaf as worse on the corpus (−13% vs −17%); band ordering only
-//!   diverges from the stream between vertically stacked bands, never inside
-//!   a shared band, so column interleave the cut could not split is untouched.
+//!   comes back unchanged (the identity case that keeps the permutation
+//!   byte-preserving for the caller, §5.2). A shuffled single-column stream
+//!   recovers visual order only when line groups are separated beyond 1.2x
+//!   the font height; ordinary prose leading chains the groups into a single
+//!   band and stream order stands (#899, [`BAND_TOLERANCE_FACTOR`]). The
+//!   probe measured a fully geometric leaf as worse on the corpus (−13% vs
+//!   −17%); band ordering only diverges from the stream between vertically
+//!   stacked bands, never inside a shared band, so column interleave the cut
+//!   could not split and that shares bands stays untouched.
 
 /// A box the flat-path orderer permutes: one per line group (§5.1).
 ///
 /// Coordinates are page space with `/Rotate` already applied by the caller
 /// (§5.3), so the orderer never looks at rotation itself. PDF convention: `y`
 /// grows upward, `min_y` is the bottom edge and `max_y` the top edge.
+///
+/// The flat path builds each box as a font-sized line-group interval
+/// `[y, y + font_size]` (`record_line_group` in `extraction.rs`); that is the
+/// caller-side invariant that makes the band tolerance in [`emit_leaf`] mean
+/// "a fifth of a line".
 ///
 /// A well-formed box has `min_x <= max_x` and `min_y <= max_y`. An inverted box
 /// (e.g. from a negative-scale CTM upstream) is not rejected: the orderer
@@ -145,41 +153,46 @@ fn cut_recursive(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: 
     }
 }
 
-/// A leaf region: no significant cut. Boxes are grouped into horizontal
-/// bands — clusters of vertically overlapping intervals, joined with the same
-/// `0.2 · min(height)` tolerance the positioned path uses for line grouping —
-/// and the bands are emitted top-to-bottom. Within a band, content-stream
-/// order stands. Degenerate leaves (a non-finite or inverted Y interval)
-/// fall back to pure stream order so the guards of §5.5 keep holding.
-fn emit_leaf(boxes: &[OrderBox], indices: &[usize], order: &mut Vec<usize>) {
+/// Band join tolerance, as a factor of the smaller box height. The number is
+/// borrowed from the positioned path's line-grouping tolerance
+/// (`merge_into_lines` in `extraction.rs`): the same `0.2` factor, a different
+/// comparison shape. Bands widen a one-sided interval-overlap test against a
+/// growing band top; the positioned path anchors to the line head and compares
+/// absolute baseline distance. Recalibrating one does not move the other, and
+/// neither is tested by the other's suite.
+const BAND_TOLERANCE_FACTOR: f64 = 0.2;
+
+/// One horizontal band of a leaf: the merged vertical interval and the
+/// indices of the boxes that joined it, in sweep order.
+struct Band {
+    bottom: f64,
+    top: f64,
+    members: Vec<usize>,
+}
+
+/// Group a leaf's boxes into horizontal bands, bottom band first, or return
+/// `None` when any box lacks a finite, non-inverted Y interval (the guards of
+/// §5.5: a degenerate leaf must fall back to pure stream order). The ascending
+/// sweep merges touching or overlapping intervals: box `b` joins the current
+/// band when `b.min_y` reaches the band top within
+/// [`BAND_TOLERANCE_FACTOR`] of the smaller height; band tops grow as boxes
+/// join.
+fn leaf_bands(boxes: &[OrderBox], indices: &[usize]) -> Option<Vec<Band>> {
     if indices.iter().any(|&i| {
         let b = &boxes[i];
         !(b.min_y.is_finite() && b.max_y.is_finite() && b.min_y <= b.max_y)
     }) {
-        let mut leaf = indices.to_vec();
-        leaf.sort_unstable();
-        order.extend(leaf);
-        return;
+        return None;
     }
-
-    struct Band {
-        bottom: f64,
-        top: f64,
-        members: Vec<usize>,
-    }
-    // Ascending sweep from the bottom of the region merges touching or
-    // overlapping intervals into bands; band tops grow as boxes join.
-    let mut sorted = indices.to_vec();
-    sorted.sort_by(|&a, &b| boxes[a].min_y.total_cmp(&boxes[b].min_y));
-    let mut bands: Vec<Band> = Vec::with_capacity(sorted.len());
-    for i in sorted {
+    let mut by_bottom = indices.to_vec();
+    by_bottom.sort_by(|&a, &b| boxes[a].min_y.total_cmp(&boxes[b].min_y));
+    let mut bands: Vec<Band> = Vec::new();
+    for i in by_bottom {
         let b = &boxes[i];
-        let join = bands.last().map_or(false, |band| {
-            let tol = 0.2 * (b.max_y - b.min_y).min(band.top - band.bottom);
+        if let Some(band) = bands.last_mut().filter(|band| {
+            let tol = BAND_TOLERANCE_FACTOR * (b.max_y - b.min_y).min(band.top - band.bottom);
             b.min_y <= band.top + tol
-        });
-        if join {
-            let band = bands.last_mut().unwrap();
+        }) {
             band.top = band.top.max(b.max_y);
             band.members.push(i);
         } else {
@@ -190,11 +203,27 @@ fn emit_leaf(boxes: &[OrderBox], indices: &[usize], order: &mut Vec<usize>) {
             });
         }
     }
-    // Bands were built bottom-to-top; reading goes top-to-bottom.
-    for band in bands.iter().rev() {
-        let mut members = band.members.clone();
-        members.sort_unstable(); // stream order within the band
-        order.extend(members);
+    Some(bands)
+}
+
+/// A leaf region: no significant cut. Boxes are grouped into horizontal bands
+/// (see [`leaf_bands`]) and the bands are emitted top-to-bottom. Within a band,
+/// content-stream order stands. Degenerate leaves (a non-finite or inverted Y
+/// interval) fall back to pure stream order so the guards of §5.5 keep holding.
+fn emit_leaf(boxes: &[OrderBox], indices: &[usize], order: &mut Vec<usize>) {
+    let Some(bands) = leaf_bands(boxes, indices) else {
+        let mut leaf = indices.to_vec();
+        leaf.sort_unstable();
+        order.extend(leaf);
+        return;
+    };
+    // Bands were built bottom-to-top; reading goes top-to-bottom. The in-band
+    // sort is load-bearing: the sweep visits boxes by bottom edge, which is
+    // not index order whenever two boxes of one band swap vertical position
+    // relative to their stream order.
+    for mut band in bands.into_iter().rev() {
+        band.members.sort_unstable(); // stream order within the band
+        order.append(&mut band.members);
     }
 }
 

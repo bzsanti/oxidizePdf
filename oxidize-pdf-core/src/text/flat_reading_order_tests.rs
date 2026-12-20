@@ -96,10 +96,7 @@ fn horizontal_threshold_degrades_on_both_sides() {
         line(190.0, 700.0, 20.0, 10.0), // right col, x in [190,210] (stream 0)
         line(150.0, 700.0, 20.0, 10.0), // left col,  x in [150,170] (stream 1)
     ];
-    let split = CutConfig {
-        horizontal_k: 1.0,
-        vertical_k: 1.5,
-    };
+    let split = cfg();
     let no_split = CutConfig {
         horizontal_k: 3.0,
         vertical_k: 1.5,
@@ -129,10 +126,7 @@ fn stacked_leaf_orders_top_to_bottom_regardless_of_vertical_k() {
         line(50.0, 620.0, 200.0, 10.0), // lower block, lower line (stream 1)
         line(50.0, 700.0, 200.0, 10.0), // upper block            (stream 2)
     ];
-    let split = CutConfig {
-        horizontal_k: 1.0,
-        vertical_k: 1.5,
-    };
+    let split = cfg();
     let no_split = CutConfig {
         horizontal_k: 1.0,
         vertical_k: 6.0,
@@ -154,14 +148,82 @@ fn stacked_leaf_orders_top_to_bottom_regardless_of_vertical_k() {
 /// moves.
 #[test]
 fn band_ordering_preserves_stream_order_within_a_band() {
+    // Box 3 (644) sits inside B_low's grown top (650): the raw overlap joins
+    // it, the tolerance plays no role in this fixture.
     let boxes = vec![
         line(50.0, 640.0, 200.0, 10.0), // band B_low, first emitted   (0)
         line(150.0, 640.0, 50.0, 10.0), // band B_low, continuation    (1)
         line(50.0, 700.0, 200.0, 10.0), // band B_top                  (2)
-        line(50.0, 644.0, 200.0, 10.0), // overlaps B_low (tol 0.8)    (3)
+        line(50.0, 644.0, 200.0, 10.0), // inside B_low outright       (3)
     ];
     let order = reading_order(&boxes, &cfg());
     assert_eq!(order, vec![2, 0, 1, 3], "top band first; B_low keeps 0,1,3");
+}
+
+/// #899 review finding 5: the in-band sort is load-bearing, not decoration.
+/// The sweep visits boxes by bottom edge, so when stream order does not follow
+/// vertical order inside one band, the band members must still be re-sorted to
+/// stream order before emission. Deleting that sort emits the sweep order
+/// [1, 0, 2] for the lower band instead of [0, 1, 2]. (Boxes with equal
+/// `min_y` cannot pin this: the stable sweep already keeps them in input,
+/// hence index, order.)
+#[test]
+fn band_members_sort_to_stream_order_not_sweep_order() {
+    let boxes = vec![
+        line(50.0, 642.0, 200.0, 10.0), // lower band, second from below (0)
+        line(50.0, 640.0, 200.0, 10.0), // lower band, lowest            (1)
+        line(50.0, 644.0, 200.0, 10.0), // lower band, highest           (2)
+        line(50.0, 700.0, 200.0, 10.0), // separate band above, last     (3)
+    ];
+    // The 46 pt gap (4.6x glyph) is a section break, so {3} and {0,1,2} are
+    // separate regions; the lower region is one indivisible leaf band.
+    assert_eq!(reading_order(&boxes, &cfg()), vec![3, 0, 1, 2]);
+}
+
+/// #899 review finding 6: bracket the [`BAND_TOLERANCE_FACTOR`] window with
+/// two boxes 10 pt tall (tol = 0.2 * 10 = 2 pt). A 1.5 pt gap joins the band
+/// only inside the window; a 4.5 pt gap splits only outside it. Shrinking the
+/// factor to 0.0 fails the join case; inflating it past 0.45 fails the split
+/// case. Both gaps (ratios 0.15 / 0.45) stay under `vertical_k`, so neither
+/// fixture takes the cut path and both exercise the band join directly.
+#[test]
+fn band_tolerance_window_brackets_join_and_split() {
+    let joins = vec![
+        line(50.0, 640.0, 200.0, 10.0), // (0) below (1) by a 1.5 pt gap
+        line(50.0, 651.5, 200.0, 10.0), // (1) joins within tol 2
+    ];
+    assert_eq!(
+        reading_order(&joins, &cfg()),
+        vec![0, 1],
+        "gap 1.5 <= tol 2: one band, stream order stands"
+    );
+
+    let splits = vec![
+        line(50.0, 640.0, 200.0, 10.0), // (0) below (1) by a 4.5 pt gap
+        line(50.0, 654.5, 200.0, 10.0), // (1) beyond tol 2: its own band
+    ];
+    assert_eq!(
+        reading_order(&splits, &cfg()),
+        vec![1, 0],
+        "gap 4.5 > tol 2: two bands, top band first"
+    );
+}
+
+/// #899 review finding 10: the Y-cut keeps teeth independent of the band
+/// fallback. A stacked two-column page (two sections, each a left/right pair)
+/// must read section-major: the section cut (59x glyph) wins over the column
+/// cut (20x glyph), then each section cuts by column. Stubbing
+/// `find_section_gap` to `None` cascades column-first and interleaves the
+/// sections ([1, 0, 3, 2]), which this fixture rejects.
+#[test]
+fn stacked_two_column_page_reads_section_major() {
+    let boxes = vec![
+        line(50.0, 100.0, 100.0, 10.0),  // bottom-left  (0), emitted first
+        line(50.0, 700.0, 100.0, 10.0),  // top-left     (1)
+        line(350.0, 100.0, 100.0, 10.0), // bottom-right (2)
+        line(350.0, 700.0, 100.0, 10.0), // top-right    (3)
+    ];
+    assert_eq!(reading_order(&boxes, &cfg()), vec![1, 3, 0, 2]);
 }
 
 /// §5.5 guard 6 (adversarial): degenerate inputs must not panic and must still

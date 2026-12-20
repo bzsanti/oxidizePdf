@@ -37,8 +37,12 @@ del stream.
 Cambio contenida en `emit_leaf` (`src/text/flat_reading_order.rs:145-149`):
 
 - Agrupar las cajas de la hoja en **bandas horizontales** por solape en Y,
-  con la tolerancia ya usada en el crate (`0.2·min(altura)` — misma semántica
-  que `sort_and_merge_fragments` y `visual_lines::reconstruct`).
+  con el mismo factor `0.2·min(altura)` que usan `sort_and_merge_fragments`
+  y `visual_lines::reconstruct`, pero forma de comparación distinta: la hoja
+  plana une por solape de intervalos contra el techo creciente de la banda;
+  la ruta posicionada ancla en la cabecera de línea y compara distancia
+  absoluta de baselines. (Corregido en la revisión QR 2026-12-19, hallazgo 1:
+  «misma semántica» era falso.)
 - Ordenar las bandas top-to-bottom (y descendente en espacio PDF, `total_cmp`),
   **conservando el orden de emisión dentro de cada banda** (desempate entre
   bandas degeneradas/iguales: índice mínimo de la banda).
