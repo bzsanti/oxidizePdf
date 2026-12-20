@@ -844,24 +844,6 @@ impl TextExtractor {
         }
     }
 
-    /// Enable (or disable) flat-path reading-order reordering (issues #448, #899).
-    ///
-    /// Off by default. When on, the flat `.text` path permutes its line groups
-    /// into reading order (left column before right, top block before bottom)
-    /// using the scale-relative XY-cut primitive. A region the cut cannot split
-    /// is read in bands: vertically stacked groups come out top-to-bottom even
-    /// when the stream emitted them shuffled (#899), while groups sharing one
-    /// band keep content-stream order. The text inside each group is untouched,
-    /// and the result is byte-identical whenever the stream order is
-    /// already the reading order. Only affects the flat path
-    /// (`ExtractionOptions::preserve_layout = false`, no `reorder_columns`).
-    ///
-    /// Consuming builder, so it chains after the constructors:
-    /// `TextExtractor::with_options(opts).with_reading_order(true)`.
-    ///
-    /// Known ceiling (issue #448 design §5.1): only reorders groups the newline
-    /// heuristic already separated — two columns drawn row-interleaved fall into
-    /// one group. `/Rotate ≠ 0` pages are ordered in unrotated page space.
     /// Retain one positioned fragment per source text-show run (#911).
     ///
     /// With `preserve_layout` extraction, the kerning-artifact merge, the
@@ -876,6 +858,27 @@ impl TextExtractor {
         self
     }
 
+    /// Enable (or disable) flat-path reading-order reordering (issues #448, #899).
+    ///
+    /// Off by default. When on, the flat `.text` path permutes its line groups
+    /// into reading order (left column before right, top block before bottom)
+    /// using the scale-relative XY-cut primitive. A region the cut cannot
+    /// split is read in bands: vertically stacked groups come out
+    /// top-to-bottom even when the stream emitted them shuffled, provided
+    /// their spacing exceeds 1.2x the font height (#899); groups at ordinary
+    /// prose leading chain into one band, and groups sharing a band always
+    /// keep content-stream order. The text inside each group is untouched,
+    /// and the result is byte-identical whenever the stream order is
+    /// already the reading order. Only affects the flat path
+    /// (`ExtractionOptions::preserve_layout = false`, no `reorder_columns`);
+    /// `PlainTextExtractor` inherits it through its `preserve_layout`.
+    ///
+    /// Consuming builder, so it chains after the constructors:
+    /// `TextExtractor::with_options(opts).with_reading_order(true)`.
+    ///
+    /// Known ceiling (issue #448 design §5.1): only reorders groups the newline
+    /// heuristic already separated — two columns drawn row-interleaved fall into
+    /// one group. `/Rotate ≠ 0` pages are ordered in unrotated page space.
     pub fn with_reading_order(mut self, enable: bool) -> Self {
         self.reading_order = enable;
         self
