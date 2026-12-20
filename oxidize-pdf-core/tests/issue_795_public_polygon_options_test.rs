@@ -1,4 +1,6 @@
 //! Integration tests compile as an external crate: only public imports are used.
+//! Partially cloned in `dev-tools/released-contract-probe/tests/released_contracts.rs`
+//! (external-consumer probe against the published crate): keep the two in sync.
 use oxidize_pdf::annotations::{
     BorderStyle, LineAnnotation, LineEndingStyle, PolygonAnnotation, PolygonBorderStyle,
     PolygonBorderStyleType, PolylineAnnotation, PolylineLineEndingStyle,

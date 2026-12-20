@@ -19,6 +19,7 @@ fn cfg() -> CutConfig {
     CutConfig {
         horizontal_k: 1.0,
         vertical_k: 1.5,
+        band_k: super::flat_reading_order::BAND_TOLERANCE_FACTOR,
     }
 }
 
@@ -99,7 +100,7 @@ fn horizontal_threshold_degrades_on_both_sides() {
     let split = cfg();
     let no_split = CutConfig {
         horizontal_k: 3.0,
-        vertical_k: 1.5,
+        ..cfg()
     };
     assert_eq!(
         reading_order(&boxes, &split),
@@ -128,8 +129,8 @@ fn stacked_leaf_orders_top_to_bottom_regardless_of_vertical_k() {
     ];
     let split = cfg();
     let no_split = CutConfig {
-        horizontal_k: 1.0,
         vertical_k: 6.0,
+        ..cfg()
     };
     assert_eq!(
         reading_order(&boxes, &split),
@@ -180,12 +181,14 @@ fn band_members_sort_to_stream_order_not_sweep_order() {
     assert_eq!(reading_order(&boxes, &cfg()), vec![3, 0, 1, 2]);
 }
 
-/// #899 review finding 6: bracket the [`BAND_TOLERANCE_FACTOR`] window with
-/// two boxes 10 pt tall (tol = 0.2 * 10 = 2 pt). A 1.5 pt gap joins the band
-/// only inside the window; a 4.5 pt gap splits only outside it. Shrinking the
-/// factor to 0.0 fails the join case; inflating it past 0.45 fails the split
-/// case. Both gaps (ratios 0.15 / 0.45) stay under `vertical_k`, so neither
-/// fixture takes the cut path and both exercise the band join directly.
+/// #899 review finding 6: bracket the [`CutConfig::band_k`] window with
+/// two boxes 10 pt tall (default band_k 0.2, tol 2.0 pt). The join test is
+/// inclusive, so the pair pins the surviving factor window to [0.15, 0.45):
+/// a 1.5 pt gap joins only for band_k >= 0.15 (shrinking below fails here),
+/// and a 4.5 pt gap splits only for band_k < 0.45 (reaching 0.45 already
+/// joins, failing the split assert). Both gaps (ratios 0.15 / 0.45) stay
+/// under `vertical_k`, so neither fixture takes the cut path and both
+/// exercise the band join directly.
 #[test]
 fn band_tolerance_window_brackets_join_and_split() {
     let joins = vec![
@@ -209,6 +212,25 @@ fn band_tolerance_window_brackets_join_and_split() {
     );
 }
 
+/// #899 QR2 finding 5: the band tolerance is a calibration knob, not a welded
+/// constant. The 4.5 pt split above is decided by the default `band_k` (0.2,
+/// tol 2.0); raising the knob to 0.5 (tol 5.0) must join the pair into one
+/// band and keep stream order. Same region, no cut fires (ratio 0.45 <
+/// `vertical_k`), so the only thing that changed is the knob.
+#[test]
+fn band_knob_moves_the_window() {
+    let boxes = vec![
+        line(50.0, 640.0, 200.0, 10.0), // lower box (0)
+        line(50.0, 654.5, 200.0, 10.0), // 4.5 pt above (1): default splits
+    ];
+    let infl = CutConfig {
+        band_k: 0.5,
+        ..cfg()
+    };
+    assert_eq!(reading_order(&boxes, &cfg()), vec![1, 0]);
+    assert_eq!(reading_order(&boxes, &infl), vec![0, 1]);
+}
+
 /// #899 review finding 10: the Y-cut keeps teeth independent of the band
 /// fallback. A stacked two-column page (two sections, each a left/right pair)
 /// must read section-major: the section cut (59x glyph) wins over the column
@@ -224,6 +246,32 @@ fn stacked_two_column_page_reads_section_major() {
         line(350.0, 700.0, 100.0, 10.0), // top-right    (3)
     ];
     assert_eq!(reading_order(&boxes, &cfg()), vec![1, 3, 0, 2]);
+}
+
+/// QR of #936 finding 1: the degenerate-leaf guard is load-bearing. The sweep
+/// visits boxes by `min_y`, so an inverted box (min_y 654 > max_y 646, a
+/// negative-scale CTM upstream) would otherwise sit in its own top band above
+/// the (0,1) group (bottom 640, top 655: the inverted box fails the join at
+/// any tolerance because its own height is negative), and the leaf would read
+/// [2, 0, 1]. The guard instead degrades the whole leaf to stream order.
+/// Deleting the guard keeps every other test green (verified by mutation in
+/// the QR); this fixture is the one that must fail.
+#[test]
+fn degenerate_leaf_falls_back_to_stream_order() {
+    let boxes = vec![
+        line(50.0, 640.0, 200.0, 10.0), // (0) 640..650
+        line(50.0, 645.0, 200.0, 10.0), // (1) 645..655, overlaps (0)
+        OrderBox {
+            min_x: 50.0,
+            max_x: 250.0,
+            min_y: 654.0,
+            max_y: 646.0,
+            font_size: 10.0,
+        }, // (2) inverted Y interval
+    ];
+    // No cut fires (identical X extents, no positive Y gap), so this is the
+    // leaf path end to end.
+    assert_eq!(reading_order(&boxes, &cfg()), vec![0, 1, 2]);
 }
 
 /// §5.5 guard 6 (adversarial): degenerate inputs must not panic and must still

@@ -865,20 +865,23 @@ impl TextExtractor {
     /// using the scale-relative XY-cut primitive. A region the cut cannot
     /// split is read in bands: vertically stacked groups come out
     /// top-to-bottom even when the stream emitted them shuffled, provided
-    /// their spacing exceeds 1.2x the font height (#899); groups at ordinary
-    /// prose leading chain into one band, and groups sharing a band always
-    /// keep content-stream order. The text inside each group is untouched,
-    /// and the result is byte-identical whenever the stream order is
-    /// already the reading order. Only affects the flat path
+    /// the vertical gap between consecutive groups exceeds the configured
+    /// band tolerance of the smaller joining height (bottom-edge pitch
+    /// above 1.2x box height for equal-size groups at the shipped default);
+    /// groups with smaller spacing chain into one band, and groups sharing a
+    /// band always keep content-stream order. The text inside each group is
+    /// untouched, and the result is byte-identical whenever the stream order
+    /// is already the reading order. Only affects the flat path
     /// (`ExtractionOptions::preserve_layout = false`, no `reorder_columns`);
     /// `PlainTextExtractor` inherits it through its `preserve_layout`.
     ///
     /// Consuming builder, so it chains after the constructors:
     /// `TextExtractor::with_options(opts).with_reading_order(true)`.
     ///
-    /// Known ceiling (issue #448 design §5.1): only reorders groups the newline
-    /// heuristic already separated — two columns drawn row-interleaved fall into
-    /// one group. `/Rotate ≠ 0` pages are ordered in unrotated page space.
+    /// Known ceiling (issue #448 design §5.1): only reorders groups the
+    /// newline heuristic already separated (two columns drawn row-interleaved
+    /// fall into one group). `/Rotate ≠ 0` pages are ordered in unrotated
+    /// page space.
     pub fn with_reading_order(mut self, enable: bool) -> Self {
         self.reading_order = enable;
         self
@@ -4659,6 +4662,7 @@ const SAME_LINE_EPS: f64 = 1e-6;
 const READING_ORDER_CFG: flat_reading_order::CutConfig = flat_reading_order::CutConfig {
     horizontal_k: 1.0,
     vertical_k: 1.5,
+    band_k: flat_reading_order::BAND_TOLERANCE_FACTOR,
 };
 
 /// Fallback forward pen jump, in em, when font space metrics are unavailable.
