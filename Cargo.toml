@@ -8,6 +8,7 @@ exclude = [
     "fuzz",   # cargo-fuzz / libFuzzer harness (requires nightly)
     "dev-tools/iso-curator",  # ISO matrix curation tool (standalone)
     "dev-tools/pipeline-profiler",  # Pipeline profiler (standalone)
+    "dev-tools/released-contract-probe",  # external-consumer probe (registry-pinned, standalone)
 ]
 resolver = "2"
 

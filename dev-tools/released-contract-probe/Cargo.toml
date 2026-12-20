@@ -1,0 +1,15 @@
+[package]
+name = "released-contract-probe"
+version = "0.1.0"
+edition = "2021"
+description = "External-consumer probe: verifies released oxidize-pdf contracts (issues #794/#795) against the published crates.io version, not the workspace path"
+authors = ["oxidize-pdf team"]
+license = "MIT"
+publish = false
+
+# Floor pin, caret semantics: resolves to the newest published 5.x >= 5.9.0.
+# Rationale: the .NET acceptance queue (oxidize-pdf-dotnet #92/#98) rests on the
+# contracts of core issues #794/#795 being true of the RELEASE the bridges
+# consume, not just of develop. Raise the floor after each core release cycle.
+[dependencies]
+oxidize-pdf = "5.9.0"
