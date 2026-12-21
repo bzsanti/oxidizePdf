@@ -29,7 +29,7 @@ jobs:
         with:
           components: rustfmt
       - name: Install cargo-audit (pinned)
-        run: cargo install cargo-audit --version 0.21.2 --locked
+        run: cargo install cargo-audit --version 0.23.0 --locked
       # Full Cargo.lock, all targets: dev/build graphs count too (that scope
       # is what caught rustls in #906). Vulnerabilities fail the job; the
       # tracked warnings and their re-check conditions live in audit.toml.
@@ -37,12 +37,15 @@ jobs:
       # Single source of truth for exceptions: flags are generated from the
       # [advisories] ignore list in audit.toml, so every entry there must
       # carry its written justification and re-check condition (cargo-audit
-      # 0.22 consumes ignores via --ignore, not the legacy config file).
-      - name: Audit (full Cargo.lock, all targets — the scope that caught
-        dev-only rustls in #906)
+      # >=0.22 consumes ignores via --ignore, not the legacy config file).
+      - name: "Audit (full Cargo.lock, all targets; scope caught dev-only rustls in #906)"
         run: |
+          # pipefail: without it the pipeline exit code comes from tee and a
+          # real advisory would silently pass the gate (bash -e alone does not
+          # cover pipelines).
+          set -o pipefail
           FLAGS=$(python3 -c "import tomllib;d=tomllib.load(open('audit.toml','rb'));print(' '.join('--ignore '+i for i in d['advisories']['ignore']))")
-          cargo audit --disable-dirty --show-ignored $FLAGS | tee audit-post.txt
+          cargo audit $FLAGS | tee audit-post.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
