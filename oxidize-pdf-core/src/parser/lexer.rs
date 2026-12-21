@@ -74,6 +74,23 @@ pub struct Lexer<R> {
     token_buffer: Vec<Token>,
     options: ParseOptions,
     warnings: Vec<ParseWarning>,
+    /// #935: coalesces one `InvalidEncoding` warning per problematic-byte run
+    /// instead of one per byte. Flushed when a run ends (a non-problematic
+    /// byte, EOF, or the documented trailing-run error).
+    pending_encoding_run: Option<EncodingRun>,
+}
+
+/// One skipped run of problematic encoding characters (#935).
+pub struct EncodingRun {
+    /// Position after the last byte of the run (matches the historical
+    /// single-byte warning position).
+    pub position: usize,
+    /// Classification of the run's first byte.
+    pub kind: &'static str,
+    /// First byte (for the message).
+    pub first_byte: u8,
+    /// Number of bytes skipped in the run.
+    pub count: usize,
 }
 
 impl<R: Read> Lexer<R> {
@@ -92,6 +109,7 @@ impl<R: Read> Lexer<R> {
             token_buffer: Vec::new(),
             options,
             warnings: Vec::new(),
+            pending_encoding_run: None,
         }
     }
 
@@ -107,75 +125,131 @@ impl<R: Read> Lexer<R> {
             return Ok(token);
         }
 
-        self.skip_whitespace()?;
+        // #935: recovery is bounded in place. A problematic, semicolon or
+        // unexpected byte is consumed and the loop re-dispatches, so stack
+        // use per skipped byte is O(1) and a long corrupted run cannot
+        // overflow the thread. One coalesced warning is emitted per run.
+        loop {
+            self.skip_whitespace()?;
 
-        let ch = match self.peek_char()? {
-            Some(ch) => ch,
-            None => return Ok(Token::Eof),
-        };
-
-        match ch {
-            b'%' => self.read_comment(),
-            b'/' => self.read_name(),
-            b'(' => self.read_literal_string(),
-            b'<' => self.read_angle_bracket(),
-            b'>' => {
-                self.consume_char()?;
-                if self.peek_char()? == Some(b'>') {
-                    self.consume_char()?;
-                    Ok(Token::DictEnd)
-                } else {
-                    Err(ParseError::SyntaxError {
-                        position: self.position,
-                        message: "Expected '>' after '>'".to_string(),
-                    })
+            let ch = match self.peek_char()? {
+                Some(ch) => ch,
+                None => {
+                    self.flush_encoding_run();
+                    return Ok(Token::Eof);
                 }
+            };
+
+            // A non-problematic byte ends any pending run.
+            if !self.is_problematic_encoding_char(ch) {
+                self.flush_encoding_run();
             }
-            b'[' => {
-                self.consume_char()?;
-                Ok(Token::ArrayStart)
-            }
-            b']' => {
-                self.consume_char()?;
-                Ok(Token::ArrayEnd)
-            }
-            b't' | b'f' => self.read_boolean(),
-            b'n' => self.read_null(),
-            b'+' | b'-' | b'0'..=b'9' | b'.' => self.read_number(),
-            b'R' => {
-                // R could be a keyword (for references)
-                self.consume_char()?;
-                Ok(Token::Name("R".to_string()))
-            }
-            _ if ch.is_ascii_alphabetic() => self.read_keyword(),
-            b';' => {
-                // Skip semicolons (corrupted PDF recovery)
-                self.consume_char()?;
-                self.next_token() // Recursively get next valid token
-            }
-            _ => {
-                // Check if this is a problematic encoding character
-                if self.is_problematic_encoding_char(ch) {
-                    self.handle_encoding_char_in_token_stream(ch)
-                } else if self.options.lenient_syntax {
-                    // In lenient mode, skip unexpected characters with a warning
-                    if self.options.collect_warnings {
-                        tracing::debug!(
-                            "Warning: Skipping unexpected character '{}' at position {}",
-                            ch as char,
-                            self.position
-                        );
+
+            return match ch {
+                b'%' => self.read_comment(),
+                b'/' => self.read_name(),
+                b'(' => self.read_literal_string(),
+                b'<' => self.read_angle_bracket(),
+                b'>' => {
+                    self.consume_char()?;
+                    if self.peek_char()? == Some(b'>') {
+                        self.consume_char()?;
+                        Ok(Token::DictEnd)
+                    } else {
+                        Err(ParseError::SyntaxError {
+                            position: self.position,
+                            message: "Expected '>' after '>'".to_string(),
+                        })
                     }
-                    self.consume_char()?;
-                    self.next_token() // Continue with next token
-                } else {
-                    Err(ParseError::SyntaxError {
-                        position: self.position,
-                        message: format!("Unexpected character: {}", ch as char),
-                    })
                 }
-            }
+                b'[' => {
+                    self.consume_char()?;
+                    Ok(Token::ArrayStart)
+                }
+                b']' => {
+                    self.consume_char()?;
+                    Ok(Token::ArrayEnd)
+                }
+                b't' | b'f' => self.read_boolean(),
+                b'n' => self.read_null(),
+                b'+' | b'-' | b'0'..=b'9' | b'.' => self.read_number(),
+                b'R' => {
+                    // R could be a keyword (for references)
+                    self.consume_char()?;
+                    Ok(Token::Name("R".to_string()))
+                }
+                _ if ch.is_ascii_alphabetic() => self.read_keyword(),
+                b';' => {
+                    // Skip semicolons (corrupted PDF recovery): consume and
+                    // re-dispatch in place (#935), no recursion.
+                    self.consume_char()?;
+                    continue;
+                }
+                _ => {
+                    // Check if this is a problematic encoding character
+                    if self.is_problematic_encoding_char(ch) {
+                        // #935: consume + coalesce, or reject in strict mode, then
+                        // re-dispatch. No per-byte recursion.
+                        self.handle_encoding_char_in_token_stream(ch)?;
+                        // Preserve the documented trailing-run contract: a run at
+                        // end of input is still a SyntaxError, never Eof success.
+                        self.skip_whitespace()?;
+                        if self.peek_char()?.is_none() {
+                            self.flush_encoding_run();
+                            return Err(ParseError::SyntaxError {
+                                position: self.position,
+                                message: "Unexpected end of file after problematic character"
+                                    .to_string(),
+                            });
+                        }
+                        continue;
+                    } else if self.options.lenient_syntax {
+                        // In lenient mode, skip unexpected characters with a warning
+                        if self.options.collect_warnings {
+                            tracing::debug!(
+                                "Warning: Skipping unexpected character '{}' at position {}",
+                                ch as char,
+                                self.position
+                            );
+                        }
+                        self.consume_char()?;
+                        continue; // re-dispatch in place (#935), no recursion
+                    } else {
+                        return Err(ParseError::SyntaxError {
+                            position: self.position,
+                            message: format!("Unexpected character: {}", ch as char),
+                        });
+                    }
+                }
+            };
         }
+    }
+
+    /// Emit one coalesced `InvalidEncoding` warning for a finished run (#935).
+    fn flush_encoding_run(&mut self) {
+        let Some(run) = self.pending_encoding_run.take() else {
+            return;
+        };
+        if !self.options.collect_warnings {
+            return;
+        }
+        let recovered_text = if run.count == 1 {
+            format!(
+                "Skipped problematic {} character (0x{:02X})",
+                run.kind, run.first_byte
+            )
+        } else {
+            format!(
+                "Skipped {} problematic {} characters (0x{:02X}) at position {}",
+                run.count, run.kind, run.first_byte, run.position
+            )
+        };
+        self.warnings.push(ParseWarning::InvalidEncoding {
+            position: run.position,
+            recovered_text,
+            encoding_used: None,
+            replacement_count: run.count,
+        });
     }
 
     /// Peek at the next character without consuming it
@@ -917,41 +991,33 @@ impl<R: Read> Lexer<R> {
         (self.options.lenient_syntax && ch >= 0xA0) // Extended Latin-1 range (u8 max is 0xFF)
     }
 
-    /// Handle problematic encoding characters in the main token stream
-    fn handle_encoding_char_in_token_stream(&mut self, ch: u8) -> ParseResult<Token> {
+    /// Consume and coalesce a problematic encoding character, or reject it in
+    /// strict mode. Does not recurse (#935); the caller re-dispatches the loop.
+    fn handle_encoding_char_in_token_stream(&mut self, ch: u8) -> ParseResult<()> {
         if self.options.lenient_encoding {
-            // Consume the problematic character and continue
+            // Consume the problematic character and record it in the run.
             self.consume_char()?;
-
-            // Log warning about the character recovery
-            if self.options.collect_warnings {
-                let replacement_char = match ch {
-                    0x07 => "bell",
-                    0x00..=0x1F => "control",
-                    0x80..=0x9F => "latin1-supplement",
-                    _ => "unknown",
-                };
-
-                self.warnings.push(ParseWarning::InvalidEncoding {
-                    position: self.position,
-                    recovered_text: format!(
-                        "Skipped problematic {replacement_char} character (0x{ch:02X})"
-                    ),
-                    encoding_used: None,
-                    replacement_count: 1,
-                });
+            let replacement_char = match ch {
+                0x07 => "bell",
+                0x00..=0x1F => "control",
+                0x80..=0x9F => "latin1-supplement",
+                _ => "unknown",
+            };
+            match self.pending_encoding_run.as_mut() {
+                Some(run) => {
+                    run.count += 1;
+                    run.position = self.position;
+                }
+                None => {
+                    self.pending_encoding_run = Some(EncodingRun {
+                        position: self.position,
+                        kind: replacement_char,
+                        first_byte: ch,
+                        count: 1,
+                    });
+                }
             }
-
-            // Skip this character and try to get the next token
-            self.skip_whitespace()?;
-            if let Ok(Some(_)) = self.peek_char() {
-                self.next_token() // Recursively try next token
-            } else {
-                Err(ParseError::SyntaxError {
-                    position: self.position,
-                    message: "Unexpected end of file after problematic character".to_string(),
-                })
-            }
+            Ok(())
         } else {
             // In strict mode, generate a more descriptive error
             let char_description = match ch {
