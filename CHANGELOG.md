@@ -7,14 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- next-header -->
 ## [Unreleased]
-## [Unreleased]
 
-### Fixed
+### Changed
 
-- **Lexer stack overflow on adversarial streams (#935).** `next_token`
-  recovered from problematic encoding bytes, stray semicolons and
-  lenient-unexpected bytes by recursing once per byte; long runs (reachable
-  by default via `lenient_encoding: true`) exhausted the thread stack and
+- Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
+  `audit.toml` policy; bumped `rustls`, `serde_json`, `url` clearing seven
+  vulnerability-class advisories (#906). One tracked, individually justified
+  exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
+  ed25519-dalek) with re-check condition.
+ted the thread stack and
   aborted the process. Recovery is now an in-place bounded loop: O(1) stack
   per skipped byte, malformed input degrades to warnings or `ParseError`
   and never to SIGABRT. `ParseWarning::InvalidEncoding` is now coalesced to

@@ -1,0 +1,15 @@
+# cargo-audit run 2026-12-21, branch chore/issue-906-audit-gate, DB 1662 advisories (local copy), full lockfile 383 crates
+
+## GREEN: cargo audit --disable-dirty --show-ignored --ignore RUSTSEC-2026-0620 -> exit 0
+(warning: 7 allowed warnings found; 0 unignored vulnerabilities)
+      Loaded 1662 security advisories (from $HOME/.cargo/advisory-db)
+    Scanning Cargo.lock for vulnerabilities (383 crate dependencies)
+warning: 7 allowed warnings found
+
+## NEGATIVE CONTROL: cargo update -p url --precise 2.5.8 reintroduces RUSTSEC-2026-0592
+Crate:     url
+ID:        RUSTSEC-2026-0592
+error: 2 vulnerabilities found!
+negative run exit code: 1 (job would fail)
+
+## restore url 2.5.9 -> green again: rc 0
