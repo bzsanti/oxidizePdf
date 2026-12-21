@@ -75,22 +75,73 @@ pub struct Lexer<R> {
     options: ParseOptions,
     warnings: Vec<ParseWarning>,
     /// #935: coalesces one `InvalidEncoding` warning per problematic-byte run
-    /// instead of one per byte. Flushed when a run ends (a non-problematic
-    /// byte, EOF, or the documented trailing-run error).
+    /// instead of one per byte. A run ends at a semicolon or a regular byte;
+    /// whitespace between problematic bytes bridges it (one run across gaps).
+    /// `None` after `seek`/`restore_position`: a rewound run is not finished.
     pending_encoding_run: Option<EncodingRun>,
 }
 
-/// One skipped run of problematic encoding characters (#935).
-pub struct EncodingRun {
+/// One skipped run of problematic encoding characters (#935). Module-private
+/// state; the public record is `ParseWarning::InvalidEncoding`.
+struct EncodingRun {
     /// Position after the last byte of the run (matches the historical
     /// single-byte warning position).
-    pub position: usize,
-    /// Classification of the run's first byte.
-    pub kind: &'static str,
+    position: usize,
+    /// Byte class of the run's first byte.
+    kind: ProblemKind,
+    /// True while every skipped byte shares `kind`.
+    uniform: bool,
     /// First byte (for the message).
-    pub first_byte: u8,
+    first_byte: u8,
     /// Number of bytes skipped in the run.
-    pub count: usize,
+    count: usize,
+}
+
+/// Classes of problematic encoding bytes. Single home for the range partition
+/// and both wordings (#935 review); previously duplicated in the lenient and
+/// strict branches.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProblemKind {
+    Bell,
+    Control,
+    Latin1Supplement,
+    Other,
+}
+
+impl ProblemKind {
+    fn of(ch: u8) -> Self {
+        if ch == 0x07 {
+            ProblemKind::Bell
+        } else if ch <= 0x1F {
+            ProblemKind::Control
+        } else if (0x80..=0x9F).contains(&ch) {
+            ProblemKind::Latin1Supplement
+        } else {
+            ProblemKind::Other
+        }
+    }
+
+    /// Lenient warning wording (matches the pre-coalescing labels).
+    fn label(self) -> &'static str {
+        match self {
+            ProblemKind::Bell => "bell",
+            ProblemKind::Control => "control",
+            ProblemKind::Latin1Supplement => "latin1-supplement",
+            ProblemKind::Other => "unknown",
+        }
+    }
+
+    /// Strict error wording (byte-identical to the pre-#935 text).
+    fn describe(self, ch: u8) -> String {
+        match self {
+            ProblemKind::Bell => "Bell character (\\u{07})".to_string(),
+            ProblemKind::Control => format!("Control character (\\u{{{ch:02X}}})"),
+            ProblemKind::Latin1Supplement => {
+                format!("Latin-1 supplement character (\\u{{{ch:02X}}})")
+            }
+            ProblemKind::Other => format!("Problematic character (\\u{{{ch:02X}}})"),
+        }
+    }
 }
 
 impl<R: Read> Lexer<R> {
@@ -135,7 +186,18 @@ impl<R: Read> Lexer<R> {
             let ch = match self.peek_char()? {
                 Some(ch) => ch,
                 None => {
+                    // A run that reaches end of input is the documented
+                    // trailing-run SyntaxError, never a fabricated Eof
+                    // success (pre-#935 contract).
+                    let trailing = self.pending_encoding_run.is_some();
                     self.flush_encoding_run();
+                    if trailing {
+                        return Err(ParseError::SyntaxError {
+                            position: self.position,
+                            message: "Unexpected end of file after problematic character"
+                                .to_string(),
+                        });
+                    }
                     return Ok(Token::Eof);
                 }
             };
@@ -180,47 +242,30 @@ impl<R: Read> Lexer<R> {
                 }
                 _ if ch.is_ascii_alphabetic() => self.read_keyword(),
                 b';' => {
-                    // Skip semicolons (corrupted PDF recovery): consume and
-                    // re-dispatch in place (#935), no recursion.
+                    // Skip semicolons (corrupted PDF recovery) in place.
                     self.consume_char()?;
                     continue;
                 }
-                _ => {
-                    // Check if this is a problematic encoding character
-                    if self.is_problematic_encoding_char(ch) {
-                        // #935: consume + coalesce, or reject in strict mode, then
-                        // re-dispatch. No per-byte recursion.
-                        self.handle_encoding_char_in_token_stream(ch)?;
-                        // Preserve the documented trailing-run contract: a run at
-                        // end of input is still a SyntaxError, never Eof success.
-                        self.skip_whitespace()?;
-                        if self.peek_char()?.is_none() {
-                            self.flush_encoding_run();
-                            return Err(ParseError::SyntaxError {
-                                position: self.position,
-                                message: "Unexpected end of file after problematic character"
-                                    .to_string(),
-                            });
-                        }
-                        continue;
-                    } else if self.options.lenient_syntax {
-                        // In lenient mode, skip unexpected characters with a warning
-                        if self.options.collect_warnings {
-                            tracing::debug!(
-                                "Warning: Skipping unexpected character '{}' at position {}",
-                                ch as char,
-                                self.position
-                            );
-                        }
-                        self.consume_char()?;
-                        continue; // re-dispatch in place (#935), no recursion
-                    } else {
-                        return Err(ParseError::SyntaxError {
-                            position: self.position,
-                            message: format!("Unexpected character: {}", ch as char),
-                        });
-                    }
+                _ if self.is_problematic_encoding_char(ch) => {
+                    self.record_or_reject_problematic_char(ch)?;
+                    continue;
                 }
+                _ if self.options.lenient_syntax => {
+                    // In lenient mode, skip unexpected characters with a warning
+                    if self.options.collect_warnings {
+                        tracing::debug!(
+                            "Warning: Skipping unexpected character '{}' at position {}",
+                            ch as char,
+                            self.position
+                        );
+                    }
+                    self.consume_char()?;
+                    continue;
+                }
+                _ => Err(ParseError::SyntaxError {
+                    position: self.position,
+                    message: format!("Unexpected character: {}", ch as char),
+                }),
             };
         }
     }
@@ -236,12 +281,22 @@ impl<R: Read> Lexer<R> {
         let recovered_text = if run.count == 1 {
             format!(
                 "Skipped problematic {} character (0x{:02X})",
-                run.kind, run.first_byte
+                run.kind.label(),
+                run.first_byte
+            )
+        } else if run.uniform {
+            format!(
+                "Skipped {} problematic {} characters (0x{:02X})",
+                run.count,
+                run.kind.label(),
+                run.first_byte
             )
         } else {
+            // Mixed classes in one run: the issue's contract is one warning
+            // per run, so the text must not claim a single class.
             format!(
-                "Skipped {} problematic {} characters (0x{:02X}) at position {}",
-                run.count, run.kind, run.first_byte, run.position
+                "Skipped {} problematic encoding characters (run starting 0x{:02X})",
+                run.count, run.first_byte
             )
         };
         self.warnings.push(ParseWarning::InvalidEncoding {
@@ -757,6 +812,8 @@ impl<R: Read> Lexer<R> {
     {
         self.reader.seek(SeekFrom::Start(pos))?;
         self.position = pos as usize;
+        // #935: a rewound run is not finished — drop it, do not flush.
+        self.pending_encoding_run = None;
         Ok(())
     }
 
@@ -961,6 +1018,8 @@ impl<R: Read> Lexer<R> {
         self.reader.seek(SeekFrom::Start(saved.0))?;
         self.peek_buffer = saved.1;
         self.position = saved.0 as usize;
+        // #935: same as seek() — rewind re-reads the run's bytes.
+        self.pending_encoding_run = None;
         Ok(())
     }
 
@@ -991,27 +1050,24 @@ impl<R: Read> Lexer<R> {
         (self.options.lenient_syntax && ch >= 0xA0) // Extended Latin-1 range (u8 max is 0xFF)
     }
 
-    /// Consume and coalesce a problematic encoding character, or reject it in
-    /// strict mode. Does not recurse (#935); the caller re-dispatches the loop.
-    fn handle_encoding_char_in_token_stream(&mut self, ch: u8) -> ParseResult<()> {
+    /// Consume and coalesce a problematic encoding byte, or reject it in
+    /// strict mode. The caller re-dispatches the loop (#935).
+    fn record_or_reject_problematic_char(&mut self, ch: u8) -> ParseResult<()> {
         if self.options.lenient_encoding {
             // Consume the problematic character and record it in the run.
             self.consume_char()?;
-            let replacement_char = match ch {
-                0x07 => "bell",
-                0x00..=0x1F => "control",
-                0x80..=0x9F => "latin1-supplement",
-                _ => "unknown",
-            };
+            let kind = ProblemKind::of(ch);
             match self.pending_encoding_run.as_mut() {
                 Some(run) => {
+                    run.uniform &= run.kind == kind;
                     run.count += 1;
                     run.position = self.position;
                 }
                 None => {
                     self.pending_encoding_run = Some(EncodingRun {
                         position: self.position,
-                        kind: replacement_char,
+                        kind,
+                        uniform: true,
                         first_byte: ch,
                         count: 1,
                     });
@@ -1020,12 +1076,7 @@ impl<R: Read> Lexer<R> {
             Ok(())
         } else {
             // In strict mode, generate a more descriptive error
-            let char_description = match ch {
-                0x07 => "Bell character (\\u{07})".to_string(),
-                0x00..=0x1F => format!("Control character (\\u{{{ch:02X}}})"),
-                0x80..=0x9F => format!("Latin-1 supplement character (\\u{{{ch:02X}}})"),
-                _ => format!("Problematic character (\\u{{{ch:02X}}})"),
-            };
+            let char_description = ProblemKind::of(ch).describe(ch);
 
             Err(ParseError::CharacterEncodingError {
                 position: self.position,
