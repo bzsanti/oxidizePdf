@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- next-header -->
 ## [Unreleased]
+## [Unreleased]
+
+### Fixed
+
+- **Lexer stack overflow on adversarial streams (#935).** `next_token`
+  recovered from problematic encoding bytes, stray semicolons and
+  lenient-unexpected bytes by recursing once per byte; long runs (reachable
+  by default via `lenient_encoding: true`) exhausted the thread stack and
+  aborted the process. Recovery is now an in-place bounded loop: O(1) stack
+  per skipped byte, malformed input degrades to warnings or `ParseError`
+  and never to SIGABRT. `ParseWarning::InvalidEncoding` is now coalesced to
+  one entry per skipped run (`replacement_count` = run length; single-byte
+  runs keep the previous text shape). Tokens and skipped-byte behavior for
+  every non-crashing input are unchanged.
 
 ### Fixed
 
