@@ -25,7 +25,7 @@ cargo test --test t0_regression --test t1_spec --test t2_realworld \
 | T0 | 749 | Every commit | Production fixtures | Regression prevention |
 | T1 | ~2,000 | Every commit | veraPDF + pdf.js | Spec conformance |
 | T2 | 2,000 | Nightly | GovDocs1 | Generator diversity |
-| T3 | 750 | Nightly | SafeDocs (curated) | Error recovery |
+| T3 | 1983 | Nightly | Pinned 6-source manifest | Error recovery |
 | T4 | 500 | Weekly | PubMed Central OA | AI/RAG accuracy |
 | T5 | ~900 | Weekly | OmniDocBench | Quality benchmarking |
 | T6 | 200 | Weekly | Qiqqa + SafeDocs | Adversarial safety |
@@ -37,7 +37,10 @@ Each tier has a `download.sh` script. Some corpora require manual curation.
 - **T0**: Uses existing fixtures (no download needed)
 - **T1**: `bash test-corpus/t1-spec/download.sh` (auto)
 - **T2**: `bash test-corpus/t2-realworld/download.sh` (auto)
-- **T3**: Manual curation from SafeDocs
+- **T3**: `bash test-corpus/t3-stress/download.sh` (auto, pinned by
+  `test-corpus/t3-stress/manifest.json` — the committed sha256 inventory of
+  the 1983 collected PDFs; `--verify` checks a tree, `--generate-manifest`
+  re-records the population after intentional revision bumps)
 - **T4**: Manual selection from PubMed Central
 - **T5**: `bash test-corpus/t5-quality/download.sh` (auto)
 - **T6**: Manual curation

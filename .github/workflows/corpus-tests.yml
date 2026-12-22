@@ -108,13 +108,17 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: test-corpus/t3-stress
-          key: corpus-t3-v1
+          key: corpus-t3-${{ hashFiles('test-corpus/t3-stress/manifest.json') }}
 
       - name: Download T2 corpus
         run: bash test-corpus/t2-realworld/download.sh || echo "T2 download skipped"
 
       - name: Download T3 corpus
-        run: bash test-corpus/t3-stress/download.sh || echo "T3 download skipped"
+        # Pinned by test-corpus/t3-stress/manifest.json: verifies the cached
+        # tree, repopulates from pinned revisions on mismatch, and fails on
+        # any residual difference. No silent skip: a wrong T3 population
+        # silently corrupts the differential gates below.
+        run: bash test-corpus/t3-stress/download.sh
 
       - name: Require T2 and T3 corpus inputs
         run: |
