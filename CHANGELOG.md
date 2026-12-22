@@ -50,8 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   guards that pinned "stream order stands" for a stacked leaf are replaced
   by the band contract. The differential order gate was re-recorded on the
   CI corpus population: `t3-stress-reading-order` improved 0.2255 → 0.1227.
-  The ratchet was recorded again after #935 widened the gate's population
-  (1054 → 1150 files; #954), which the 0.1227 figure predates.
+  The ratchet was recorded again (#954) against the pinned 1,983-file T3
+  population of #956 — the 1,054-file figure predates both the pin and the
+  collision-safe collection, which together, not #935, explain the shift.
 
 ### Added
 
