@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+## [5.9.1] - 2026-12-22
+
 ### Changed
 
 - Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
@@ -15,16 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vulnerability-class advisories (#906). One tracked, individually justified
   exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
   ed25519-dalek) with re-check condition.
-ted the thread stack and
+
+### Fixed
+
+- **Lexer stack overflow on adversarial streams (#935).** `next_token`
+  recovered from problematic encoding bytes, stray semicolons and
+  lenient-unexpected bytes by recursing once per byte; long runs (reachable
+  by default via `lenient_encoding: true`) exhausted the thread stack and
   aborted the process. Recovery is now an in-place bounded loop: O(1) stack
   per skipped byte, malformed input degrades to warnings or `ParseError`
   and never to SIGABRT. `ParseWarning::InvalidEncoding` is now coalesced to
   one entry per skipped run (`replacement_count` = run length; single-byte
   runs keep the previous text shape). Tokens and skipped-byte behavior for
   every non-crashing input are unchanged.
-
-### Fixed
-
 - `TextExtractor::with_reading_order(true)` recovers visual top-to-bottom
   order for a single-column content stream emitted shuffled when the gap
   between consecutive line groups exceeds the band tolerance (0.2 times the
