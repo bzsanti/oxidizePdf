@@ -159,7 +159,6 @@ criterion/
 # ====================
 # !CLAUDE.md
 # !CLAUDE.local.md
-# !PROJECT_PROGRESS.md
 # !README.md
 # !Cargo.toml
 # !src/**/*.rs  # Except those explicitly excluded above
