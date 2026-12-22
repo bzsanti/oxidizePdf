@@ -87,11 +87,17 @@ print("  %d entries" % len(files))
 PY
     fi
     echo "[2/3] downloading and verifying files"
-    jq -r '.[] | select(.type=="file") | [.path, .size, (.lfs.oid // "")] | @tsv' \
-      "$TREE" > "$DEST/.filelist"
+    python3 - "$TREE" > "$DEST/.filelist" <<'PY'
+import json, sys, urllib.parse
+for e in json.load(open(sys.argv[1])):
+    if e.get("type") == "file":
+        lfs = e.get("lfs") or {}
+        print("\t".join([e["path"], str(e.get("size", 0)),
+                         lfs.get("oid", ""), urllib.parse.quote(e["path"])]))
+PY
     TOTAL=$(wc -l < "$DEST/.filelist")
     i=0
-    while IFS=$'\t' read -r path size oid; do
+    while IFS=$'\t' read -r path size oid enc; do
       i=$((i+1))
       out="$DEST/$path"
       mkdir -p "$(dirname "$out")"
@@ -100,7 +106,7 @@ PY
       fi
       echo "  [$i/$TOTAL] $path"
       curl -sS -L --retry 3 --fail \
-        "https://huggingface.co/datasets/$DATASET_REPO/resolve/$REV/$path" -o "$out"
+        "https://huggingface.co/datasets/$DATASET_REPO/resolve/$REV/$enc" -o "$out"
       if [[ -n "$oid" ]]; then
         got=$(sha256sum "$out" | cut -d' ' -f1)
         [[ "$got" == "$oid" ]] || { echo "SHA256 MISMATCH for $path: got $got want $oid" >&2; exit 1; }
