@@ -49,8 +49,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inherits the band ordering through its `preserve_layout`. The #448 unit
   guards that pinned "stream order stands" for a stacked leaf are replaced
   by the band contract. The differential order gate was re-recorded on the
-  CI corpus population: `t3-stress-reading-order` improved 0.2255 → 0.1227
-  and the committed ratchet now enforces the improved rates.
+  CI corpus population: `t3-stress-reading-order` improved 0.2255 → 0.1227.
+  The ratchet was recorded again after #935 widened the gate's population
+  (1054 → 1150 files; #954), which the 0.1227 figure predates.
+
+### Added
+
+- Benchmarks: `tools/benchmarks/fetch_omnidocbench.sh` materializes the
+  pinned OmniDocBench v1.0/v1.6 corpus populations with per-file SHA-256
+  verification for the #947 extraction baselines (#951), with resume-safe
+  retry hardening (#952) and a fix for the empty-oid field shift that made
+  every non-LFS entry fail permanently (#953).
 
 ## [5.9.0] - 2026-12-18
 
