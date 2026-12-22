@@ -1,164 +1,164 @@
-# #637 — revisión de recuperación explícita
+# #637 — explicit recovery review
 
-## Resumen ejecutivo
+## Executive summary
 
-Revisión del autor, sin delegación, sobre develop
-`0fb6444adb05d0a57945198bc0976917f2201df3` y el WIP de
-`fix/issue-637-explicit-recovery`. Los archivos exactos se identifican en
+Review by the author, without delegation, over develop
+`0fb6444adb05d0a57945198bc0976917f2201df3` and the WIP of
+`fix/issue-637-explicit-recovery`. The exact files are identified in
 `2026-09-29-issue-637-validation-evidence/source.json`.
 
-Se mantiene el rechazo de Flate inválido en las APIs de bytes. Las nuevas
-APIs de recuperación tienen resultados propios con diagnósticos y distinguen
-contenido sin integridad verificada, incompleto y omitido. No convierten límites
-ni errores de predictores en recuperación. La recuperación fue autorizada por
-el mantenedor después de confirmar daño en los PDFs de entrada con qpdf/zlib.
+The rejection of invalid Flate is kept in the byte APIs. The new
+recovery APIs have their own results with diagnostics and distinguish
+content without verified integrity, incomplete, and omitted. They do not turn
+limits or predictor errors into recovery. The recovery was authorized by
+the maintainer after confirming damage in the input PDFs with qpdf/zlib.
 
-Los tres gates que bloqueaban la implementación estricta pasan bajo el protocolo
-explícito autorizado, con umbrales y baselines numéricos intactos. No se afirma
-que mejore la integridad de los PDFs dañados ni que recuperación equivalga a
-éxito estricto. Revisión manual y análisis automáticos completados. Workspace aislado: 9890
-pruebas aprobadas, cero fallos y 72 omitidas (exit 0). Matriz focalizada de
-features: 52 aprobadas. Clippy del arnés final también pasa. No hay commit, PR, integración ni release.
+The three gates that blocked the strict implementation pass under the
+explicit authorized protocol, with numeric thresholds and baselines intact. No claim
+is made that it improves the integrity of damaged PDFs, nor that recovery equals
+strict success. Manual review and automatic analyses completed. Isolated workspace: 9890
+tests approved, zero failures and 72 skipped (exit 0). Focused feature
+matrix: 52 approved. Clippy of the final harness also passes. There is no commit, PR, integration or release.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-| Contrato / origen | Productor y consumidor | Contraejemplo y evidencia | Estado |
+| Contract / origin | Producer and consumer | Counterexample and evidence | State |
 | --- | --- | --- | --- |
-| No éxito vacío fabricado; aceptación #637 | inflate_bounded → APIs estrictas → documento/extracción/Form | 18 regresiones públicas: bytes corruptos, cada prefijo truncado, checksum, vacío legítimo y PDF completo. Pasan; RED anterior conservado en informe del 28. | Demostrado |
-| Recuperación observable; decisión del mantenedor | decode_stream_with_recovery → RecoveredStream → RecoveredText | Checksum erróneo conserva bytes con Unverified; bloque DEFLATE almacenado truncado produce exactamente ABCD con Incomplete. RED 10 fallos/1 control sobre API sin recuperación; GREEN 16 pruebas finales. | Demostrado |
-| No omitir límites ni predictores | inflate_bounded / apply_declared_predictor → StreamRecoveryErrorKind → extracción | Límite de 16 KiB con salida de 20.000 bytes; expansión de 65 MiB que activa ratio; predictor TIFF no soportado con checksum dañado. Propagan error. El cap absoluto usa el mismo helper ejercitado por la regresión de 256 MiB. | Demostrado |
-| Conservar contenido sano sin ocultar omisiones | Contents y Form Do → extracción por página | Flate agotado/Form vacío seguido de KEEP; identidad de Contents o nombre y referencia del Form en diagnóstico. Reutilizar extractor vuelve a fallar en API estricta. | Demostrado |
-| No inventar operadores al omitir un stream | recuperación de Contents → grupos de parser | Operando GHOST antes del stream omitido no se une a Tj posterior. Los operandos de dos streams verificados sí conservan KEEP. | Demostrado |
-| Límites y diagnósticos son observables fuera del crate | API pública → consumidor sin dev-dependencies, compression-only | Consumidor externo acepta ABCD incompleto explícito, rechaza límite 3 y Flate vacío; ruta byte-only rechaza incluso con ParseOptions::tolerant(). | Demostrado |
-| Gates comparan recuperación sin afirmar integridad | T3 y diferencial de orden → JSON/logs | 1613/1761 (91,6%), 54 documentos recuperados; 136 diagnósticos: 105 unverified, 8 incomplete, 23 omitted. Orden 0,202859 / 0,178390, 1058 PDFs comparados en ambas rutas. | Demostrado |
+| No fabricated empty success; #637 acceptance | inflate_bounded → strict APIs → document/extraction/Form | 18 public regressions: corrupt bytes, each truncated prefix, checksum, legitimate empty and full PDF. They pass; the prior RED is kept in the 28th's report. | Demonstrated |
+| Observable recovery; maintainer's decision | decode_stream_with_recovery → RecoveredStream → RecoveredText | Wrong checksum keeps bytes with Unverified; a stored truncated DEFLATE block yields exactly ABCD with Incomplete. RED 10 failures/1 control over the API without recovery; GREEN 16 final tests. | Demonstrated |
+| Do not omit limits or predictors | inflate_bounded / apply_declared_predictor → StreamRecoveryErrorKind → extraction | 16 KiB limit with 20.000-byte output; 65 MiB expansion that triggers ratio; unsupported TIFF predictor with damaged checksum. They propagate the error. The absolute cap uses the same helper exercised by the 256 MiB regression. | Demonstrated |
+| Keep healthy content without hiding omissions | Contents and Form Do → per-page extraction | Exhausted Flate/empty Form followed by KEEP; Contents identity or the Form's name and reference in the diagnostic. Reusing the extractor fails again in the strict API. | Demonstrated |
+| Do not invent operators when omitting a stream | Contents recovery → parser groups | Operating GHOST before the omitted stream does not join the later Tj. The operands of two verified streams do keep KEEP. | Demonstrated |
+| Limits and diagnostics are observable outside the crate | public API → consumer without dev-dependencies, compression-only | The external consumer accepts explicit incomplete ABCD, rejects limit 3 and empty Flate; the byte-only route rejects even with ParseOptions::tolerant(). | Demonstrated |
+| Gates compare recovery without claiming integrity | T3 and order differential → JSON/logs | 1613/1761 (91,6%), 54 documents recovered; 136 diagnostics: 105 unverified, 8 incomplete, 23 omitted. Order 0,202859 / 0,178390, 1058 PDFs compared on both routes. | Demonstrated |
 
-La suite focalizada total comprende 72 pruebas (#637 estricto/recuperación,
-#638, #617 y #458), todas aprobadas. Los 54 documentos con diagnóstico y éxito
-son exactamente los 54 rechazos identificados en el diagnóstico; ningún PDF se
-excluyó para alcanzar el umbral. La extracción estricta permanece en torno a
-1560/1761, con variación de un archivo por el hallazgo previo descrito abajo.
+The total focused suite comprises 72 tests (#637 strict/recovery,
+#638, #617 and #458), all approved. The 54 documents with diagnostic and success
+are exactly the 54 rejections identified in the diagnosis; no PDF was
+excluded to reach the threshold. Strict extraction stays around
+1560/1761, with a one-file variation due to the prior finding described below.
 
-Mutación en copia desechable: retirar diagnósticos y convertir los errores
-fatales de extracción en omisiones produce siete fallos funcionales (9/16
-controles pasan), incluyendo pérdida del diagnóstico y falso éxito ante límite.
-El árbol revisado no se modificó para esa prueba; no se atribuye la mutación a
-un cambio real del producto.
+Mutation in a disposable copy: removing diagnostics and turning the fatal
+extraction errors into omissions produces seven functional failures (9/16
+controls pass), including loss of the diagnostic and false success upon limit.
+The reviewed tree was not modified for that test; the mutation is not attributed
+to a real product change.
 
-Incidencia de validación: la primera ejecución workspace reutilizó el binario
-de esa prueba mutada en el target compartido y repitió sus siete fallos. Sus
-resultados globales se descartan. Las fuentes conservan todos sus hashes;
-la ejecución final usa `/tmp/issue-637-final-validation-target`, exclusivo del
-candidato. La suite focalizada inicial, el corpus focalizado y el consumidor
-externo se ejecutaron con los diagnósticos correctos, antes de la mutación o
-con artefactos independientes. No se presenta la primera ejecución como verde.
+Validation incident: the first workspace run reused the binary
+of that mutated test in the shared target and repeated its seven failures. Its
+global results are discarded. The sources keep all their hashes;
+the final run uses `/tmp/issue-637-final-validation-target`, exclusive to the
+candidate. The initial focused suite, the focused corpus and the external
+consumer ran with the correct diagnostics, before the mutation or
+with independent artifacts. The first run is not presented as green.
 
-### Revisión manual
+### Manual review
 
-- El decoder exige StreamEnd y checksum para éxito estricto. Comprueba bytes
-  producidos y ratio antes de aceptar incluso el último bloque que señala error.
-  Solo errores de formato pueden llegar a la recuperación; los límites no
-  desencadenan fallback ni retorno de prefijo.
-- Dos intentos como máximo: zlib y DEFLATE bruto. La cabecera debe ser válida
-  para saltar sus dos bytes; no se prueban offsets arbitrarios. Diccionarios
-  predefinidos no se interpretan como payload. No se mantienen simultáneamente
-  los buffers expandidos de ambos intentos.
-- El pipeline mantiene el límite de cada etapa y reutiliza el postprocesado
-  estricto de #638. Las referencias DecodeParms se resuelven en el documento
-  antes de entrar al decoder. No hay nuevos paquetes ni cambios de lockfile.
-- El contexto de recuperación vive solo durante la llamada explícita por
-  página y se retira tanto al devolver texto como al propagar un error. La
-  API estricta lo desactiva. Las llamadas anidadas de Forms conservan el mismo
-  contexto y restauran la caché de fuentes al propagar errores.
-- Las omisiones están limitadas al error tipado InvalidFlate. Otros errores
-  no se reconocen por substring ni se convierten en éxito. Las fronteras de
-  stream recuperado/omitido impiden empalmar operandos; el estado gráfico
-  posterior puede seguir siendo incierto y el resultado lo lleva diagnosticado.
-- El cap es por contenido/Form y por etapa, no un límite global de memoria.
-  No se afirma que reparar Flate valide fuentes, estructura, operadores ni
-  otros filtros. PlainTextExtractor y las APIs previas siguen siendo estrictas.
-- T3 guarda éxito estricto, éxito con recuperación, errores y diagnósticos por
-  documento. El control del 90% mide disponibilidad bajo recuperación explícita.
-  Orden usa la misma política y registra errores/omisiones; el baseline previo
-  ya contenía recuperación implícita. No se alteran sus valores ni el ratchet.
+- The decoder requires StreamEnd and checksum for strict success. It checks produced
+  bytes and ratio before accepting even the last block that signals error.
+  Only format errors can reach recovery; limits do
+  not trigger fallback or prefix return.
+- At most two attempts: zlib and raw DEFLATE. The header must be valid
+  to skip its two bytes; arbitrary offsets are not tried. Predefined
+  dictionaries are not interpreted as payload. The expanded buffers of both
+  attempts are not held simultaneously.
+- The pipeline keeps each stage's limit and reuses the strict
+  post-processing of #638. DecodeParms references are resolved in the document
+  before entering the decoder. There are no new packages or lockfile changes.
+- The recovery context lives only during the explicit per-page
+  call and is dropped both when returning text and when propagating an error. The
+  strict API disables it. Nested Forms calls keep the same
+  context and restore the font cache when propagating errors.
+- Omissions are limited to the typed error InvalidFlate. Other errors
+  are not recognized by substring nor turned into success. The recovered/omitted
+  stream boundaries prevent splicing operands; the later graphic
+  state may remain uncertain and the result carries it diagnosed.
+- The cap is per content/Form and per stage, not a global memory limit.
+  Repairing Flate validating fonts, structure, operators or
+  other filters is not claimed. PlainTextExtractor and the prior APIs stay strict.
+- T3 stores strict success, success with recovery, errors and diagnostics per
+  document. The 90% control measures availability under explicit recovery.
+  Order uses the same policy and records errors/omissions; the prior baseline
+  already contained implicit recovery. Its values and the ratchet are not altered.
 
-## Hallazgos
+## Findings
 
-1. **La creación del directorio de evidencia podía fallar silenciosamente**:
-   `oxidize-pdf-core/tests/t3_stress.rs` — el nuevo gate usaba `if let Ok` al
-   crear el directorio y podía aprobar sin guardar el diagnóstico por PDF.
-   Corregido: tanto crear el directorio como escribir el JSON son requisitos
-   explícitos antes de aceptar el gate. Es un cambio del arnés de prueba,
-   no del producto. La rama de error se razona a partir de `expect`; no se
-   afirma una inyección de fallo de filesystem. La compilación/Clippy posterior revisa el arnés final; la ejecución amplia
-   comprueba el camino exitoso y deja el JSON verificable. El cambio solo
-   convierte en fallo la imposibilidad de crear ese directorio.
-2. **Resultado estructural previo no determinista en qpdf_issue-99.pdf**:
-   `oxidize-pdf-core/src/parser/reader.rs:1072` — la API Pages observada en la
-   sonda alterna diccionario vacío y árbol con una página; no se ha aislado aún
-   la causa interna exacta. La extracción alterna éxito vacío y error en ambas
-   versiones (30 procesos por variante: base 17/13, candidato 14/16). Puede
-   mover la cobertura un documento; no es mejora ni defecto introducido por
-   #637. Crear/vincular una issue específica, aislar la recuperación estructural
-   y añadir regresión determinista antes de corregirlo. Registrado bloqueado en
-   TASKS, responsable mantenimiento/bzsanti. No se rebajan controles por ello.
+1. **Creating the evidence directory could silently fail**:
+   `oxidize-pdf-core/tests/t3_stress.rs` — the new gate used `if let Ok` when
+   creating the directory and could pass without saving the per-PDF diagnostic.
+   Fixed: both creating the directory and writing the JSON are explicit
+   requirements before accepting the gate. This is a test-harness change,
+   not a product change. The error branch is reasoned from `expect`; no
+   filesystem fault injection is claimed. The subsequent compilation/Clippy reviews the final harness; the broad
+   run checks the successful path and leaves the JSON verifiable. The change
+   only turns the inability to create that directory into a failure.
+2. **Prior non-deterministic structural outcome in qpdf_issue-99.pdf**:
+   `oxidize-pdf-core/src/parser/reader.rs:1072` — the Pages API observed in the
+   probe alternates an empty dictionary and a tree with one page; the exact internal
+   cause has still not been isolated. Extraction alternates empty success and error in both
+   versions (30 processes per variant: base 17/13, candidate 14/16). It can
+   move coverage by one document; it is neither an improvement nor a defect introduced
+   by #637. Create/link a specific issue, isolate the structural recovery
+   and add a deterministic regression before fixing it. Registered as blocked in
+   TASKS, owner maintenance/bzsanti. Controls are not lowered because of it.
 
-No quedan defectos nuevos pendientes en el alcance implementado.
-Los límites anteriores son parte explícita del contrato, no garantías de
-validación universal del PDF. Las precisiones de rustdoc y la guía de migración
-se completaron durante el trabajo; no se modificó comportamiento para elevar
-puntuaciones de herramientas.
+No new pending defects remain in the implemented scope.
+The prior limits are an explicit part of the contract, not guarantees of
+universal PDF validation. The rustdoc refinements and the migration guide
+were completed during the work; behavior was not tweaked to raise
+tool scores.
 
-## Calidad de Tests (Kripteia)
+## Test Quality (Kripteia)
 
-Ejecutado el script de la skill quality-review sobre los 11 archivos Rust
-modificados/nuevos. Resultados reales:
+The quality-review skill's script ran over the 11 modified/new Rust
+files. Real results:
 
-| Archivo | Tests detectados | Puntuación |
+| File | Tests detected | Score |
 | --- | ---: | ---: |
 | parser/filters.rs | 73 | 91 |
-| parser/filters/recovery.rs | 0 | 100 (sin tests inline) |
+| parser/filters/recovery.rs | 0 | 100 (no inline tests) |
 | parser/document.rs | 47 | 98 |
 | parser/mod.rs | 17 | 91 |
 | text/extraction.rs | 92 | 89 |
-| text/extraction/recovery.rs | 0 | 100 (sin tests inline) |
+| text/extraction/recovery.rs | 0 | 100 (no inline tests) |
 | text/mod.rs | 37 | 99 |
 | issue_637_flate_errors_test.rs | 18 | 97 |
 | issue_637_recovery_test.rs | 16 | 98 |
 | t3_stress.rs | 4 | 81 |
 | differential_order_test.rs | 7 | 93 |
 
-Los dos módulos sin tests inline se ejercitan por las regresiones públicas;
-100/0 no acredita cobertura. Los recuentos del scanner no incluyen módulos
-importados y no coinciden con los tests ejecutados. Los avisos nuevos de
-happy-path en checksums/raw no reconocen el helper que corrompe la entrada;
-los oráculos de bytes constantes son independientes y adecuados. Los avisos
-de aserciones múltiples/unwrap de fixtures no invalidan los fallos funcionales
-observados. T3 conserva tests históricos de tendencia sin aserciones fuertes;
-no se retocan para elevar la puntuación. La nueva prueba de cobertura sí
-comprueba ratio, ausencia de panics y ausencia de timeouts.
+The two modules without inline tests are exercised by the public regressions;
+100/0 does not accredit coverage. The scanner's counts do not include imported
+modules and do not match the executed tests. The new
+happy-path warnings on checksums/raw do not recognize the helper that corrupts the input;
+the constant-byte oracles are independent and adequate. The warnings
+about multiple assertions/unwrap of fixtures do not invalidate the observed functional
+failures. T3 keeps historical trend tests without strong assertions;
+they are not retuned to raise the score. The new coverage test does
+check ratio, absence of panics and absence of timeouts.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security Analysis (Kripteia Security)
 
-Los 11 análisis Security terminaron con `No security issues found.`. Se
-inspeccionaron manualmente las fronteras de datos no confiables, límites,
-clasificación de errores, omisiones y restauración del estado. No hay nuevo
-unsafe, FFI, red, secretos ni escritura de PDFs de entrada. Los inputs del
-corpus se leen; la recuperación no reescribe ni corrige su integridad original.
+The 11 Security analyses finished with `No security issues found.`. The
+untrusted-data boundaries, limits, error
+classification, omissions and state restoration were inspected manually. There is no new
+unsafe, FFI, network, secrets, or writing of input PDFs. Corpus
+inputs are read; the recovery neither rewrites nor repairs their original integrity.
 
-La ausencia de avisos automáticos no acredita seguridad universal. No se
-amplía aquí el soporte de cifrado ni se auditan primitivas criptográficas.
+The absence of automatic warnings does not accredit universal security. Encryption
+support is not widened here and cryptographic primitives are not audited.
 
-## Métricas
+## Metrics
 
-- Archivos de alcance directo revisados: 13 (11 Rust, guía y changelog).
-- Hallazgos confirmados: 2; uno corregido en el arnés de evidencia y uno previo
-  bloqueado por issue separada.
-- Archivos de producto modificados durante la revisión: 0 (sin contar rustdoc).
-- Arneses de prueba corregidos durante la revisión: 1, persistencia de evidencia T3.
-- Precisiones documentales: contrato del límite por contenido/Form y alcance
-  de ResourceLimit para Flate; guía de recuperación y protocolo del corpus.
-- Validación final: workspace 9890/0/72, features 52/0 y Clippy del arnés final
-  aprobados. El único cambio posterior a compilar workspace es exigir que T3
-  guarde evidencia; se verificó con Clippy, sin repetir el corpus completo.
-  `workspace-source.json` y `source.json` identifican ambas versiones; el código
-  de producto es idéntico. No se inyectó un fallo de filesystem.
+- Direct-scope files reviewed: 13 (11 Rust, guide and changelog).
+- Confirmed findings: 2; one fixed in the evidence harness and one prior
+  blocked by a separate issue.
+- Product files modified during the review: 0 (excluding rustdoc).
+- Test harnesses fixed during the review: 1, T3 evidence persistence.
+- Documentation refinements: the per-content/Form limit contract and the scope
+  of ResourceLimit for Flate; the recovery guide and the corpus protocol.
+- Final validation: workspace 9890/0/72, features 52/0 and Clippy of the final harness
+  approved. The only change after compiling the workspace is requiring T3
+  to store evidence; it was verified with Clippy, without repeating the full corpus.
+  `workspace-source.json` and `source.json` identify both versions; the product
+  code is identical. No filesystem fault was injected.

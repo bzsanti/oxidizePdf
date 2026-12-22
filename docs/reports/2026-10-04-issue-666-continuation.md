@@ -1,36 +1,36 @@
-# #666: continuación C07/F07, 2026-10-04
+# #666: C07/F07 continuation, 2026-10-04
 
-Issue: #666 — test(text): build normative encoding and glyph-spacing contract batteries — https://github.com/bzsanti/oxidizePdf/issues/666 (OPEN reconfirmada).
+Issue: #666 — test(text): build normative encoding and glyph-spacing contract batteries — https://github.com/bzsanti/oxidizePdf/issues/666 (OPEN reconfirmed).
 
-## Resultado
+## Result
 
-Seis contratos nuevos del selector genérico TrueType y diagnóstico público de recuperación truncada. Pasan28/28 pruebas en cuatro targets. No cambia producto; #666, C07 y F07 permanecen incompletas. No se integra ni publica nada.
+Six new contracts for the generic TrueType selector and a public diagnostic of truncated recovery. 28/28 tests pass in four targets. Product unchanged; #666, C07 and F07 remain incomplete. Nothing is integrated nor published.
 
-## Contratos F07
+## F07 contracts
 
-`text_competing_cmap_contract_test.rs` analiza un programa TrueType original con cinco subtables reales. El código65 selecciona GID4/anchura600 en plataforma Unicode, GID2/400 en Windows BMP y GID3/700 en Windows UCS4. Macintosh selecciona GID1; Windows Symbol usaF041→GID2. Las expectativas son literales y FontTools4.60.1 verifica independientemente las tablas, orden de glifos y métricas al generar.
+`text_competing_cmap_contract_test.rs` parses an original TrueType program with five real subtables. Code 65 selects GID4/width 600 on the Unicode platform, GID2/400 on Windows BMP and GID3/700 on Windows UCS4. Macintosh selects GID1; Windows Symbol uses F041→GID2. The expectations are literal and FontTools 4.60.1 independently verifies the tables, glyph order and metrics at generation time.
 
-Se comprueba la prioridad documentada de la API `(3,10) > (3,1) > (0,any)` en120 órdenes, y degradación a BMP en24 y Unicode en6. Otros dos órdenes verifican que el fallback no preferido conserva la primera tabla, junto a entrada vacía, ausencia de fusión de mapas y conservación del GID no BMP. Esto cubre152 permutaciones; no establece una prioridad normativa para todos los PDF simbólicos ni añade un oráculo visual.
+The documented API priority `(3,10) > (3,1) > (0,any)` is checked over 120 orders, with degradation to BMP in 24 and to Unicode in 6. Two more orders verify that the non-preferred fallback keeps the first table, together with empty input, absence of map merging and preservation of the non-BMP GID. This covers 152 permutations; it does not establish a normative priority for all symbolic PDFs nor add a visual oracle.
 
-La fuente y procedencia nuevas viven en `tests/fixtures/text_contracts/symbolic/competing/`. El generador offline exige FontTools4.60.1 y reutiliza únicamente construcción de contornos originales. Dos archivos regenerados idénticos byte a byte. No se alteran las fuentes/PDFs/oráculos anteriores.
+The new font and provenance live in `tests/fixtures/text_contracts/symbolic/competing/`. The offline generator requires FontTools 4.60.1 and reuses only the original contour construction. Two regenerated files identical byte for byte. The earlier fonts/PDFs/oracles are not altered.
 
-## Hallazgo C07 pendiente de issue
+## C07 finding pending an issue
 
-1. `extraction_cmap.rs::decode_with_cmap` descarta los bytes no mapeados y `extraction.rs::decode_text` acepta el prefijo utilizable. Una fuente con codespaces explícitos de1–4 bytes produce `ABCD` para entrada completa; `A` seguida de cualquiera de tres colas parciales produce `A`, pero la cola aislada produceU+FFFD. Un código completo no mapeado también desaparece trasA. Dos strings deTJ mantienen la pérdida. Los siete casos se ejecutan en modo estricto y permisivo:14 resultados conservados.
+1. `extraction_cmap.rs::decode_with_cmap` discards unmapped bytes and `extraction.rs::decode_text` accepts the usable prefix. A font with explicit 1–4 byte codespaces produces `ABCD` for full input; `A` followed by any of three partial tails produces `A`, but the isolated tail produces U+FFFD. A full unmapped code also disappears after A. Two TJ strings keep the loss. The seven cases run in strict and tolerant mode: 14 results preserved.
 
-La sonda utiliza PdfReader/TextExtractor públicos y CFF real. Es diagnóstico, no una regresión que consagre la pérdida como correcta. `ParseOptions::strict()` por sí solo no documenta una política universal de texto; queda por definir recuperación/error, aislamiento entre strings y distinción de CID0 intencional. Las issues abiertas consultadas no cubren este defecto; segúnAGENTS.md, TASKS lo registra bloqueado, a cargo de mantenimiento/bzsanti para crear/vincular una issue específica OPEN. No se inicia corrección de producto bajo#666.
+The probe uses the public PdfReader/TextExtractor and a real CFF. It is a diagnostic, not a regression that enshrines the loss as correct. `ParseOptions::strict()` on its own does not document a universal text policy; recovery/error, isolation between strings and the distinction of intentional CID0 remain to be defined. The open issues consulted do not cover this defect; per AGENTS.md, TASKS records it as blocked, owned by maintenance/bzsanti to create/link a specific OPEN issue. No product fix is started under #666.
 
-## Validación y calidad
+## Validation and quality
 
-- Rust: boundary9, competing6, symbolic8, truetype5:28 PASS/0 FAIL.
-- Clippy del nuevo target, formato, trazabilidad y diff-check pasan.
-- Dos perturbaciones del programa de fuente: cambiar el GID preferido provoca2 fallos; quitar su tabla provoca3. Control6/6. Son mutaciones de entrada, no de ramas de producto.
-- Kripteia Rust95/6 tests. Sus tres avisos de ausencia de llamadas a producción son falsos positivos: las funciones llaman al helper `priority`, que analiza el programa y ejecuta ambos selectores públicos. Expectativas literales deliberadas; unwrap falla el test y no se usa en producto.
-- Kripteia Python no detecta tests (0 archivos): su100 no se presenta como cobertura. La generación, relectura independiente y regeneración se ejecutaron realmente. Ambos análisis Security sin alertas; no equivalen a prueba exhaustiva de seguridad.
-- Instantánea anterior:560 archivos; único cambio, coverage.json. Producto, PDFs y oráculos previos idénticos. No se repite corpus; sus resultados anteriores conservan fecha/alcance.
+- Rust: boundary 9, competing 6, symbolic 8, truetype 5: 28 PASS/0 FAIL.
+- Clippy of the new target, format, traceability and diff-check pass.
+- Two disturbances of the font program: changing the preferred GID causes 2 failures; removing its table causes 3. Control 6/6. These are input mutations, not product-branch ones.
+- Kripteia Rust 95/6 tests. Its three notices of missing production calls are false positives: the functions call the `priority` helper, which parses the program and runs both public selectors. Deliberate literal expectations; unwrap fails the test and is not used in product.
+- Kripteia Python detects no tests (0 files): its 100 is not presented as coverage. Generation, independent re-reading and regeneration were really executed. Both Security analyses without alerts; they do not equal exhaustive security testing.
+- Previous snapshot: 560 files; the only change is coverage.json. Product, PDFs and prior oracles identical. The corpus is not repeated; its earlier results keep their date/scope.
 
-Evidencia reproducible: `2026-10-04-issue-666-continuation-evidence/` incluye sonda fuente/log, comando de validación, logs, script de perturbaciones, resultados, resumen y hashes finales. La sonda se compila con rustc edición2021 contra el rlib local indicado y `-L dependency=target/debug/deps`; binarios/variantes en target, sin/tmp.
+Reproducible evidence: `2026-10-04-issue-666-continuation-evidence/` includes probe source/log, validation command, logs, disturbance script, results, summary and final hashes. The probe compiles with rustc edition 2021 against the indicated local rlib and `-L dependency=target/debug/deps`; binaries/variants in target, no /tmp.
 
-## Pendiente
+## Pending
 
-F08: FontMatrix Type3 no escalar y avance vectorial. F07: política simbólica sinToUnicode y representación. C07: issue de recuperación antes de corrección. CI/integración y resto de matriz siguen abiertos; este incremento no cierra#666.
+F08: non-scaling Type3 FontMatrix and vectorial advance. F07: symbolic policy without ToUnicode and representation. C07: recovery issue before correction. CI/integration and the rest of the matrix remain open; this increment does not close #666.

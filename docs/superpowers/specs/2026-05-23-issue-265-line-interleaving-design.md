@@ -144,7 +144,7 @@ Mapped from issue #265:
 2. `assign_row_ids_increments_on_y_up_jump_above_threshold` — Y=400, 395, 420 (font 9pt) → `[0, 0, 1]`.
 3. `assign_row_ids_ignores_superscript_within_threshold` — Y=400, 402.5, 395 (font 9pt) → `[0, 0, 0]`.
 4. `assign_row_ids_floor_2pt_for_small_fonts` — Y=100, 102.5 (font 3pt) → `[0, 1]`.
-5. `merge_into_lines_splits_two_columns_emitted_sequentially` — 4 fragments in emission order (col1.l1 Y=400 X=50, col1.l2 Y=395 X=50, col2.l1 Y=405 X=200, col2.l2 Y=400 X=200), all width=80. Expected: 4 distinct lines with `(x=50, y=400)`, `(x=50, y=395)`, `(x=200, y=405)`, `(x=200, y=400)`.
+5. `merge_into_lines_splits_two_columns_emitted_sequentially` — 4 fragments in emission order, listed as (horizontal, vertical): col1.l1 (50, 400), col1.l2 (50, 395), col2.l1 (200, 405), col2.l2 (200, 400), all width=80. Expected: 4 distinct lines with `(x=50, y=400)`, `(x=50, y=395)`, `(x=200, y=405)`, `(x=200, y=400)`.
 6. `merge_into_lines_preserves_single_column_continuation` — 3 fragments (Y=400 X=50 w=30, Y=400 X=85 w=40, Y=395 X=50 w=70). Expected: 2 lines, first with concatenated `(X=50, X=85)`, second with `(X=50, Y=395)`.
 
 ### Integration tests (`oxidize-pdf-core/tests/`)

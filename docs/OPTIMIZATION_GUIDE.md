@@ -1,45 +1,45 @@
 # oxidize-pdf Optimization Guide
 
-Guía práctica para optimizar el rendimiento de oxidize-pdf v1.2.x
+Practical guide to optimizing oxidize-pdf v1.2.x performance
 
-## 📊 Baseline Actual (Agosto 2025)
+## 📊 Current Baseline (August 2025)
 
 ### Parser Performance
-- **Current**: 42.6 PDFs/segundo promedio
+- **Current**: average 42.6 PDFs/second
 - **Target**: 100+ PDFs/segundo  
 - **Improvement needed**: 2.4x
 
 ### Writer Performance  
-- **Current**: ~12,000 páginas/segundo (contenido simple)
-- **Target**: 10,000+ páginas/segundo (contenido real)
-- **Challenge**: Mantener rendimiento con contenido complejo
+- **Current**: ~12,000 pages/second (simple content)
+- **Target**: 10,000+ pages/second (real content)
+- **Challenge**: Maintain performance with complex content
 
 ## 🔍 Parser Optimizations
 
-### 1. Profiling y Análisis
+### 1. Profiling and Analysis
 
-#### Setup de profiling:
+#### Profiling setup:
 ```bash
-# Instalar herramientas
+# Install tools
 cargo install flamegraph
 sudo dtrace -n 'profile-997 /execname == "oxidizepdf"/ { @[ustack()] = count(); }'
 
-# Generar flamegraph
+# Generate flamegraph
 cargo flamegraph --bin oxidizepdf -- info sample.pdf
 ```
 
-#### Áreas críticas identificadas:
-- **Cross-reference table parsing**: ~30% del tiempo total
-- **Stream decompression**: ~25% del tiempo  
-- **Object resolution**: ~20% del tiempo
-- **String/name decoding**: ~15% del tiempo
-- **Memory allocation**: ~10% del tiempo
+#### Identified critical areas:
+- **Cross-reference table parsing**: ~30% of total time
+- **Stream decompression**: ~25% of the time  
+- **Object resolution**: ~20% of the time
+- **String/name decoding**: ~15% of the time
+- **Memory allocation**: ~10% of the time
 
-### 2. Optimizaciones Específicas
+### 2. Specific Optimizations
 
-#### 2.1 Cache de objetos frecuentes
+#### 2.1 Cache of frequent objects
 ```rust
-// Implementar en parser/document.rs
+// Implement in parser/document.rs
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -62,7 +62,7 @@ impl CachedParser {
 }
 ```
 
-#### 2.2 Parallel parsing de páginas independientes
+#### 2.2 Parallel parsing of independent pages
 ```rust
 use rayon::prelude::*;
 
@@ -73,9 +73,9 @@ pub fn parse_pages_parallel(&self, page_refs: &[ObjectRef]) -> Result<Vec<Page>>
 }
 ```
 
-#### 2.3 Optimizar decodificación de streams
+#### 2.3 Optimize stream decoding
 ```rust
-// Reutilizar buffers de decompresión
+// Reuse decompression buffers
 use std::cell::RefCell;
 
 thread_local! {
@@ -96,14 +96,14 @@ pub fn decompress_stream_optimized(compressed: &[u8]) -> Result<Vec<u8>> {
 }
 ```
 
-### 3. Métricas de Progreso
+### 3. Progress Metrics
 
-Ejecutar benchmarks después de cada optimización:
+Run benchmarks after each optimization:
 ```bash
 python3 tools/benchmarks/benchmark_parser.py
 ```
 
-Targets incrementales:
+Incremental targets:
 - **Phase 1**: 60 PDFs/seg (+40%)
 - **Phase 2**: 80 PDFs/seg (+30%) 
 - **Phase 3**: 100+ PDFs/seg (+25%)
@@ -112,7 +112,7 @@ Targets incrementales:
 
 ### 1. Memory Pool Implementation
 
-#### 1.1 Buffer reuse para contenido repetitivo
+#### 1.1 Buffer reuse for repetitive content
 ```rust
 pub struct BufferPool {
     small_buffers: Vec<Vec<u8>>,   // < 4KB
@@ -195,7 +195,7 @@ pub fn compress_content_optimized(content: &[u8], content_type: ContentType) -> 
 
 ### 3. Parallel Processing
 
-#### 3.1 Pipeline de generación
+#### 3.1 Generation pipeline
 ```rust
 use crossbeam::channel;
 
@@ -363,10 +363,10 @@ cargo test --features=leak-detection
 
 ## 🎯 Summary
 
-oxidize-pdf v1.2.x tiene rendimiento sólido pero hay margen significativo para mejoras. 
-Las optimizaciones deben ser:
-- **Medibles**: Usar benchmarks antes/después
-- **Incrementales**: Mejoras verificables paso a paso  
-- **Sostenibles**: No sacrificar calidad por velocidad
+oxidize-pdf v1.2.x has solid performance, but there is significant room for improvement. 
+Optimizations should be:
+- **Measurable**: Use before/after benchmarks
+- **Incremental**: Verifiable step-by-step improvements  
+- **Sustainable**: Do not sacrifice quality for speed
 
-Con las estrategias de este documento, se puede lograr **2-3x mejora** en rendimiento manteniendo la confiabilidad y calidad actual.
+With the strategies in this document, a **2-3x improvement** in performance is achievable while keeping the current reliability and quality.

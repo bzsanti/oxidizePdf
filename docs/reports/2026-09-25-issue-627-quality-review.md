@@ -1,59 +1,59 @@
 # Quality review — issue #627
 
-## Resumen ejecutivo
+## Executive summary
 
-Revisión final del cambio sobre develop `410358d8`. WebPKI conserva cadenas,
-anclas, vigencia, restricciones, uso de clave y revocación; un adaptador privado
-sustituye ring por primitivas RustCrypto/Dalek. No hay nuevas APIs públicas ni
-criptografía aritmética propia. El conjunto efectivo de algoritmos se conserva,
-con RSA de 2048–8192 bits y PSS de salt/digest acoplados; Ed25519 usa verificación
-estricta. Los dos puntos de invocación de WebPKI usan la lista explícita del
-adaptador, incluso si dependencias de desarrollo activan webpki/ring por separado.
+Final review of the change over develop `410358d8`. WebPKI keeps chains,
+anchors, validity, restrictions, key usage and revocation; a private adapter
+replaces ring with RustCrypto/Dalek primitives. There are no new public APIs nor
+home-grown arithmetic cryptography. The effective algorithm set is preserved,
+with RSA of 2048–8192 bits and PSS with coupled salt/digest; Ed25519 uses strict
+verification. The two WebPKI invocation points use the adapter's explicit list,
+even if development dependencies activate webpki/ring separately.
 
-QR del core completado; #627 sigue abierta para integración/publicación y pin
-final del binding. El wheel Linux y el sdist reconstruido prueban el candidato
-con un override de path, no los paquetes publicados. La CI multiplataforma
-está preparada pero no se ha ejecutado remotamente en esta revisión.
+QR of the core completed; #627 stays open for integration/publication and the
+final pin of the binding. The Linux wheel and the rebuilt sdist test the candidate
+with a path override, not the published packages. The multiplatform CI
+is prepared but has not run remotely in this review.
 
-## Hallazgos
+## Findings
 
-1. **Vectores criptográficos susceptibles a conversión de EOL — corregido**:
+1. **Cryptographic vectors susceptible to EOL conversion — corrected**:
    `oxidize-pdf-core/tests/fixtures/signatures/provider_627/.gitattributes:2`.
-   Algunas firmas aleatorias carecen de NUL y Git las detectaba como texto;
-   una conversión CRLF podía invalidarlas en Windows. Se marcan `.sig`, `.spki`
-   y `message.bin` como binarios. El índice coincide byte a byte con los 24
-   archivos de fixtures y el checkout con `core.autocrlf=true` conserva todos
-   los vectores criptográficos.
-2. **El wrapper Python confunde ejecución correcta con firma válida — externo,
-   pendiente de issue**: `oxidize-python/src/parser.rs:1913`, commit `81a74e6b`.
-   `.is_ok()` se asigna a `valid`, ignorando los booleanos del resultado.
-   `signed_rsa_altered.pdf` devuelve `valid=True` tanto en el entorno previo
-   como con el wheel candidato. Solución: definir el contrato del resultado
-   público y propagar integridad, firma y certificados, con controles válidos,
-   alterados y no confiables. Las únicas issues abiertas del binding consultadas
-   son #198 y #150, ajenas al defecto; se registra bloqueado en TASKS.md,
-   responsable bzsanti. No se modifica el wrapper bajo esta corrección del core.
+   Some random signatures lack NUL and Git detected them as text;
+   a CRLF conversion could invalidate them on Windows. `.sig`, `.spki`
+   and `message.bin` are marked binary. The index matches byte for byte the 24
+   fixture files and the checkout with `core.autocrlf=true` keeps all
+   the cryptographic vectors.
+2. **The Python wrapper confuses successful execution with a valid signature — external,
+    pending issue**: `oxidize-python/src/parser.rs:1913`, commit `81a74e6b`.
+    `.is_ok()` is assigned to `valid`, ignoring the result booleans.
+    `signed_rsa_altered.pdf` returns `valid=True` both in the prior environment
+    and with the candidate wheel. Solution: define the public result contract
+    and propagate integrity, signature and certificates, with valid,
+    altered and untrusted controls. The only open binding issues consulted
+    are #198 and #150, unrelated to the defect; it is recorded blocked in TASKS.md,
+    owner bzsanti. The wrapper is not modified under this core correction.
 
-3. **La configuración sin compression no compila como dependencia real —
-   preexistente, pendiente de issue**: `oxidize-pdf-core/src/compression.rs:7`.
-   `flate2` se declara opcional pero existen imports incondicionales y una
-   llamada sin cfg a `try_standard_zlib_decode`. El consumidor aislado con
-   solo signatures falla con 19 errores; los tests internos pueden ocultar
-   el problema al habilitar flate2 como dev-dependency. La matriz mínima
-   compilable mantiene `compression,signatures`. Corregir el contrato de la
-   feature y probarlo desde consumidor externo requiere una issue específica;
-   está registrado bloqueado en TASKS.md. #627 no modifica esos imports.
+3. **The configuration without compression does not compile as a real dependency —
+    pre-existing, pending issue**: `oxidize-pdf-core/src/compression.rs:7`.
+    `flate2` is declared optional but unconditional imports and a
+    cfg-less call to `try_standard_zlib_decode` exist. The isolated consumer with
+    only signatures fails with 19 errors; the internal tests can hide
+    the problem by enabling flate2 as a dev-dependency. The minimal compilable
+    matrix keeps `compression,signatures`. Correcting the feature contract and
+    testing it from an external consumer requires a specific issue;
+    it is recorded blocked in TASKS.md. #627 does not modify those imports.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-Salida real, módulo de firmas:
+Actual output, signatures module:
 
 ```text
 Overall Score: 91 | Tests: 127 | Files: 10
 crypto_provider_tests.rs: Tests 5, Score 98
 ```
 
-Salida real, alcance focalizado (proveedor, certificado y nueva integración):
+Actual output, focused scope (provider, certificate and new integration):
 
 ```text
 Overall Score: 93 | Tests: 22 | Files: 3
@@ -62,61 +62,62 @@ crypto_provider_tests.rs: Tests 5, Score 98
 issue_627_certificate_provider_test.rs: Tests 4, Score 100
 ```
 
-Peores resultados: tests preexistentes de agregación de estado de certificados
-(expirado/no confiable), 70. El aviso de «no production code» es falso positivo:
-llaman al método contractual `is_valid`. No se usan esos tests como prueba de
-criptografía. La cobertura nueva usa once vectores OpenSSL, claves incorrectas
-válidas, mensajes/firmas alterados, DER malformado, parámetros RSA ausentes,
-límites 2047/2048 y 8192/8193, salt PSS incorrecto e identidad Ed25519.
-Las cuatro regresiones de integración ejercitan la API pública con CRL válida,
-CRL alterada, certificado alterado, revocación y entradas malformadas.
+Worst results: pre-existing tests of certificate state aggregation
+(expired/untrusted), 70. The «no production code» warning is a false positive:
+they call the contractual method `is_valid`. Those tests are not used as a proof of
+cryptography. The new coverage uses eleven OpenSSL vectors, valid wrong keys,
+altered messages/signatures, malformed DER, absent RSA parameters,
+limits 2047/2048 and 8192/8193, wrong PSS salt and Ed25519 identity.
+The four integration regressions exercise the public API with a valid CRL,
+altered CRL, altered certificate, revocation and malformed entries.
 
-Kripteia Python informa `Tests: 0 | Files: 0` para unittest; su score 100 no se
-interpreta como cobertura. Se ejecutaron realmente 11 tests del gate y 3 del
-binding instalado, estos últimos también tras reconstruir el sdist. Una
-mutación que devuelve lista vacía desde el gate provoca cinco fallos y cuatro
-errores en los diez tests existentes al ejecutar la mutación; no sobrevive.
+Kripteia Python reports `Tests: 0 | Files: 0` for unittest; its score 100 is not
+interpreted as coverage. 11 gate tests and 3 of the installed binding were really
+executed, the latter also after rebuilding the sdist. A
+mutation returning an empty list from the gate causes five failures and four
+errors in the ten existing tests when the mutation is run; it does not survive.
 
-Validación: 6.821 tests de biblioteca pasan (3 ignorados); 27 de cadenas/firmas,
-3 de interoperabilidad externa y Clippy all-targets pasan. Formato y diff check
-pasan. El gate pasó en 20 combinaciones de features/targets; la compilación
-máxima del producto con CC/CXX=false pasa en Linux. Un consumidor aislado, sin dev-dependencies y con CC/CXX=false, acepta
-la cadena válida y rechaza la revocada; CI incorpora esa prueba. Es inventario de grafo para
-los demás targets, no ejecución local de binarios Windows/macOS/aarch64.
+Validation: 6,821 library tests pass (3 ignored); 27 of chains/signatures,
+3 of external interoperability and Clippy all-targets pass. Format and diff check
+pass. The gate passed in 20 feature/target combinations; the maximum
+product compilation with CC/CXX=false passes on Linux. An isolated consumer, without
+dev-dependencies and with CC/CXX=false, accepts the valid chain and rejects the revoked
+one; CI incorporates that test. It is a graph inventory for
+the remaining targets, not local execution of Windows/macOS/aarch64 binaries.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Salida real en Rust y Python, tanto alcance completo como focalizado:
+Actual output in Rust and Python, both full and focused scope:
 
 ```text
 === Kripteia Security Analysis ===
 No security issues found.
 ```
 
-Revisión manual: sin unsafe/FFI nuevos en el adaptador; DER se decodifica por
-bibliotecas mantenidas, tamaño RSA acotado antes de BigUint, longitud de firma
-acotada, PSS con parámetros exactos y Ed25519 estricto. Todos los errores de
-verificación se propagan como InvalidSignature; no hay fallback de éxito.
-El gate rechaza también crates desconocidos por fuentes/archivos nativos y
-`links`, no solo nombres ring/cc. Las exclusiones de datos C son por hash;
-los marcadores Rayon/PyO3 son por versión y valor exactos. Se revisaron las
-interfaces de plataforma y los import archives de Windows por separado.
+Manual review: no new unsafe/FFI in the adapter; DER is decoded by
+maintained libraries, RSA size bounded before BigUint, signature length
+bounded, PSS with exact parameters and strict Ed25519. All verification
+errors propagate as InvalidSignature; there is no success fallback.
+The gate also rejects unknown crates by sources/native files and
+`links`, not only the ring/cc names. The exclusions of C data are by hash;
+the Rayon/PyO3 markers are by version and exact values. The platform
+interfaces and the Windows import archives were reviewed separately.
 
-La base RustSec consultada mantiene RUSTSEC-2023-0071 para `rsa` 0.9.10 (fuga
-por tiempos de operaciones privadas). Este adaptador solo verifica con datos
-públicos; no contiene operación con clave privada. No se presenta la dependencia
-como libre de avisos. Ed25519-Dalek 2.2.0 y Curve25519-Dalek 4.1.3 incluyen las
-correcciones de RUSTSEC-2022-0093 y RUSTSEC-2024-0344. Fuentes primarias y límites
-en `docs/architecture/no-native-dependencies.md`.
+The consulted RustSec base keeps RUSTSEC-2023-0071 for `rsa` 0.9.10 (leak
+through timings of private operations). This adapter only verifies with public
+data; it contains no private-key operation. The dependency is not presented
+as free of advisories. Ed25519-Dalek 2.2.0 and Curve25519-Dalek 4.1.3 include the
+fixes for RUSTSEC-2022-0093 and RUSTSEC-2024-0344. Primary sources and limits
+in `docs/architecture/no-native-dependencies.md`.
 
-El resultado automático no detectó el defecto externo del wrapper; prevalece
-la reproducción manual del hallazgo 2. No se afirma una auditoría formal de
-las primitivas ni cumplimiento de los wheels ya publicados.
+The automated result did not detect the external wrapper defect; the manual
+reproduction of finding 2 prevails. No formal audit of the primitives
+nor compliance of the already-published wheels is claimed.
 
-## Métricas
+## Metrics
 
-- Archivos revisados del cambio: 42, incluidos 24 archivos de fixtures.
-- Hallazgos totales: 3 (uno corregido, dos preexistentes bloqueados).
-- Archivos modificados durante la pasada final de revisión: 0.
-- Sin cambios de corpus, benchmarks o baselines.
-- Evidencia y hashes: `2026-09-25-issue-627-validation.json`.
+- Files of the change reviewed: 42, including 24 fixture files.
+- Total findings: 3 (one corrected, two pre-existing blocked).
+- Files modified during the final review pass: 0.
+- No changes to corpora, benchmarks or baselines.
+- Evidence and hashes: `2026-09-25-issue-627-validation.json`.

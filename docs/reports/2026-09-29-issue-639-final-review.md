@@ -1,107 +1,113 @@
-# Revisión final de #639 y dependencias #653/#654/#655
+# Final review of #639 and dependencies #653/#654/#655
 
-## Resumen ejecutivo
+## Executive summary
 
-Base develop `8c3c7fabe34ab33bd379dc2dc048d745f1a5af32`, rama
-`fix/issue-639-completion`. El WIP previo se conservó en su clon original.
-El manifiesto `2026-09-29-issue-639-final-evidence/source-sha256.json` identifica
-el producto revisado. Las cuatro issues se confirmaron OPEN antes de publicar.
+Base develop `8c3c7fabe34ab33bd379dc2dc048d745f1a5af32`, branch
+`fix/issue-639-completion`. The previous WIP was kept in its original clone.
+The manifest `2026-09-29-issue-639-final-evidence/source-sha256.json` identifies
+the reviewed product. All four issues were confirmed OPEN before publishing.
 
-La identificación sigue habilitada por defecto, con opt-out público. Producer y
-Creator conservan sus setters independientes. Las APIs incrementales conservan
-Info, XMP y metadatos de catálogo/página; reemplazar Info requiere una política
-explícita. El hash sigue siendo metadata descriptiva, no autenticación.
-Los defectos heredados que impedían validar esa conservación tienen issues propias.
+Identification remains enabled by default, with a public opt-out. Producer and
+Creator keep their independent setters. The incremental APIs preserve Info,
+XMP and catalog/page metadata; replacing Info requires an explicit policy.
+The hash remains descriptive metadata, not authentication. The inherited
+defects that made validating that preservation impossible have their own
+issues.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-| Contrato y fuente | Contraejemplo, entrada y consumidor | Evidencia | Estado |
+| Contract and source | Counterexample, input and consumer | Evidence | Status |
 |---|---|---|---|
-| #639: opt-out compatible y sin marca oculta | `to_bytes`, `save` y variantes con WriterConfig moderno; default/enabled/disabled; Info leído y bytes inspeccionados | 15 regresiones finales, tres configuraciones; Producer/Creator y campos estándar comparados | Demostrado |
-| #639: conservar metadatos no solicitados | Tres APIs incrementales, fuente independiente con Info personalizado/generación 7/ausente, XMP, Lang, strings binarios y nombres escapados | RED de pérdida de Lang y de nombres; GREEN; qpdf compara catálogo, Info y XMP; referencias originales y prefijo preservados | Demostrado |
-| #653: páginas hoja y herencia | Árbol plano/anidado, append, reemplazo parcial y overlay; fuentes externas, origen distinto de cero, CropBox/Rotate, anotación indirecta y destino | RED de Parent; GREEN con identidades/contenido; qpdf/Poppler confirman 30 salidas | Demostrado |
-| #654: cifrado antes de efectos | Fixture AES-256 de qpdf, tres APIs por dos políticas Info | RED acepta entrada y escribe; GREEN exige error de cifrado, cero bytes y ningún callback | Demostrado |
-| #639/#655: identificación y xref efectivos | Matriz compresión on/off por xref clásico/stream | GREEN interno y cuatro salidas qpdf; mutación aislada restaura filtro incorrecto y falla leyendo Info | Demostrado |
-| Fallos y revisiones sucesivas | ID agotado, configuración incremental incompatible, EOF sin salto final, append seguido de overlay | Error sin bytes para entradas rechazadas; segunda revisión conserva Info, texto y prefijo | Demostrado |
+| #639: compatible opt-out with no hidden marker | `to_bytes`, `save` and variants with modern WriterConfig; default/enabled/disabled; Info read and bytes inspected | 15 final regressions, three configurations; Producer/Creator and standard fields compared | Demonstrated |
+| #639: preserve unrequested metadata | Three incremental APIs, independent source with custom Info/generation 7/absent, XMP, Lang, binary strings and escaped names | RED for Lang loss and for names; GREEN; qpdf compares catalog, Info and XMP; original references and prefix preserved | Demonstrated |
+| #653: leaf pages and inheritance | Flat/nested tree, append, partial replacement and overlay; external sources, non-zero origin, CropBox/Rotate, indirect annotation and destination | RED for Parent; GREEN with identities/content; qpdf/Poppler confirm 30 outputs | Demonstrated |
+| #654: encryption rejected before effects | qpdf AES-256 fixture, three APIs across two Info policies | RED accepts input and writes; GREEN demands encryption error, zero bytes and no callback | Demonstrated |
+| #639/#655: effective identification and xref | Compression on/off matrix per classic/stream xref | GREEN internally and with four qpdf outputs; isolated mutation restores the wrong filter and fails reading Info | Demonstrated |
+| Failures and successive revisions | Exhausted ID, incompatible incremental configuration, EOF without final newline, append followed by overlay | Error without bytes for rejected inputs; second revision keeps Info, text and prefix | Demonstrated |
 
-Comandos principales:
+Main commands:
 
-- `cargo test --workspace`: 9931 pasan, 0 fallan, 71 omitidos; 371 suites. Esta
-  ejecución precede al endurecimiento final de nombres PDF escapados.
-- `cargo test -p oxidize-pdf --test issue_639_build_identification_test`: árbol
-  final, 15 pasan. También 15 pasan con `--features internal-testing,unstable-spi,semantic`
-  y 15 con `--no-default-features --features compression`.
-- `cargo test -p oxidize-pdf --doc` en el árbol final: 220 pasan, 24 omitidos.
-- `cargo clippy -p oxidize-pdf --lib --tests -- -D warnings`, formato y diff check pasan.
-- Probe público independiente: 42 intentos incrementales, 30 éxitos y 12 rechazos
-  (cifrado/IDs agotados) sin salida; cuatro configuraciones de generación.
-  qpdf 11.9.0 y Poppler verifican 40 PDFs incluyendo seis fixtures válidos.
-  `assertions.py` exige prefijo, páginas, texto, metadatos, XMP y enlaces Parent.
+- `cargo test --workspace`: 9931 pass, 0 fail, 71 skipped; 371 suites. This
+  run precedes the final hardening of escaped PDF names.
+- `cargo test -p oxidize-pdf --test issue_639_build_identification_test`:
+  final tree, 15 pass. Also 15 pass with
+  `--features internal-testing,unstable-spi,semantic` and 15 with
+  `--no-default-features --features compression`.
+- `cargo test -p oxidize-pdf --doc` on the final tree: 220 pass, 24 skipped.
+- `cargo clippy -p oxidize-pdf --lib --tests -- -D warnings`, format and diff
+  check pass.
+- Independent public probe: 42 incremental attempts, 30 successes and 12
+  rejections (encrypted/exhausted IDs) with no output; four generation
+  configurations. qpdf 11.9.0 and Poppler verify 40 PDFs including six valid
+  fixtures. `assertions.py` demands prefix, pages, text, metadata, XMP and
+  Parent links.
 
-Los tests no dependen de qpdf instalado en CI: incluyen fixtures independientes
-pequeños y verifican la API real. El probe externo complementa el parser propio.
-`xref-mutation.log` procede de un clon desechable: se retiró exclusivamente la
-supresión de Filter para xref sin compresión; el test falla por Info ausente,
-no por compilación. `names-red.log` discrimina la pérdida de claves escapadas.
+The tests do not depend on qpdf being installed in CI: they include small
+independent fixtures and verify the real API. The external probe complements
+the own parser. `xref-mutation.log` comes from a throwaway clone: only the
+Filter suppression for uncompressed xref was removed; the test fails due to
+missing Info, not compilation. `names-red.log` discriminates the loss of
+escaped keys.
 
-## Hallazgos
+## Findings
 
-No quedan hallazgos abiertos dentro del alcance. Correcciones verificadas:
+No open findings remain within scope. Verified corrections:
 
-1. **Identificación incondicional y descripción engañosa**: `document.rs:451` y
-   `writer/build_identification.rs` — opt-out público, default explícito y
-   descripción del hash como dato editable; las tres claves se omiten juntas.
-2. **Info sobrescrito implícitamente**: `writer/pdf_writer/mod.rs:621` y `:3934`
-   — conservar referencia/generación o ausencia; Replace es explícito.
-3. **Kids confundido con páginas hoja y herencia perdida**: `writer/pdf_writer/mod.rs:456`
-   — recorrer hojas, materializar recursos/cajas/rotación y reconstruir Parent;
-   reutilizar IDs de páginas conserva destinos y referencias de anotaciones (#653).
-4. **Catálogo/páginas reducidos y nombres mal serializados**: `writer/pdf_writer/mod.rs:456`,
-   `:606` y `:2401` — preservar diccionarios, strings binarios, referencias y nombres
-   escapados; actualizar únicamente entradas controladas por la edición (#639).
-5. **Entrada cifrada aceptada sin salida válida**: `writer/pdf_writer/mod.rs:621`
-   — rechazar Encrypt antes de copiar bytes o invocar overlay (#654).
-6. **Flags de Document distintos de WriterConfig**: `writer/build_identification.rs:89`
-   — compresión/xref se obtienen de la configuración efectiva (#639).
-7. **FlateDecode sobre xref sin comprimir**: `writer/pdf_writer/mod.rs:3753`
-   — eliminar Filter cuando los bytes xref no se comprimen (#655).
-8. **Overlay documentado como futuro**: rustdoc de las APIs incrementales —
-   ejemplo compilable del callback real y políticas de metadata/fallos descritas.
-9. **Pruebas limitadas a páginas vacías**: `tests/issue_639_build_identification_test.rs`
-   — fixtures independientes y contenido visible, generaciones, herencia, nombres,
-   anotaciones, destinos, errores y actualizaciones sucesivas; oráculo externo.
+1. **Unconditional identification and misleading description**: `document.rs:451` and
+   `writer/build_identification.rs` — public opt-out, explicit default and
+   description of the hash as editable data; the three keys are omitted together.
+2. **Info implicitly overwritten**: `writer/pdf_writer/mod.rs:621` and `:3934`
+   — preserve reference/generation or absence; Replace is explicit.
+3. **Kids confused with leaf pages and lost inheritance**: `writer/pdf_writer/mod.rs:456`
+   — traverse leaves, materialize resources/boxes/rotation and rebuild Parent;
+   reusing page IDs preserves destinations and annotation references (#653).
+4. **Reduced catalog/pages and mis-serialized names**: `writer/pdf_writer/mod.rs:456`,
+   `:606` and `:2401` — preserve dictionaries, binary strings, references and
+   escaped names; update only entries controlled by the edit (#639).
+5. **Encrypted input accepted without valid output**: `writer/pdf_writer/mod.rs:621`
+   — reject Encrypt before copying bytes or invoking overlay (#654).
+6. **Document flags distinct from WriterConfig**: `writer/build_identification.rs:89`
+   — compression/xref come from the effective configuration (#639).
+7. **FlateDecode over uncompressed xref**: `writer/pdf_writer/mod.rs:3753`
+   — remove Filter when the xref bytes are not compressed (#655).
+8. **Overlay documented as future**: rustdoc of the incremental APIs —
+   compilable example of the real callback and metadata/failure policies described.
+9. **Tests limited to empty pages**: `tests/issue_639_build_identification_test.rs`
+   — independent fixtures with visible content, generations, inheritance, names,
+   annotations, destinations, errors and successive updates; external oracle.
 
-Límites: no se implementa edición cifrada, saneamiento de revisiones previas,
-validación de permisos de firma ni reparación semántica de etiquetado al sustituir
-contenido. Preservar referencias no implica esas garantías. El rechazo de
-configuraciones legacy incompatibles evita emitir objetos sin xref válido.
-La revisión cubre el cambio y sus consumidores, no certifica todo el escritor.
-No se ejecuta Clippy all-features/all-targets de ejemplos semánticos: el hallazgo
-previo de esa combinación está fuera de alcance y no se declara corregido.
+Limits: encrypted editing, sanitization of previous revisions, signature
+permission validation nor semantic repair of tagging when substituting
+content are not implemented. Preserving references does not imply those
+guarantees. Rejecting incompatible legacy configurations avoids emitting
+objects without a valid xref. The review covers the change and its
+consumers, it does not certify the whole writer. Clippy
+all-features/all-targets of semantic examples is not run: the prior finding
+for that combination is out of scope and is not declared fixed.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-Ejecución real del script de quality-review en escritor y regresión final:
-199 tests / 12 archivos del escritor, score 96; 15 tests / 1 archivo de regresión,
-score 100. Peores scores heredados: dos tests `test_extract_font_references_*`
-con 70 y tres con 80 en `content_stream_utils.rs`, ajeno al diff.
-Se inspeccionaron los avisos de constantes, diagnósticos y unwrap: las constantes
-son el contrato/fixture independiente y unwrap produce fallos de test, no oculta
-un Result de producto. El score no sustituye RED/GREEN ni qpdf.
+Real execution of the quality-review script on the writer and the final
+regression: 199 tests / 12 writer files, score 96; 15 tests / 1 regression
+file, score 100. Worst inherited scores: two `test_extract_font_references_*`
+tests at 70 and three at 80 in `content_stream_utils.rs`, outside the diff.
+The constant, diagnostic and unwrap warnings were inspected: the constants are
+the independent contract/fixture and unwrap produces test failures, it does
+not hide a product Result. The score does not replace RED/GREEN nor qpdf.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Ambos escaneos finalizan con `No security issues found.` Los logs reales están
-junto al informe. Revisión manual: guard de cifrado previo a efectos, conversión
-de diccionarios con profundidad máxima 64, ID checked_add, preservación binaria
-y escape de delimitadores de nombres. No se añaden red, unsafe, FFI ni secretos.
-El análisis estático no demuestra ausencia global de vulnerabilidades.
+Both scans finish with `No security issues found.` The real logs sit next to
+the report. Manual review: encryption guard before effects, dictionary
+conversion with maximum depth 64, ID checked_add, binary preservation and
+escaping of name delimiters. No network, unsafe, FFI nor secrets are added.
+Static analysis does not demonstrate a global absence of vulnerabilities.
 
-## Métricas
+## Metrics
 
-- Archivos Rust revisados: 15 (8 afectados, regresión y 6 módulos de productores/consumidores).
-- Hallazgos cerrados: 9; abiertos en alcance: 0.
-- Archivos de producto modificados por la fase final de revisión: 0; correcciones
-  anteriores autorizadas y verificadas antes de esta reconciliación.
-- Verificaciones locales pendientes: ninguna dentro del alcance indicado.
-- CI remota e integración: pendientes; PR https://github.com/bzsanti/oxidizePdf/pull/656.
+- Rust files reviewed: 15 (8 affected, the regression, and 6 producer/consumer modules).
+- Findings closed: 9; open in scope: 0.
+- Product files modified by the final review phase: 0; earlier corrections
+  authorized and verified before this reconciliation.
+- Pending local verifications: none within the stated scope.
+- Remote CI and integration: pending; PR https://github.com/bzsanti/oxidizePdf/pull/656.

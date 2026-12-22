@@ -1,6 +1,6 @@
 # cargo-audit baseline for the CI gate proposed in #906
 # fecha: 2026-12-15 · rama base: develop 6dfc7576 · Cargo.lock 347d0ab05c6878efbb300fdb20fc3e4473762efd
-# comando: cargo audit --no-fetch  (base de advisories local, 1617 entradas)
+# command: cargo audit --no-fetch  (local advisory database, 1617 entries)
 
       Loaded 1617 security advisories (from $CARGO_HOME/advisory-db)
     Scanning Cargo.lock for vulnerabilities (388 crate dependencies)

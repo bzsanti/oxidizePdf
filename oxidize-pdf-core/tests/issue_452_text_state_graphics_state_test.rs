@@ -1,23 +1,23 @@
-//! Issue #452 — el estado de TEXTO forma parte del estado gráfico y `Q` tiene
-//! que restaurarlo.
+//! Issue #452 — the TEXt state is part of the graphics state and `Q` must
+//! restore it.
 //!
-//! ISO 32000-1 §9.3 y Tabla 52: interlineado (`TL`), espaciado de carácter
-//! (`Tc`) y de palabra (`Tw`), escala horizontal (`Tz`), fuente y tamaño
-//! (`Tf`), desplazamiento vertical (`Ts`) y modo de pintado (`Tr`) son
-//! parámetros del estado gráfico. `q` los apila y `Q` los restaura.
+//! ISO 32000-1 §9.3 and Table 52: leading (`TL`), character spacing (`Tc`) and
+//! word spacing (`Tw`), horizontal scaling (`Tz`), font and size (`Tf`), text
+//! rise (`Ts`) and rendering mode (`Tr`) are parameters of the graphics state.
+//! `q` pushes them and `Q` restores them.
 //!
-//! El extractor guardaba solo la CTM y el color de relleno, así que todo lo
-//! anterior se escapaba del bloque: un interlineado fijado dentro de un
-//! `q … Q` seguía gobernando los saltos de línea después de cerrarlo.
+//! The extractor only saved the CTM and the fill colour, so all of the above
+//! leaked out of the block: a leading set inside a `q … Q` still governed line
+//! breaks after it closed.
 //!
-//! `Tm` y `Tlm` NO son estado gráfico (son estado del objeto de texto, que `BT`
-//! reinicia), así que `Q` no debe restaurarlos. Eso no se asierta aquí porque
-//! el propio `BT` posterior los fija; se documenta en el código.
+//! `Tm` and `Tlm` are NOT graphics state (they belong to the text object, which
+//! `BT` resets), so `Q` must not restore them. That is not asserted here because
+//! the later `BT` itself sets them; it is documented in the code.
 //!
-//! Oráculo: coordenadas de fragmento bajo `preserve_layout` para lo que es
-//! aritmética exacta (el interlineado), y comparación diferencial contra el
-//! mismo documento SIN el bloque `q … Q` para lo que depende de métricas de
-//! fuente (la escala horizontal).
+//! Oracle: fragment coordinates under `preserve_layout` for what is exact
+//! arithmetic (the leading), and differential comparison against the same
+//! document WITHOUT the `q … Q` block for what depends on font metrics
+//! (horizontal scaling).
 
 #[path = "common/mod.rs"]
 mod common;
@@ -29,7 +29,7 @@ use oxidize_pdf::text::plaintext::{LineBreakMode, PlainTextConfig, PlainTextExtr
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
 use std::io::Cursor;
 
-/// `(text, x, y, font_size)` de cada fragmento bajo `preserve_layout`.
+/// `(text, x, y, font_size)` of each fragment under `preserve_layout`.
 fn fragments_of(content: &[u8]) -> Vec<(String, f64, f64, f64)> {
     let pdf = build_pdf_with_content_stream(content);
     let reader = PdfReader::new(Cursor::new(pdf)).expect("synthetic PDF must parse");
@@ -58,9 +58,9 @@ fn fragment_named<'a>(
         .unwrap_or_else(|| panic!("no fragment {text:?} among {frags:?}"))
 }
 
-/// El caso del issue: un `TL` de 40 dentro del bloque no puede seguir vigente
-/// al salir. La última línea la mueve un `T*`, que avanza por el interlineado
-/// EN VIGOR: 20, el de fuera. Con la fuga avanzaría 40.
+/// The issue's case: a `TL` of 40 inside the block cannot still be in force on
+/// exit. The last line is moved by a `T*`, which advances by the leading IN
+/// FORCE: 20, the one from outside. With the leak it would advance 40.
 #[test]
 fn q_restores_the_leading_set_inside_the_block() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n20 TL\n(one)Tj\nT*\n(two)Tj\nET\n\
@@ -83,9 +83,9 @@ fn q_restores_the_leading_set_inside_the_block() {
     );
 }
 
-/// Sin ningún `TL` fuera del bloque, el interlineado que vuelve es el inicial
-/// (0): el `T*` posterior no mueve nada. Pin de que `Q` restaura el valor
-/// guardado y no simplemente "el último que vio antes del bloque".
+/// With no `TL` outside the block, the leading that comes back is the initial
+/// one (0): the later `T*` moves nothing. Pin that `Q` restores the saved value
+/// and not simply "the last one it saw before the block".
 #[test]
 fn q_restores_the_initial_leading_when_none_was_set_outside() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\nET\n\
@@ -101,8 +101,8 @@ fn q_restores_the_initial_leading_when_none_was_set_outside() {
     );
 }
 
-/// El tamaño de fuente también es estado gráfico. El último bloque no emite
-/// `Tf`, así que hereda el que `Q` haya restaurado.
+/// Font size is graphics state too. The last block emits no `Tf`, so it
+/// inherits whatever `Q` restored.
 #[test]
 fn q_restores_the_font_size_set_inside_the_block() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\nET\n\
@@ -117,10 +117,10 @@ fn q_restores_the_font_size_set_inside_the_block() {
     );
 }
 
-/// La escala horizontal gobierna el avance de la pluma, así que su fuga mueve
-/// la x de todo lo que venga después. El oráculo es diferencial: el mismo
-/// documento sin el bloque `q … Q` tiene que dar exactamente las mismas
-/// coordenadas, sin depender de las métricas de la fuente.
+/// Horizontal scaling governs the pen advance, so its leak moves the x of
+/// everything that comes after. The oracle is differential: the same document
+/// without the `q … Q` block must yield exactly the same coordinates, without
+/// depending on the font's metrics.
 #[test]
 fn q_restores_the_horizontal_scale_set_inside_the_block() {
     let with_block = b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\nET\n\
@@ -129,9 +129,9 @@ fn q_restores_the_horizontal_scale_set_inside_the_block() {
     let without_block = b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\nET\n\
                           BT\n/F1 12 Tf\n100 400 Td\n(three)Tj\n(four)Tj\nET\n";
 
-    // Toda la línea de abajo, en las dos versiones del documento. Con la fuga,
-    // el avance de la pluma se duplica: los dos `Tj` dejan de tocarse, así que
-    // ni se fusionan en un fragmento ni caen en la misma x.
+    // The entire bottom line, in both versions of the document. With the leak,
+    // the pen advance doubles: the two `Tj` stop touching, so they neither fuse
+    // into one fragment nor land at the same x.
     let line_of = |content: &[u8]| -> Vec<(String, f64)> {
         fragments_of(content)
             .into_iter()
@@ -154,14 +154,13 @@ fn q_restores_the_horizontal_scale_set_inside_the_block() {
     );
 }
 
-/// Los dos extractores públicos tienen que coincidir: el plano no expone
-/// coordenadas, pero sí la estructura de línea que produce el interlineado, y
-/// es una implementación independiente del mismo contrato.
+/// The two public extractors must agree: the flat one exposes no coordinates,
+/// but it does expose the line structure the leading produces, and it is an
+/// independent implementation of the same contract.
 #[test]
 fn both_public_extractors_restore_the_leading_on_q() {
-    // Con el interlineado restaurado a 0, el `T*` final no mueve la pluma, así
-    // que las dos últimas palabras quedan en la misma línea. Con la fuga de 40
-    // se separan.
+    // With the leading restored to 0, the final `T*` does not move the pen, so
+    // the last two words stay on the same line. With the 40 leak they separate.
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\nET\n\
                     q\nBT\n/F1 12 Tf\n100 600 Td\n40 TL\n(two)Tj\nET\nQ\n\
                     BT\n/F1 12 Tf\n100 400 Td\n(three)Tj\nT*\n(four)Tj\nET\n";
@@ -175,8 +174,8 @@ fn both_public_extractors_restore_the_leading_on_q() {
     });
     let plain_text = plain.extract(&document, 0).expect("extract page 0").text;
 
-    // La negativa sola pasaría con la salida vacía o con una decodificación
-    // rota, así que se fija además lo que TIENE que salir.
+    // The negative alone would pass with empty output or a broken decoding, so
+    // what MUST come out is pinned as well.
     assert!(
         plain_text.contains("threefour"),
         "with the leading restored to 0 the final T* does not move, so the last two runs share \
@@ -189,9 +188,9 @@ fn both_public_extractors_restore_the_leading_on_q() {
     );
 }
 
-/// Un `Q` sin `q` sigue siendo tolerado: los PDF mal formados no deben tumbar
-/// la extracción. Cubre los DOS extractores: el `pop` del extractor plano es
-/// código nuevo de este cambio y es el único que no tenía guarda de pila vacía.
+/// A `Q` without a `q` is still tolerated: malformed PDFs must not topple
+/// extraction. Covers BOTH extractors: the flat extractor's `pop` is new code
+/// from this change and was the only one without an empty-stack guard.
 #[test]
 fn an_unbalanced_q_does_not_break_either_extractor() {
     let content = b"Q\nBT\n/F1 12 Tf\n100 700 Td\n20 TL\n(one)Tj\nT*\n(two)Tj\nET\nQ\nQ\n";
@@ -218,9 +217,9 @@ fn an_unbalanced_q_does_not_break_either_extractor() {
     );
 }
 
-/// Anidamiento de más de un nivel: cada `Q` tiene que emparejar con SU `q`. Un
-/// error de emparejamiento (guardar de menos, restaurar de más) solo se ve con
-/// dos niveles y tres valores distintos de interlineado.
+/// Nesting more than one level deep: each `Q` must pair with ITS `q`. A pairing
+/// error (saving too few, restoring too many) only shows with two levels and
+/// three different leading values.
 #[test]
 fn nested_q_blocks_restore_their_own_leading_at_each_level() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n10 TL\n(a)Tj\nET\n\
@@ -249,10 +248,10 @@ fn nested_q_blocks_restore_their_own_leading_at_each_level() {
     );
 }
 
-/// `q`/`Q` dentro de un objeto de texto: la norma no lo bendice (§8.2), pero es
-/// abundantísimo en documentos reales, y ahora importa porque un `Q` a mitad de
-/// un `BT … ET` cambia la fuente. La restauración no puede tocar la matriz de
-/// texto: las palabras siguen en la línea donde estaban.
+/// `q`/`Q` inside a text object: the spec does not bless it (§8.2), but it is
+/// abundant in real documents, and it matters now because a `Q` mid `BT … ET`
+/// changes the font. The restore must not touch the text matrix: the words stay
+/// on the line where they were.
 #[test]
 fn a_q_block_inside_a_text_object_restores_state_without_moving_the_pen() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n20 TL\n(one)Tj\n\
@@ -260,9 +259,9 @@ fn a_q_block_inside_a_text_object_restores_state_without_moving_the_pen() {
                     T*\n(three)Tj\nET\n";
     let frags = fragments_of(content);
 
-    // `q` no toca la matriz de texto, así que `two` continúa la línea de `one`:
-    // quedan lo bastante juntos como para fusionarse en un solo fragmento en el
-    // mismo origen. Si la restauración moviera la pluma, `two` saldría aparte.
+    // `q` does not touch the text matrix, so `two` continues `one`'s line: they
+    // are close enough to fuse into a single fragment at the same origin. If the
+    // restore moved the pen, `two` would come out separately.
     let joined = fragment_named(&frags, "onetwo");
     assert!(
         (joined.2 - 700.0).abs() < 0.01 && (joined.1 - 100.0).abs() < 0.01,
@@ -284,8 +283,8 @@ fn a_q_block_inside_a_text_object_restores_state_without_moving_the_pen() {
     );
 }
 
-/// Ensambla una página con un Form XObject en sus recursos. `page_content` se
-/// ejecuta en la página; `xobject_content` dentro del `Do`.
+/// Assembles a page with a Form XObject in its resources. `page_content` runs on
+/// the page; `xobject_content` inside the `Do`.
 fn pdf_with_form_xobject(page_content: &[u8], xobject_content: &[u8]) -> Vec<u8> {
     assemble_pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
@@ -320,9 +319,9 @@ fn fragments_of_pdf(pdf: Vec<u8>) -> Vec<(String, f64, f64, f64)> {
         .collect()
 }
 
-/// `Do` pinta un Form XObject dentro de un `q`/`Q` IMPLÍCITO (§8.10.1), así que
-/// el estado gráfico completo — y por tanto el de texto — vuelve al salir. Un
-/// `TL` puesto dentro del XObject no puede gobernar el `T*` de la página.
+/// `Do` paints a Form XObject inside an IMPLICIT `q`/`Q` (§8.10.1), so the whole
+/// graphics state — and therefore the text state too — comes back on exit. A
+/// `TL` set inside the XObject cannot govern the page's `T*`.
 #[test]
 fn a_form_xobject_does_not_leak_its_text_state_into_the_page() {
     let pdf = pdf_with_form_xobject(
@@ -344,14 +343,13 @@ fn a_form_xobject_does_not_leak_its_text_state_into_the_page() {
     );
 }
 
-/// Un `Q` de más dentro del XObject no puede consumir el estado guardado por la
-/// PÁGINA. Con la pila compartida, ese `Q` huérfano se llevaba la instantánea
-/// del `q` de la página y el `Q` posterior de la página restauraba desde una
-/// pila vacía, es decir, no restauraba nada.
+/// A stray `Q` inside the XObject cannot consume the state saved by the PAGE.
+/// With a shared stack, that orphan `Q` would take the page's `q` snapshot and
+/// the page's later `Q` would restore from an empty stack, i.e. restore nothing.
 ///
-/// El XObject cambia el interlineado DESPUÉS de su `Q` huérfano a propósito: si
-/// no lo hiciera, ese `Q` restauraría por casualidad el mismo valor que el `Q`
-/// de la página debía restaurar, y el test pasaría sin discriminar nada.
+/// The XObject changes the leading AFTER its orphan `Q` on purpose: if it did
+/// not, that `Q` would coincidentally restore the same value the page's `Q` was
+/// supposed to restore, and the test would pass while discriminating nothing.
 #[test]
 fn an_unbalanced_q_inside_a_form_xobject_cannot_consume_the_pages_saved_state() {
     let pdf = pdf_with_form_xobject(

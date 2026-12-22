@@ -1,79 +1,80 @@
-# Revisión de extracción oxidize-webpki — 2026-09-26
+# oxidize-webpki extraction review — 2026-09-26
 
 Issue: #627 — https://github.com/bzsanti/oxidizePdf/issues/627
-Base: b8e8f173c59e02a12fe1db0da051fe1d20950c20; cambio local sin publicar.
+Base: b8e8f173c59e02a12fe1db0da051fe1d20950c20; local change not published.
 
-## Resumen ejecutivo
+## Executive summary
 
-Adaptador extraído a un crate con versión, licencia MIT, MSRV 1.88,
-documentación y vectores propios. No depende de PDF, TLS ni WebPKI: implementa
-el trait público de rustls-pki-types mediante primitivas RustCrypto existentes.
-El consumidor pasa la misma lista explícita a WebPKI para cadenas y CRLs.
-Se preservaron byte por byte los 24 archivos de fixtures. No cambió la lógica
-criptográfica ni se añadieron versiones de dependencias al lock.
+The adapter was extracted into a crate with version, MIT license, MSRV 1.88,
+documentation and its own vectors. It does not depend on PDF, TLS nor WebPKI: it
+implements rustls-pki-types' public trait over existing RustCrypto primitives.
+The consumer passes the same explicit list to WebPKI for chains and CRLs. The 24
+fixture files were preserved byte for byte. The cryptographic logic did not
+change and no dependency versions were added to the lock.
 
-Revisión manual del autor y análisis automatizado completados. La revisión
-independiente solicitada por el relevo fue completada posteriormente y aprobó
-la extracción sin hallazgos nuevos; véase el informe independent-review.md.
+The author's manual review and the automated analysis were completed. The
+independent review requested by the handover was completed later and approved the
+extraction with no new findings; see the independent-review.md report.
 
-## Hallazgos
+## Findings
 
-1. **Atributo cfg desplazado durante la extracción, corregido**:
-   `oxidize-pdf-core/src/signatures/mod.rs:31` — al retirar el módulo se había
-   conservado su atributo cfg, que pasaba a ocultar detection sin signatures.
-   Se retiró también el atributo. El diff final elimina ambas líneas y
-   `cargo check --locked --offline -p oxidize-pdf` pasa con features por defecto.
-2. **Conversión de bytes firmados en Windows, corregida**:
-   `.gitattributes:24` — cms_content.bin se convertía LF→CRLF. Un checkout con
-   core.autocrlf=true y la misma mutación en el fixture reprodujeron exactamente
-   los dos fallos de hash_valid de CI (16 pasan, 2 fallan). Los atributos binary
-   preservan ahora el mensaje y encodings criptográficos. Checkout con CRLF
-   verificado idéntico; las 18 pruebas de #526 vuelven a pasar. No se afirma una
-   ejecución nativa Windows posterior al cambio.
+1. **cfg attribute displaced during the extraction, fixed**:
+   `oxidize-pdf-core/src/signatures/mod.rs:31` — when the module was removed, its
+   cfg attribute had been kept, and it then hid detection without signatures.
+   The attribute was also removed. The final diff eliminates both lines and
+   `cargo check --locked --offline -p oxidize-pdf` passes with default features.
+2. **Signed-bytes conversion on Windows, fixed**:
+   `.gitattributes:24` — cms_content.bin was being converted LF→CRLF. A checkout
+   with core.autocrlf=true and the same mutation in the fixture reproduced exactly
+   the two CI hash_valid failures (16 pass, 2 fail). The binary attributes now
+   preserve the message and the cryptographic encodings. Checkout with CRLF
+   verified identical; the 18 #526 tests pass again. No native Windows execution
+   after the change is claimed.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-Salida real: Overall Score: 98 | Tests: 5 | Files: 1.
-Peor resultado: rsa_key_size_bounds_preserve_8192_bit_support, 90/100; ratio
-assert/setup 18%. Los casos comprueban explícitamente aceptación/rechazo para
-1024, 2047, 2048, 4096, 8192 y 8193 bits. Los unwrap son construcción/lectura
-de fixtures y fallan el test; no silencian errores del producto. Resto: 100/100.
+Real output: Overall Score: 98 | Tests: 5 | Files: 1.
+Worst result: rsa_key_size_bounds_preserve_8192_bit_support, 90/100; assert/setup
+ratio 18%. The cases explicitly check acceptance/rejection for 1024, 2047, 2048,
+4096, 8192 and 8193 bits. The unwraps are fixture construction/reading and fail
+the test; they do not silence product errors. The rest: 100/100.
 
-Los 11 algoritmos primitivos verifican firmas OpenSSL y rechazan mensaje,
-firma o clave incorrectos; se comprueban los tres identificadores RSA sin
-parámetros, clave Ed25519 débil y política de sal PSS. Eliminar verificación o
-admitir cualquier mensaje haría fallar las aserciones negativas; no se realizó
-una nueva campaña general de mutaciones. El cambio de bytes Windows sí tuvo
-RED/GREEN ejecutado. Logs íntegros en el JSON de validación.
+The 11 primitive algorithms verify OpenSSL signatures and reject wrong message,
+signature or key; the three RSA identifiers without parameters, the weak Ed25519
+key and the PSS salt policy are checked. Removing verification or admitting any
+message would make the negative assertions fail; a new general mutation campaign
+was not performed. The Windows bytes change did have RED/GREEN executed. Full logs
+in the validation JSON.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Salida real: No security issues found.
+Real output: No security issues found.
 
-Inspección manual: fuente nueva prohíbe unsafe; no FFI ni operaciones con claves
-privadas. DER y tamaños se validan antes de convertir enteros RSA, errores
-retornan InvalidSignature, sin fallback exitoso. Las dependencias conservan
-sus límites y avisos previamente registrados (incluido rsa para operaciones
-privadas; no se presenta como libre de avisos). El empaquetado advierte spin
-0.9.8 retirado, hallazgo previo bloqueado en TASKS.md, sin actualizarlo aquí.
+Manual inspection: the new source forbids unsafe; no FFI nor private-key
+operations. DER and sizes are validated before converting RSA integers, errors
+return InvalidSignature, no successful fallback. The dependencies keep their
+bounds and previously recorded notices (including rsa for private operations; it
+is not presented as notice-free). Packaging warns about the yanked spin 0.9.8, a
+prior finding blocked in TASKS.md, not updated here.
 
-## Validación
+## Validation
 
-- Proveedor: cinco pruebas y doctest pasan, también Rust 1.88.
-- Paquete autónomo: cargo package verifica compilación; tests desde el paquete
-  extraído pasan y no requieren archivos del consumidor.
-- Consumidor: 27 tests de firmas/certificados; consumidor externo acepta cadena
-  confiable y rechaza revocada sin dev-dependencies ni compiladores C/C++.
-- Gate: 11 pruebas de política; grafos proveedor y producto en cinco targets;
-  builds Linux de proveedor y producto máximo con CC/CXX=false.
-- Formato y Clippy del crate y consumidor pasan.
-- Python: wheel directo y desde sdist compilados con CC/CXX=false; cuatro
-  smoke tests por wheel. El sdist incluye ambos crates. Solo snapshot con path;
-  no acredita versiones publicadas ni corrige el booleano preexistente.
+- Provider: five tests and the doctest pass, also under Rust 1.88.
+- Self-contained package: cargo package verifies compilation; tests from the
+  extracted package pass and require no consumer files.
+- Consumer: 27 signature/certificate tests; the external consumer accepts the
+  trusted chain and rejects the revoked one without dev-dependencies nor C/C++
+  compilers.
+- Gate: 11 policy tests; provider and product graphs on five targets; Linux
+  builds of provider and maximum product with CC/CXX=false.
+- Format and Clippy of the crate and the consumer pass.
+- Python: direct wheel and from sdist compiled with CC/CXX=false; four
+  smoke tests per wheel. The sdist includes both crates. Snapshot only with
+  path; it does not accredit published versions nor fix the pre-existing boolean.
 
-## Métricas
+## Metrics
 
-- Archivos fuente revisados: 5 (lib/tests del crate, certificate/mod del core,
-  manifiesto del crate), además de manifiestos, lock, CI, atributos y documentos.
-- Hallazgos totales: 2, ambos corregidos antes del informe.
-- Cambios durante el análisis Kripteia: 0.
+- Source files reviewed: 5 (crate lib/tests, core certificate/mod,
+  crate manifest), plus manifests, lock, CI, attributes and documents.
+- Total findings: 2, both fixed before the report.
+- Changes during the Kripteia analysis: 0.

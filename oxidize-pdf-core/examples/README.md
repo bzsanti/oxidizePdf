@@ -55,7 +55,7 @@ so you can see a chunk without running the example or downloading anything:
 ```json
 {
   "id": "ens-0077",
-  "text": "El marco organizativo está constituido por un conjunto de medidas relacionadas con \nla organización global de la seguridad.",
+  "text": "<verbatim chunk text — first record of sample_output/rag_chunks_sample.jsonl>",
   "metadata": {
     "page_numbers": [31],
     "heading_context": "3. Marco organizativo [ORG]",

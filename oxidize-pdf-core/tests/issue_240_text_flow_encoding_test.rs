@@ -202,10 +202,10 @@ fn write_wrapped_wraps_by_char_width_not_by_utf8_byte_length() {
     );
 }
 
-/// Paridad de emisión: `text()` y `text_flow()` deben producir
-/// EXACTAMENTE los mismos bytes en el body de `Op::ShowText` para el
-/// mismo `(text, font)`. Antes del fix de #240 divergían: la ruta de
-/// flow emitía UTF-8 raw; la ruta de text emitía WinAnsi escapado.
+/// Emission parity: `text()` and `text_flow()` must produce EXACTLY the same
+/// bytes in the body of `Op::ShowText` for the same `(text, font)`. Before the
+/// #240 fix they diverged: the flow path emitted raw UTF-8; the text path
+/// emitted escaped WinAnsi.
 #[test]
 fn text_at_and_text_flow_at_emit_identical_show_text_bytes() {
     let inputs = [
@@ -231,12 +231,11 @@ fn text_at_and_text_flow_at_emit_identical_show_text_bytes() {
     }
 }
 
-/// Integración E2E #240: round-trip a través del parser. Emitir `€ — ±`
-/// vía `text_flow().write_wrapped(...)`, parsear el PDF con `PdfReader`
-/// mediante `TextExtractor` y verificar que cada character especial sobrevive
-/// la decodificación WinAnsi → UTF-8. Pre-fix, el extractor leía los
-/// bytes UTF-8 raw como tres chars Windows-1252 separados produciendo
-/// mojibake (`€` → `â‚¬`).
+/// E2E integration for #240: round-trip through the parser. Emit `€ — ±` via
+/// `text_flow().write_wrapped(...)`, parse the PDF with `PdfReader` using
+/// `TextExtractor` and verify that each special character survives the WinAnsi
+/// → UTF-8 decoding. Pre-fix, the extractor read the raw UTF-8 bytes as three
+/// separate Windows-1252 chars producing mojibake (`€` → `â‚¬`).
 #[test]
 fn issue_240_reproducer_round_trip_special_chars_via_extractor() {
     let input = "precio: €100 — oferta ±5%";

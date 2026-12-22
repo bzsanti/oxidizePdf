@@ -282,7 +282,7 @@ fn build_minimal_cff_otf(num_glyphs: u16) -> Vec<u8> {
 }
 
 // =============================================================================
-// Ciclo 2.1: Tests básicos — subset_font no falla con CFF
+// Cycle 2.1: basic tests — subset_font does not fail with CFF
 // =============================================================================
 
 #[test]
@@ -331,7 +331,7 @@ fn test_cff_subset_with_no_used_chars_returns_full_font() {
 }
 
 // =============================================================================
-// Ciclo 2.3: Tests de reducción de tamaño — deben fallar hasta implementar CFF subsetter
+// Cycle 2.3: size-reduction tests — must fail until the CFF subsetter is implemented
 // =============================================================================
 
 /// Build a large CFF OTF (>100KB) by using many glyphs with padded CharStrings.
@@ -664,7 +664,7 @@ fn test_cff_subset_only_keeps_used_glyphs() {
 }
 
 // =============================================================================
-// Ciclo 3: build_cff_index correctness with heterogeneous items
+// Cycle 3: build_cff_index correctness with heterogeneous items
 // =============================================================================
 
 #[test]

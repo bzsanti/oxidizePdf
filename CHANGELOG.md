@@ -8,18 +8,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+### Changed
+
+- Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
+  `audit.toml` policy; bumped `rustls`, `serde_json`, `url` clearing seven
+  vulnerability-class advisories (#906). One tracked, individually justified
+  exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
+  ed25519-dalek) with re-check condition.
+ted the thread stack and
+  aborted the process. Recovery is now an in-place bounded loop: O(1) stack
+  per skipped byte, malformed input degrades to warnings or `ParseError`
+  and never to SIGABRT. `ParseWarning::InvalidEncoding` is now coalesced to
+  one entry per skipped run (`replacement_count` = run length; single-byte
+  runs keep the previous text shape). Tokens and skipped-byte behavior for
+  every non-crashing input are unchanged.
+
 ### Fixed
 
 - `TextExtractor::with_reading_order(true)` recovers visual top-to-bottom
-  order for a single-column content stream emitted shuffled when the line
-  groups are separated beyond 1.2x the font height (#899): a leaf the
-  scale-relative XY-cut cannot split is grouped into horizontal bands
-  (interval-overlap join widened by `0.2 · min(height)`, the same factor the
-  positioned path's line grouping uses but a different comparison shape: a
-  one-sided overlap against a growing band top, not head-anchored baseline
-  distance) and the bands are emitted top-to-bottom, with content-stream
-  order preserved inside each band. Groups at ordinary prose leading chain
-  into one band and keep stream order. Streams already emitted in visual
+  order for a single-column content stream emitted shuffled when the gap
+  between consecutive line groups exceeds the band tolerance (0.2 times the
+  smaller joining height; a bottom-edge pitch above 1.2x box height for
+  equal-size groups) (#899): a leaf the scale-relative XY-cut cannot split is
+  grouped into horizontal bands (interval-overlap join widened by that
+  tolerance, the same factor the positioned path's line grouping uses but a
+  different comparison shape: a one-sided overlap against a growing band top,
+  not head-anchored baseline distance) and the bands are emitted
+  top-to-bottom, with content-stream order preserved inside each band. This
+  changes the output of an already-shipped opt-in flag: releases through
+  5.9.0 read such leaves in stream order. Streams already emitted in visual
   order keep the byte-identical identity result (§5.2); degenerate leaves
   (non-finite or inverted Y) degrade to stream order; column interleave the
   cut could not split shares bands and stays in stream order, while side
@@ -29,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by the band contract. The differential order gate was re-recorded on the
   CI corpus population: `t3-stress-reading-order` improved 0.2255 → 0.1227
   and the committed ratchet now enforces the improved rates.
+
+## [5.9.0] - 2026-12-18
 
 ### Added
 

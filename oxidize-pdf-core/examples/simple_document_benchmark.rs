@@ -15,7 +15,7 @@ fn main() -> Result<()> {
     let mut doc = Document::new();
     doc.set_title("Simple Document Benchmark - Realistic Content");
 
-    // Contenido realista para cada página
+    // Realistic content for each page
     let lorem_paragraphs = [
         "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.",
 
@@ -30,7 +30,7 @@ fn main() -> Result<()> {
         let mut page = Page::a4();
         let mut y_pos = 750.0;
 
-        // Header con título y número de página
+        // Header with title and page number
         page.text()
             .set_font(Font::HelveticaBold, 16.0)
             .at(50.0, y_pos)
@@ -42,7 +42,7 @@ fn main() -> Result<()> {
 
         y_pos -= 30.0;
 
-        // Línea separadora simulada con texto
+        // Separator line simulated with text
         page.text()
             .set_font(Font::Helvetica, 10.0)
             .at(50.0, y_pos)
@@ -50,9 +50,9 @@ fn main() -> Result<()> {
 
         y_pos -= 40.0;
 
-        // Contenido principal - múltiples párrafos con diferentes fonts
+        // Main content - multiple paragraphs with different fonts
         for (j, paragraph) in lorem_paragraphs.iter().enumerate() {
-            // Título del párrafo
+            // Paragraph title
             page.text()
                 .set_font(Font::HelveticaBold, 12.0)
                 .at(50.0, y_pos)
@@ -60,7 +60,7 @@ fn main() -> Result<()> {
 
             y_pos -= 20.0;
 
-            // Contenido del párrafo - dividido en líneas para simular wrapping
+            // Paragraph content - split into lines to simulate wrapping
             let words: Vec<&str> = paragraph.split_whitespace().collect();
             let mut line = String::new();
             let words_per_line = 12;
@@ -108,14 +108,14 @@ fn main() -> Result<()> {
 
     let generation_time = start_time.elapsed();
 
-    // Tiempo de escritura separado
+    // Separate write time
     let write_start = Instant::now();
     doc.save("examples/results/simple_document_benchmark.pdf")?;
     let write_time = write_start.elapsed();
 
     let total_time = start_time.elapsed();
 
-    // Output parseable para el benchmark
+    // Parseable output for the benchmark
     println!("PAGES={}", page_count);
     println!("GENERATION_MS={}", generation_time.as_millis());
     println!("WRITE_MS={}", write_time.as_millis());

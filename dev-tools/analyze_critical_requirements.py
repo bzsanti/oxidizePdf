@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Analiza los requirements ISO más críticos basados en:
-1. Tests existentes
-2. Funcionalidad core de PDF
-3. Frecuencia de uso en PDFs reales
+Analyzes the most critical ISO requirements based on:
+1. Existing tests
+2. Core PDF functionality
+3. Frequency of use in real PDFs
 """
 
 import toml
@@ -12,17 +12,17 @@ from pathlib import Path
 from collections import defaultdict, Counter
 
 def load_verification_status():
-    """Cargar estado de verificación actual"""
+    """Load the current verification status"""
     try:
         with open('ISO_VERIFICATION_STATUS.toml', 'r') as f:
             data = toml.load(f)
             return data.get('status', {})
     except Exception as e:
-        print(f"Error cargando status: {e}")
+        print(f"Error loading status: {e}")
         return {}
 
 def find_existing_tests():
-    """Encontrar tests ISO existentes"""
+    """Find existing ISO tests"""
     tests = []
     test_dir = Path('oxidize-pdf-core/src/verification/tests')
     
@@ -31,7 +31,7 @@ def find_existing_tests():
     
     for test_file in test_dir.rglob('*.rs'):
         content = test_file.read_text()
-        # Buscar macro iso_test!
+        # Look for the iso_test! macro
         matches = re.findall(r'iso_test!\s*\(\s*[^,]+,\s*"([^"]+)"', content)
         for match in matches:
             tests.append({
@@ -43,9 +43,9 @@ def find_existing_tests():
     return tests
 
 def identify_critical_requirements():
-    """Identificar los 50 requirements más críticos"""
+    """Identify the 50 most critical requirements"""
     
-    # Categorías de criticidad basadas en la especificación PDF
+    # Criticality categories based on the PDF specification
     critical_categories = {
         'document_structure': {
             'priority': 1,
@@ -93,7 +93,7 @@ def identify_critical_requirements():
         }
     }
     
-    # Expandir con patrones basados en secciones críticas
+    # Expand with patterns based on critical sections
     critical_patterns = {
         '7.2': 'File Structure (Critical)',
         '7.5': 'Document Structure (Critical)', 
@@ -107,18 +107,18 @@ def identify_critical_requirements():
     return critical_categories, critical_patterns
 
 def analyze_current_state():
-    """Analizar el estado actual de implementación"""
-    print("📊 Analizando estado actual del sistema ISO...")
+    """Analyze the current implementation state"""
+    print("📊 Analyzing current state of the ISO system...")
     
-    # Cargar estado de verificación
+    # Load verification status
     status = load_verification_status()
-    print(f"✓ Estado cargado: {len(status)} requirements")
+    print(f"✓ Status loaded: {len(status)} requirements")
     
-    # Encontrar tests existentes
+    # Find existing tests
     existing_tests = find_existing_tests()
-    print(f"✓ Tests encontrados: {len(existing_tests)} implementados")
+    print(f"✓ Tests found: {len(existing_tests)} implemented")
     
-    # Analizar distribución por sección
+    # Analyze distribution per ISO section
     section_counts = Counter()
     level_counts = Counter()
     
@@ -128,26 +128,26 @@ def analyze_current_state():
             section_counts[section] += 1
             level_counts[req_status.get('level', 0)] += 1
     
-    print("\n📈 Distribución por sección ISO:")
+    print("\n📈 Distribution per ISO section:")
     for section, count in section_counts.most_common(10):
-        print(f"  - Sección {section}: {count} requirements")
+        print(f"  - Section {section}: {count} requirements")
     
-    print(f"\n🎯 Distribución por nivel de implementación:")
+    print(f"\n🎯 Distribution by implementation level:")
     for level in range(5):
         count = level_counts[level]
         percentage = (count / len(status) * 100) if status else 0
         print(f"  - Level {level}: {count} ({percentage:.1f}%)")
     
-    # Identificar requirements críticos
+    # Identify critical requirements
     critical_categories, critical_patterns = identify_critical_requirements()
     
-    print("\n🚀 Requirements Críticos Identificados:")
+    print("\n🚀 Critical Requirements Identified:")
     
     critical_requirements = []
     
-    # Procesar categorías críticas
+    # Process critical categories
     for category, data in critical_categories.items():
-        print(f"\n  📂 {category.replace('_', ' ').title()} (Prioridad {data['priority']}):")
+        print(f"\n  📂 {category.replace('_', ' ').title()} (Priority {data['priority']}):")
         for req_id in data['requirements']:
             req_status = status.get(req_id, {})
             level = req_status.get('level', 0)
@@ -168,8 +168,8 @@ def analyze_current_state():
             
             print(f"    - {req_id}: {status_str}")
     
-    # Buscar requirements adicionales por patrones
-    print(f"\n  🔍 Requirements por patrones críticos:")
+    # Look for additional requirements by patterns
+    print(f"\n  🔍 Requirements by critical patterns:")
     pattern_reqs = []
     
     for req_id in status.keys():
@@ -189,7 +189,7 @@ def analyze_current_state():
                     'description': description
                 })
     
-    # Mostrar top 20 por patrones
+    # Show top 20 by patterns
     pattern_reqs_sorted = sorted(pattern_reqs, key=lambda x: (x['priority'], -x['level'], x['has_test']))[:20]
     for req in pattern_reqs_sorted[:10]:
         status_str = f"Level {req['level']}"
@@ -197,10 +197,10 @@ def analyze_current_state():
             status_str += " ✓"
         print(f"    - {req['id']}: {status_str} ({req['description']})")
     
-    # Combinar y seleccionar top 50
+    # Combine and select top 50
     all_critical = critical_requirements + pattern_reqs_sorted
     
-    # Remover duplicados y ordenar por prioridad
+    # Remove duplicates and sort by priority
     seen = set()
     unique_critical = []
     for req in all_critical:
@@ -208,10 +208,10 @@ def analyze_current_state():
             seen.add(req['id'])
             unique_critical.append(req)
     
-    # Ordenar por: prioridad, nivel actual (los de mayor nivel primero), si tiene test
+    # Sort by: priority, current level (higher levels first), whether it has a test
     top_50 = sorted(unique_critical, key=lambda x: (x['priority'], -x['level'], not x['has_test']))[:50]
     
-    print(f"\n🎯 TOP 50 Requirements Críticos para Implementar:")
+    print(f"\n🎯 TOP 50 Critical Requirements To Implement:")
     print("=" * 60)
     
     for i, req in enumerate(top_50, 1):
@@ -221,35 +221,35 @@ def analyze_current_state():
         else:
             status_str += " (No test)"
         
-        priority_str = {1: "🔴 CRÍTICO", 2: "🟡 ALTO", 3: "🟢 MEDIO"}.get(req['priority'], "⚫ BAJO")
+        priority_str = {1: "🔴 CRITICAL", 2: "🟡 HIGH", 3: "🟢 MEDIUM"}.get(req['priority'], "⚫ LOW")
         
         print(f"{i:2d}. {req['id']:<12} | {priority_str} | {status_str}")
     
-    # Resumen por sección
+    # Summary per section
     section_summary = defaultdict(int)
     for req in top_50:
         section_summary[req['section']] += 1
     
-    print(f"\n📊 Resumen por sección (Top 50):")
+    print(f"\n📊 Summary per section (Top 50):")
     for section, count in sorted(section_summary.items()):
-        print(f"  - Sección {section}: {count} requirements")
+        print(f"  - Section {section}: {count} requirements")
     
-    # Recomendaciones
-    print(f"\n💡 Recomendaciones de Implementación:")
-    print(f"  1. Comenzar con Sección 7.2 (File Structure) - Base fundamental")
-    print(f"  2. Continuar con Sección 7.5 (Document Structure) - Catálogo y páginas")
-    print(f"  3. Implementar Sección 9.2 (Text Objects) - Contenido básico")
-    print(f"  4. Agregar Sección 8.6.3 (Color Spaces) - Funcionalidad visual")
-    print(f"  5. Desarrollar Sección 9.6 (Fonts) - Tipografía")
+    # Recommendations
+    print(f"\n💡 Implementation Recommendations:")
+    print(f"  1. Start with Section 7.2 (File Structure) - Fundamental base")
+    print(f"  2. Continue with Section 7.5 (Document Structure) - Catalog and pages")
+    print(f"  3. Implement Section 9.2 (Text Objects) - Basic content")
+    print(f"  4. Add Section 8.6.3 (Color Spaces) - Visual functionality")
+    print(f"  5. Develop Section 9.6 (Fonts) - Typography")
     
     implemented_with_tests = sum(1 for req in top_50 if req['level'] > 2 and req['has_test'])
     ready_for_improvement = sum(1 for req in top_50 if req['level'] in [1, 2] and req['has_test'])
     need_implementation = sum(1 for req in top_50 if req['level'] == 0)
     
-    print(f"\n📈 Estado Top 50:")
-    print(f"  - ✅ Implementados con tests (Level 3+): {implemented_with_tests}")
-    print(f"  - 🔧 Listos para mejorar (Level 1-2 + test): {ready_for_improvement}")
-    print(f"  - 🚀 Necesitan implementación (Level 0): {need_implementation}")
+    print(f"\n📈 Top 50 State:")
+    print(f"  - ✅ Implemented with tests (Level 3+): {implemented_with_tests}")
+    print(f"  - 🔧 Ready for improvement (Level 1-2 + test): {ready_for_improvement}")
+    print(f"  - 🚀 Need implementation (Level 0): {need_implementation}")
     
     return top_50
 

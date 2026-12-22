@@ -9,7 +9,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    println!("🔍 Investigando Resources del objeto parent 134");
+    println!("🔍 Investigating Resources of parent object 134");
     println!("==============================================");
 
     let reader = PdfReader::open(pdf_path)?;
@@ -17,46 +17,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Get page 14 (index 13)
     let _page = document.get_page(13)?;
-    println!("📄 Página 14 cargada correctamente");
+    println!("📄 Page 14 loaded successfully");
 
     // Try to get the page tree root (113) first
-    println!("🔍 Investigando page tree root (113)...");
+    println!("🔍 Investigating page tree root (113)...");
     match document.get_object(113, 0) {
         Ok(root_obj) => {
-            println!("✅ Objeto 113 (page tree root) encontrado");
+            println!("✅ Object 113 (page tree root) found");
             if let Some(root_dict) = root_obj.as_dict() {
-                println!("📊 Page tree root tiene {} entradas", root_dict.0.len());
+                println!("📊 Page tree root has {} entries", root_dict.0.len());
 
                 if let Some(resources_obj) = root_dict.get("Resources") {
-                    println!("🎯 Encontrado Resources en page tree root!");
+                    println!("🎯 Found Resources in page tree root!");
                     match resources_obj {
                         oxidize_pdf::PdfObject::Dictionary(resources_dict) => {
-                            println!("📝 Resources tiene {} entradas:", resources_dict.0.len());
+                            println!("📝 Resources has {} entries:", resources_dict.0.len());
                             for (key, _value) in resources_dict.0.iter() {
                                 println!("  - {}", key.0);
                             }
 
                             // Check for Font specifically
                             if let Some(font_obj) = resources_dict.get("Font") {
-                                println!("🔤 Font dictionary encontrado!");
+                                println!("🔤 Font dictionary found!");
                                 if let Some(font_dict) = font_obj.as_dict() {
-                                    println!(
-                                        "📚 Font dictionary tiene {} fuentes:",
-                                        font_dict.0.len()
-                                    );
+                                    println!("📚 Font dictionary has {} fonts:", font_dict.0.len());
                                     for (font_name, font_ref) in font_dict.0.iter() {
                                         println!("  📖 {} -> {:?}", font_name.0, font_ref);
                                     }
                                 }
                             } else {
-                                println!("❌ No hay Font dictionary en Resources del root");
+                                println!("❌ No Font dictionary in the root's Resources");
                             }
                         }
-                        _ => println!("❌ Resources no es un dictionary"),
+                        _ => println!("❌ Resources is not a dictionary"),
                     }
                 } else {
-                    println!("❌ No hay Resources en el page tree root");
-                    println!("📋 Claves disponibles en root:");
+                    println!("❌ No Resources in the page tree root");
+                    println!("📋 Keys available in root:");
                     for (key, _value) in root_dict.0.iter() {
                         println!("  - {}", key.0);
                     }
@@ -64,59 +61,56 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         Err(e) => {
-            println!("❌ Error accediendo objeto 113: {}", e);
+            println!("❌ Error accessing object 113: {}", e);
         }
     }
 
-    println!("\n🔍 Investigando objeto parent 134...");
+    println!("\n🔍 Investigating parent object 134...");
     // Try to get the parent object (134) directly
     match document.get_object(134, 0) {
         Ok(parent_obj) => {
-            println!("✅ Objeto 134 (parent) encontrado");
+            println!("✅ Object 134 (parent) found");
             if let Some(parent_dict) = parent_obj.as_dict() {
-                println!("📊 Objeto parent tiene {} entradas", parent_dict.0.len());
+                println!("📊 Parent object has {} entries", parent_dict.0.len());
 
                 // Look for Resources in parent
                 if let Some(resources_obj) = parent_dict.get("Resources") {
-                    println!("🎯 Encontrado Resources en parent!");
+                    println!("🎯 Found Resources in parent!");
                     match resources_obj {
                         oxidize_pdf::PdfObject::Dictionary(resources_dict) => {
-                            println!("📝 Resources tiene {} entradas:", resources_dict.0.len());
+                            println!("📝 Resources has {} entries:", resources_dict.0.len());
                             for (key, _value) in resources_dict.0.iter() {
                                 println!("  - {}", key.0);
                             }
 
                             // Check for Font specifically
                             if let Some(font_obj) = resources_dict.get("Font") {
-                                println!("🔤 Font dictionary encontrado!");
+                                println!("🔤 Font dictionary found!");
                                 if let Some(font_dict) = font_obj.as_dict() {
-                                    println!(
-                                        "📚 Font dictionary tiene {} fuentes:",
-                                        font_dict.0.len()
-                                    );
+                                    println!("📚 Font dictionary has {} fonts:", font_dict.0.len());
                                     for (font_name, font_ref) in font_dict.0.iter() {
                                         println!("  📖 {} -> {:?}", font_name.0, font_ref);
                                     }
                                 }
                             } else {
-                                println!("❌ No hay Font dictionary en Resources del parent");
+                                println!("❌ No Font dictionary in the parent's Resources");
                             }
                         }
-                        _ => println!("❌ Resources no es un dictionary"),
+                        _ => println!("❌ Resources is not a dictionary"),
                     }
                 } else {
-                    println!("❌ No hay Resources en el objeto parent");
-                    println!("📋 Claves disponibles en parent:");
+                    println!("❌ No Resources in the parent object");
+                    println!("📋 Keys available in parent:");
                     for (key, _value) in parent_dict.0.iter() {
                         println!("  - {}", key.0);
                     }
                 }
             } else {
-                println!("❌ Objeto 134 no es un dictionary");
+                println!("❌ Object 134 is not a dictionary");
             }
         }
         Err(e) => {
-            println!("❌ Error accediendo objeto 134: {}", e);
+            println!("❌ Error accessing object 134: {}", e);
         }
     }
 

@@ -1,4 +1,6 @@
 //! Structural certification-policy fixtures; signatures are not cryptographically valid.
+//! Partially cloned in `dev-tools/released-contract-probe/tests/released_contracts.rs`
+//! (external-consumer probe against the published crate): keep the two in sync.
 use oxidize_pdf::{
     parser::PdfReader,
     writer::{IncrementalFormFiller, IncrementalObjectEditor},

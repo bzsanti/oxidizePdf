@@ -1,50 +1,50 @@
-# Revisión independiente de oxidize-webpki — 2026-09-26
+# Independent review of oxidize-webpki — 2026-09-26
 
 Issue: #627 — https://github.com/bzsanti/oxidizePdf/issues/627
 Base: b8e8f173c59e02a12fe1db0da051fe1d20950c20.
-Revisor: agente independiente review_webpki, autorizado por el usuario, solo lectura.
+Reviewer: independent review_webpki agent, authorized by the user, read-only.
 
-## Resumen ejecutivo
+## Executive summary
 
-Aprobación técnica de la extracción local. Sin defectos nuevos ni pérdida de
-algoritmos, vectores o validaciones. Lógica criptográfica idéntica; consumidor
-usa la misma lista explícita para cadenas y revocación. Paquete con manifiesto
-propio, licencia, documentación y fixtures. Verificados 24 archivos de fixtures
-contra base y correspondencia de código, README, licencia y vectores con el
-artefacto empaquetado. Manifiesto normalizado sin dependencias de path, PDF,
-TLS ni WebPKI.
+Technical approval of the local extraction. No new defects nor loss of
+algorithms, vectors or validations. Identical cryptographic logic; the consumer
+uses the same explicit list for strings and revocation. Package with its own
+manifest, license, documentation and fixtures. 24 fixture files verified
+against the base, and code, README, license and vector correspondence with the
+packaged artifact verified. Normalized manifest without path, PDF,
+TLS or WebPKI dependencies.
 
-## Hallazgos
+## Findings
 
-Sin hallazgos nuevos verificables. Los dos defectos del informe del autor
-(cfg desplazado y conversión CRLF) están corregidos. Publicación, integración
-y ejecución nativa remota Windows/macOS pendientes, no acreditadas por esta
-revisión. Límites previos de Python, configuración sin compression y spin
-retirado no son regresiones de la extracción.
+No new verifiable findings. The two defects from the author's report
+(displaced cfg and CRLF conversion) are fixed. Publication, integration
+and remote native Windows/macOS execution remain pending, not accredited by this
+review. Prior limits on Python, configuration without compression and the
+removed spin are not regressions of the extraction.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-Ejecutado independientemente: Overall Score: 98 | Tests: 5 | Files: 1.
-rsa_key_size_bounds_preserve_8192_bit_support: 90; otros cuatro: 100.
-Unwrap corresponde a construcción/lectura de fixtures y falla ante errores;
-el ratio de aserciones no refleja seis casos RSA.
+Executed independently: Overall Score: 98 | Tests: 5 | Files: 1.
+rsa_key_size_bounds_preserve_8192_bit_support: 90; the other four: 100.
+Unwrap corresponds to fixture construction/reading and fails on errors;
+the assertion ratio does not reflect the six RSA cases.
 
-Tests cubren 11 combinaciones primitivas y tres identificadores RSA adicionales.
-Aceptar mensajes manipulados, ignorar firmas, admitir claves equivocadas o
-eliminar identificadores rompe las aserciones; sin nueva campaña de mutaciones.
-Repetidos: cinco tests + doctest con toolchain actual y 1.88, cinco tests +
-doctest desde paquete extraído, 27 tests de consumidor, formato y Clippy del
-proveedor con warnings denegados. Todo pasa.
+Tests cover 11 primitive combinations and three additional RSA identifiers.
+Accepting tampered messages, ignoring signatures, admitting wrong keys or
+removing identifiers breaks the assertions; no new mutation campaign.
+Repeated: five tests + doctest with the current toolchain and 1.88, five tests +
+doctest from the extracted package, 27 consumer tests, format and Clippy of the
+provider with warnings denied. Everything passes.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Salida independiente: No security issues found.
-Sin unsafe/FFI propio, secretos ni operaciones con claves privadas. Conserva
-límites RSA antes de convertir enteros, DER, rechazos, Ed25519 estricto y ausencia
-de fallback exitoso. No es una auditoría criptográfica de las dependencias.
+Independent output: No security issues found.
+No own unsafe/FFI, secrets or private-key operations. It preserves
+RSA bounds before converting integers, DER, rejections, strict Ed25519 and absence
+of successful fallback. This is not a cryptographic audit of the dependencies.
 
-## Métricas
+## Metrics
 
-- Archivos revisados: 40 entradas, incluidos 24 archivos de fixtures.
-- Hallazgos nuevos: 0.
-- Archivos modificados por el revisor: 0.
+- Files reviewed: 40 entries, including 24 fixture files.
+- New findings: 0.
+- Files modified by the reviewer: 0.

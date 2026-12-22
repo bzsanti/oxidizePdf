@@ -9,38 +9,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    println!("🔍 Investigando encoding de fuentes en el PDF");
+    println!("🔍 Investigating font encoding in the PDF");
     println!("===========================================");
 
     let reader = PdfReader::open(pdf_path)?;
     let document = PdfDocument::new(reader);
 
-    // Intentar acceder al reader interno para investigar fuentes
-    println!("📄 PDF abierto correctamente");
-    println!("📊 Total de páginas: {}", document.page_count()?);
+    // Try to access the internal reader to investigate fonts
+    println!("📄 PDF opened successfully");
+    println!("📊 Total pages: {}", document.page_count()?);
 
-    // Extraer texto de página 14 y analizar los bytes raw
-    println!("\n🔍 Extrayendo texto de página 14 para analizar encoding...");
+    // Extract text from page 14 and analyze the raw bytes
+    println!("\n🔍 Extracting text from page 14 to analyze encoding...");
     match document.extract_text_from_page(13) {
         Ok(page_text) => {
             let text = &page_text.text;
-            println!("\n📝 Texto extraído ({} caracteres):", text.len());
+            println!("\n📝 Extracted text ({} characters):", text.len());
             println!("=====================================");
 
-            // Mostrar los primeros caracteres en diferentes formatos
+            // Show the first characters in different formats
             let first_chars: String = text.chars().take(50).collect();
-            println!("Texto: \"{}\"", first_chars);
+            println!("Text: \"{}\"", first_chars);
 
-            // Mostrar los bytes raw
+            // Show the raw bytes
             let first_bytes = &text.as_bytes()[..std::cmp::min(50, text.len())];
-            println!("Bytes raw: {:?}", first_bytes);
+            println!("Raw bytes: {:?}", first_bytes);
 
-            // Mostrar códigos Unicode
+            // Show Unicode codes
             let first_codes: Vec<u32> = text.chars().take(20).map(|c| c as u32).collect();
             println!("Unicode codes: {:?}", first_codes);
 
-            // Intentar diferentes decodificaciones
-            println!("\n🔄 Probando decodificaciones alternativas:");
+            // Try different decodings
+            println!("\n🔄 Trying alternative decodings:");
 
             // ROT13
             let rot13_text: String = text
@@ -66,9 +66,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .collect();
             println!("Shift -3: \"{}\"", shift3_text);
 
-            // Fragmentos si están disponibles
+            // Fragments if available
             if !page_text.fragments.is_empty() {
-                println!("\n📝 Análisis de fragmentos:");
+                println!("\n📝 Fragment analysis:");
                 for (i, fragment) in page_text.fragments.iter().take(5).enumerate() {
                     println!("Fragment {}: \"{}\"", i + 1, fragment.text.trim());
                     let fragment_bytes = fragment.text.as_bytes();

@@ -1,20 +1,19 @@
-//! Issue #451 en la OTRA API pública: `PlainTextExtractor` también descartaba
-//! `TD`.
+//! Issue #451 on the OTHER public API: `PlainTextExtractor` also dropped `TD`.
 //!
-//! El fix de #451 se aplicó al brazo de operaciones de `TextExtractor`, pero
-//! `text::plaintext::PlainTextExtractor` (re-exportado, camino público
-//! independiente) mantiene su propio `match`: maneja `Td`
-//! (`ContentOperation::MoveText`) y `TL` (`SetLeading`), y deja
-//! `MoveTextSetLeading` en el `_ =>`. Consecuencia doble e idéntica a la del
-//! extractor principal: el salto de línea de `tx ty TD` no existe (`dx = dy = 0`
-//! en el punto de decisión → palabras pegadas) y el leading nunca se fija, así
-//! que cada `T*` posterior avanza con un leading obsoleto (0.0 por defecto).
+//! The #451 fix was applied to `TextExtractor`'s operation arm, but
+//! `text::plaintext::PlainTextExtractor` (re-exported, independent public path)
+//! keeps its own `match`: it handles `Td` (`ContentOperation::MoveText`) and
+//! `TL` (`SetLeading`), and leaves `MoveTextSetLeading` in the `_ =>` arm. Double
+//! consequence, identical to the main extractor's: the line break of
+//! `tx ty TD` does not exist (`dx = dy = 0` at the decision point → fused words)
+//! and the leading is never set, so each later `T*` advances by a stale leading
+//! (0.0 by default).
 //!
-//! El oráculo aquí es más pobre que en `extraction_td_operator_test.rs`: la
-//! salida plana no tiene coordenadas y el separador compara `dy.abs()` contra
-//! `newline_threshold`, así que el signo del leading es INOBSERVABLE por este
-//! camino. La magnitud sí se acota desde ambos lados usando desplazamientos a
-//! uno y otro lado del umbral.
+//! The oracle here is poorer than in `extraction_td_operator_test.rs`: the flat
+//! output has no coordinates and the separator compares `dy.abs()` against
+//! `newline_threshold`, so the SIGN of the leading is UNOBSERVABLE by this path.
+//! The magnitude is bounded from both sides using displacements on either side of
+//! the threshold.
 
 #[path = "common/mod.rs"]
 mod common;
@@ -24,16 +23,16 @@ use oxidize_pdf::parser::{PdfDocument, PdfReader};
 use oxidize_pdf::text::plaintext::{LineBreakMode, PlainTextConfig, PlainTextExtractor};
 use std::io::Cursor;
 
-/// Extracción con el modo por defecto (`LineBreakMode::Auto`), que es lo que ve
-/// quien llama a `PlainTextExtractor::new()`. Auto convierte un `\n` interno en
-/// espacio salvo tras puntuación, así que sirve para distinguir "hay separador"
-/// de "palabras fusionadas", no para contar líneas.
+/// Extraction with the default mode (`LineBreakMode::Auto`), which is what
+/// callers of `PlainTextExtractor::new()` see. Auto turns an internal `\n` into a
+/// space except after punctuation, so it distinguishes "there is a separator" from
+/// "words fused", not for counting lines.
 fn extract_default(content: &[u8]) -> String {
     extract_with(content, PlainTextConfig::default())
 }
 
-/// Extracción con `PreserveAll`: los saltos que decide el extractor llegan
-/// intactos a la salida. Es el modo necesario para asertar estructura de línea.
+/// Extraction with `PreserveAll`: the breaks the extractor decides reach the
+/// output intact. It is the mode needed to assert line structure.
 fn extract_preserving_breaks(content: &[u8]) -> String {
     extract_with(
         content,
@@ -55,10 +54,10 @@ fn extract_with(content: &[u8], config: PlainTextConfig) -> String {
         .text
 }
 
-/// El síntoma que reporta #451, por el camino de `PlainTextExtractor`: dos `Tj`
-/// separados por un `TD` de 20 unidades a 12pt (por encima de
-/// `newline_threshold = 10`) tienen que quedar separados. Sin el brazo del
-/// operador el extractor mide `dx = dy = 0` y las pega.
+/// The symptom reported in #451, through the `PlainTextExtractor` path: two `Tj`
+/// separated by a `TD` of 20 units at 12pt (above `newline_threshold = 10`) must
+/// stay separated. Without the operator arm the extractor measures `dx = dy = 0`
+/// and fuses them.
 #[test]
 fn plaintext_td_breaks_the_line_so_words_do_not_fuse() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n(condition)Tj\n0 -20 TD\n(records)Tj\nET\n";
@@ -75,10 +74,10 @@ fn plaintext_td_breaks_the_line_so_words_do_not_fuse() {
     );
 }
 
-/// El mismo defecto visto desde la configuración por defecto, que es la que usa
-/// el 99% de las llamadas: `Auto` degrada el salto a espacio, pero fusionar o no
-/// fusionar sigue siendo observable. Pin de que el arreglo llega a la API tal
-/// como se consume, no solo bajo una configuración escogida para el test.
+/// The same defect seen from the default configuration, which is what 99% of
+/// calls use: `Auto` degrades the break to a space, but fusing or not fusing is
+/// still observable. Pin that the fix reaches the API as it is consumed, not only
+/// under a configuration chosen for the test.
 #[test]
 fn plaintext_td_does_not_fuse_words_under_the_default_config() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n(condition)Tj\n0 -20 TD\n(records)Tj\nET\n";
@@ -95,9 +94,9 @@ fn plaintext_td_does_not_fuse_words_under_the_default_config() {
     );
 }
 
-/// La mitad olvidada del contrato (`TD` = `-ty TL` + `tx ty Td`): un `T*`
-/// posterior avanza por el leading que fijó `TD`. Con el leading sin fijar
-/// (0.0) el `T*` no mueve nada y la tercera línea se pega a la segunda.
+/// The forgotten half of the contract (`TD` = `-ty TL` + `tx ty Td`): a later `T*`
+/// advances by the leading `TD` set. With the leading unset (0.0) the `T*` moves
+/// nothing and the third line sticks to the second.
 #[test]
 fn plaintext_td_sets_leading_for_subsequent_t_star() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\n0 -20 TD\n(two)Tj\nT*\n(three)Tj\nET\n";
@@ -109,11 +108,11 @@ fn plaintext_td_sets_leading_for_subsequent_t_star() {
     );
 }
 
-/// Cota superior de la magnitud del leading, imposible de fijar con el test
-/// anterior: `0 -6 TD` a 12pt queda POR DEBAJO de `newline_threshold = 10`, así
-/// que ni el propio `TD` ni el `T*` que hereda su leading pueden romper línea.
-/// Un leading exagerado (p. ej. `3 * ty`, 18 unidades) cruzaría el umbral en el
-/// `T*` e insertaría un salto que no toca.
+/// Upper bound on the leading's magnitude, impossible to pin with the previous
+/// test: `0 -6 TD` at 12pt falls BELOW `newline_threshold = 10`, so neither the
+/// `TD` itself nor the `T*` that inherits its leading can break the line. An
+/// exaggerated leading (e.g. `3 * ty`, 18 units) would cross the threshold at the
+/// `T*` and insert a break that does not belong.
 #[test]
 fn plaintext_td_leading_magnitude_does_not_exceed_ty() {
     let content = b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\n0 -6 TD\n(two)Tj\nT*\n(three)Tj\nET\n";
@@ -126,9 +125,9 @@ fn plaintext_td_leading_magnitude_does_not_exceed_ty() {
     );
 }
 
-/// `TD` es, por definición, `Td` con leading: la salida tiene que ser idéntica a
-/// la del par explícito `TL` + `Td` para el mismo desplazamiento. Fija el
-/// contrato entero por este camino, no solo el síntoma de la fusión.
+/// `TD` is, by definition, `Td` with leading: the output must be identical to the
+/// explicit `TL` + `Td` pair for the same displacement. Pins the whole contract by
+/// this path, not just the fusion symptom.
 #[test]
 fn plaintext_td_is_equivalent_to_tl_plus_td_lowercase() {
     let with_td = extract_preserving_breaks(

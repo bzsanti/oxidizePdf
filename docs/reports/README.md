@@ -1,38 +1,38 @@
-# Informe y evidencia
+# Reports and evidence
 
-Contenido de este directorio y criterio para añadir.
+Contents of this directory and the criteria for adding to it.
 
-## Qué se guarda aquí
+## What is kept here
 
-- **Narrativa de decisión**: revisiones de issue, diagnósticos, contratos de test, handoffs.
-  Formato `<fecha>-<issue>-<tema>.md`. Esto es lo que tiene valor después de cerrar la issue.
-- **Resultados agregados**: un fichero pequeño por medición (summary, métricas finales,
-  tablas comparativas) con su comando de reproducción indicado.
-- **Herramientas de la evidencia**: los `.rs`/`.py` que generaron esa medición, cuando volver a
-  generarla no sea trivial.
+- **Decision narrative**: issue reviews, diagnoses, test contracts, handoffs.
+  Format `<date>-<issue>-<topic>.md`. This is what retains value after the issue closes.
+- **Aggregated results**: one small file per measurement (summary, final metrics,
+  comparison tables) with its reproduction command stated.
+- **Evidence tooling**: the `.rs`/`.py` that produced the measurement, when regenerating
+  it would not be trivial.
 
-## Qué no se guarda
+## What is not kept
 
-Salida de ejecuciones que se puede regenerar: volcados de páginas (`.jsonl`), logs de
-compilación o de `clippy`, heap/profile (`.massif`, `.pgm`, `.stack`), capturas intermedias,
-inventarios de corpus (`.json` de población), y cualquier blob grande de un solo uso.
+Regenerable run output: page dumps (`.jsonl`), build or `clippy` logs, heap/profile
+(`.massif`, `.pgm`, `.stack`), intermediate captures, corpus inventories (population
+`.json`), and any large single-use blob.
 
-Para esos casos la referencia correcta es **ruta + SHA-256 + comando**, no el fichero:
+For those cases the correct reference is **path + SHA-256 + command**, not the file:
 
 ```text
-Regenerar con: <orden exacta, con features y versiones de herramientas>
-sha256 del resultado esperado: <hash>
+Regenerate with: <exact command, including tool features and versions>
+sha256 of the expected result: <hash>
 ```
 
-Una prueba de esta decisión: antes de este criterio había 1.242 ficheros y 82,6 MB en este
-directorio. El 82 % del peso estaba en 66 ficheros de volcado, 24 de ellos PDF sintéticos y 10
-`.jsonl` con 35,8 MB. Sólo 30 documentos referenciaban algo de este directorio: no había índice,
-así que el peso no se consultaba.
+Proof behind this decision: before this criteria existed the directory held 1,242 files
+and 82.6 MB. 82% of the weight sat in 66 dump files — 24 of them synthetic PDFs and 10
+`.jsonl` with 35.8 MB. Only 30 documents referenced anything in this directory: there was
+no index, so the bulk was never consulted.
 
-## Reglas de contenido
+## Content rules
 
-- Ningún nombre de cliente, documento personal o ruta de máquina (`/home/...`) en ficheros
-  versionados: el repositorio es público.
-- Los ficheros referenciados desde un informe se conservan, aunque sean voluminosos. Si hay que
-  eliminarlos, se actualiza el informe en el mismo commit.
-- Un cierre de sesión no añade evidencia nueva si la existente sigue siendo válida.
+- No client names, personal document names or machine paths (`/home/...`) in versioned
+  files: the repository is public.
+- Files referenced from a report are kept even when bulky. If they must be removed, the
+  report is updated in the same commit.
+- A session close adds no new evidence while the existing evidence remains valid.
