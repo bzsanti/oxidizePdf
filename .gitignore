@@ -50,8 +50,6 @@ IMPLEMENTATION_*.md
 *_PROGRESS*.md
 SESSION_*.md
 .claude-session-*.md
-**/PROJECT_PROGRESS.md
-!PROJECT_PROGRESS.md
 
 # Private directories - CRITICAL SECURITY
 .private/
