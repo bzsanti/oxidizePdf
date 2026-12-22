@@ -94,11 +94,14 @@ for e in json.load(open(sys.argv[1])):
     if e.get("type") == "file":
         lfs = e.get("lfs") or {}
         print("\t".join([e["path"], str(e.get("size", 0)),
-                         lfs.get("oid", ""), urllib.parse.quote(e["path"])]))
+                         lfs.get("oid") or "-", urllib.parse.quote(e["path"])]))
 PY
     TOTAL=$(wc -l < "$DEST/.filelist")
     i=0
     while IFS=$'\t' read -r path size oid enc; do
+      # "-" placeholder: bash read collapses consecutive tabs (IFS whitespace),
+      # so an empty oid field would shift enc into oid and blank the URL.
+      [[ "$oid" == "-" ]] && oid=""
       i=$((i+1))
       out="$DEST/$path"
       mkdir -p "$(dirname "$out")"
