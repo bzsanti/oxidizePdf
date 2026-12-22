@@ -1,20 +1,20 @@
 {
   "t3-stress": {
-    "compared": 1054,
-    "content_coverage": 0.9939342616986576,
-    "denominator": 595977,
-    "numerator": 91635,
-    "our_alpha_chars": 4753590,
-    "pop_alpha_chars": 4782600,
-    "rate": 0.1537559335343478
+    "compared": 1150,
+    "content_coverage": 0.9810894089390758,
+    "denominator": 1249087,
+    "numerator": 196405,
+    "our_alpha_chars": 10037253,
+    "pop_alpha_chars": 10230722,
+    "rate": 0.15723884725403434
   },
   "t3-stress-reading-order": {
-    "compared": 1054,
-    "content_coverage": 0.9939342616986576,
-    "denominator": 595977,
-    "numerator": 73119,
-    "our_alpha_chars": 4753590,
-    "pop_alpha_chars": 4782600,
-    "rate": 0.1226876204954218
+    "compared": 1150,
+    "content_coverage": 0.9810894089390758,
+    "denominator": 1249087,
+    "numerator": 163102,
+    "our_alpha_chars": 10037253,
+    "pop_alpha_chars": 10230722,
+    "rate": 0.130576973421387
   }
 }
