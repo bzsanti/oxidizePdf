@@ -1,5 +1,5 @@
-Vínculo de seguimiento con #677 (recuperación de tagged split sin /StructParents, relacionada con #621).
+Follow-up link to #677 (recovery of tagged split without /StructParents, related to #621).
 
-La reconstrucción de estructura etiquetada, parent mappings, referencias y publicación atómica corresponde a #677. La intersección con #666 es una regresión compartida: comprobar que dividir el PDF conserva el texto extraído y ActualText cuando exista, con resultados por página y orden verificables.
+The reconstruction of tagged structure, parent mappings, references and atomic publication belongs to #677. The intersection with #666 is a shared regression: verifying that splitting the PDF preserves the extracted text and ActualText when present, with per-page results and a verifiable order.
 
-Tras disponer del fixture/corrección de #677, reutilizarlo desde los contratos de #666 para esa conservación. Esto no amplía #666 a toda la reparación estructural ni hace de #677 un bloqueo de su cierre, salvo que aparezca un fallo en los contratos de extracción. Mantener ambas issues vinculadas al implementar esa prueba.
+Once the #677 fixture/correction is available, reuse it from the #666 contracts for that conservation. This does not widen #666 into the whole structural repair, nor does it make #677 a blocker for closing it, unless a failure appears in the extraction contracts. Keep both issues linked when implementing that test.

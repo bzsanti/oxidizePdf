@@ -1,49 +1,49 @@
-# Corrección de revisión #650 / #648
+# Correction review #650 / #648
 
-## Resumen ejecutivo
+## Executive summary
 
-Revisión del autor sobre fa4f944 más la corrección perpendicular. Se conserva
-el enfoque del PR: reducir el umbral TJ únicamente tras un desplazamiento
-perpendicular significativo. El guard usa ahora abs(det(M))/hypot(M.a,M.b),
-en el mismo marco que pen_delta; el componente de cizallamiento paralelo no
-lo infla. Fuentes exactas: correction-evidence/source.json contiguo.
+Author review over fa4f944 plus the perpendicular correction. The PR's approach
+is kept: reduce the TJ threshold only after a significant perpendicular
+displacement. The guard now uses abs(det(M))/hypot(M.a,M.b),
+in the same frame as pen_delta; the parallel shear component does not
+inflate it. Exact sources: adjacent correction-evidence/source.json.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-RED previo: misma separación horizontal 4 pt y vertical 1.05 pt producía
-alpha beta sin shear y alphabeta con CTM [1 0 0.5 1 0 0]. GREEN: ambos devuelven
-alpha beta. Regresiones públicas: 11 de #648 y 16 de #458 pasan. Rotación,
-escala, jitter, superíndice adyacente, cambio de fuente y salto de línea siguen
-cubiertos. Biblioteca: 6780 pasan, 3 omitidos. Corpus: 34 fusión y 38 orden
-pasan, con 1695/1058 PDFs comparados. Umbrales/baselines sin cambios.
-Clippy focalizado y formato pasan. No se repitió workspace completo.
+Prior RED: the same 4 pt horizontal and 1.05 pt vertical separation produced
+alpha beta without shear and alphabeta with CTM [1 0 0.5 1 0 0]. GREEN: both return
+alpha beta. Public regressions: 11 of #648 and 16 of #458 pass. Rotation,
+scale, jitter, adjacent superscript, font change and line break remain
+covered. Library: 6780 pass, 3 skipped. Corpus: 34 merge and 38 order
+pass, with 1695/1058 PDFs compared. Thresholds/baselines unchanged.
+Focused Clippy and format pass. The full workspace was not re-run.
 
-## Hallazgos
+## Findings
 
-1. Discrepancia de proyección en extraction.rs corregida y cubierta por el
-   contraejemplo público. Matrices no finitas/degeneradas conservan el fallback
-   existente; no se amplía aquí el contrato de matrices inválidas.
-2. TASKS y CHANGELOG actualizados. La reproducción ejecutable de la issue se
-   vincula a los tests públicos; Td se mide desde el origen de línea. Publicación
-   y CI se verifican por separado; este informe acredita validación local.
+1. Projection discrepancy in extraction.rs fixed and covered by the
+   public counterexample. Non-finite/degenerate matrices keep the existing
+   fallback; the contract for invalid matrices is not expanded here.
+2. TASKS and CHANGELOG updated. The executable reproduction of the issue is
+   linked to the public tests; Td is measured from the line origin. Publication
+   and CI are verified separately; this report accredits local validation.
 
-No quedan fallos confirmados pendientes dentro del alcance de esta corrección.
+No confirmed failures remain pending within the scope of this correction.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-extraction.rs: 89/100, 92 tests detectados. Regresión #648: 100/100, 11 tests.
-La puntuación no prueba geometría: la evidencia discriminante es el RED/GREEN
-con cizallamiento. Las cadenas literales son oráculos independientes apropiados.
+extraction.rs: 89/100, 92 tests detected. Regression #648: 100/100, 11 tests.
+The score does not prove geometry: the discriminating evidence is the RED/GREEN
+with shear. The literal strings are appropriate independent oracles.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Ambos análisis: No security issues found. Sin nuevo unsafe, FFI, red ni acceso
-externo; cálculo constante sobre el estado de texto. No cambia los límites ni
-el tratamiento de errores. División no finita cae en el fallback explícito.
+Both analyses: No security issues found. No new unsafe, FFI, network nor external
+access; constant computation over the text state. It does not change the limits nor
+the error handling. A non-finite division falls into the explicit fallback.
 
-## Métricas
+## Metrics
 
-- Archivos directos de código revisados: 2.
-- Corrección de producto: proyección del guard vertical; sin otras rutas nuevas.
-- Validación: 27 focalizadas + 6780 biblioteca + 72 diferenciales; cero fallos.
-- Pendiente: CI del nuevo commit; integración no ejecutada.
+- Direct code files reviewed: 2.
+- Product correction: vertical guard projection; no other new routes.
+- Validation: 27 focused + 6780 library + 72 differential; zero failures.
+- Pending: CI of the new commit; integration not executed.

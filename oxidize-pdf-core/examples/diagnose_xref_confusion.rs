@@ -2,16 +2,16 @@ use std::fs;
 
 fn main() {
     let pdf_path = "test-pdfs/Cold_Email_Hacks.pdf";
-    let pdf_data = fs::read(pdf_path).expect("No se pudo leer el PDF");
+    let pdf_data = fs::read(pdf_path).expect("Failed to read the PDF");
 
-    println!("🧩 Diagnóstico detallado de la confusión de XRef");
+    println!("🧩 Detailed diagnosis of the XRef confusion");
     println!("===============================================");
 
-    // Analizar ambos XRef streams que sabemos que existen
-    analyze_xref_position(&pdf_data, 230, "Primer XRef stream (offset 230)");
-    analyze_xref_position(&pdf_data, 929062, "Segundo XRef stream (offset 929062)");
+    // Analyze both XRef streams we know exist
+    analyze_xref_position(&pdf_data, 230, "First XRef stream (offset 230)");
+    analyze_xref_position(&pdf_data, 929062, "Second XRef stream (offset 929062)");
 
-    // También el objeto que oxidize-pdf está intentando procesar
+    // Also the object that oxidize-pdf is trying to process
     analyze_problematic_object(&pdf_data);
 }
 
@@ -19,20 +19,20 @@ fn analyze_xref_position(pdf_data: &[u8], offset: usize, name: &str) {
     println!("\n--- {} ---", name);
 
     if pdf_data.len() <= offset {
-        println!("❌ Offset fuera de rango");
+        println!("❌ Offset out of range");
         return;
     }
 
     let context = &pdf_data[offset..std::cmp::min(offset + 1000, pdf_data.len())];
 
-    // Buscar el diccionario del objeto
+    // Find the object dictionary
     if let Some(dict_start) = find_pattern(context, b"<<") {
         if let Some(dict_end) = find_pattern(&context[dict_start..], b">>") {
             let dict_bytes = &context[dict_start..dict_start + dict_end + 2];
             let dict_str = String::from_utf8_lossy(dict_bytes);
-            println!("📖 Diccionario: {}", dict_str.trim());
+            println!("📖 Dictionary: {}", dict_str.trim());
 
-            // Extraer información clave
+            // Extract key information
             let has_filter = dict_str.contains("/Filter");
             let has_flate = dict_str.contains("FlateDecode");
             let has_predictor = dict_str.contains("/Predictor");
@@ -43,7 +43,7 @@ fn analyze_xref_position(pdf_data: &[u8], offset: usize, name: &str) {
                 has_filter, has_flate, has_predictor, has_columns
             );
 
-            // Extraer longitud del stream si está disponible
+            // Extract the stream length if available
             if let Some(length_start) = dict_str.find("/Length") {
                 let after_length = &dict_str[length_start + "/Length".len()..];
                 if let Ok(number_match) = after_length
@@ -55,20 +55,20 @@ fn analyze_xref_position(pdf_data: &[u8], offset: usize, name: &str) {
                 {
                     println!("   Stream Length: {} bytes", number_match);
 
-                    // Encontrar el stream real
+                    // Find the actual stream
                     if let Some(stream_start) = find_stream_start(context) {
                         if stream_start + number_match <= context.len() {
                             let stream_data = &context[stream_start..stream_start + number_match];
-                            println!("   Stream encontrado: {} bytes", stream_data.len());
+                            println!("   Stream found: {} bytes", stream_data.len());
                             println!(
-                                "   Primeros 20 bytes: {:02x?}",
+                                "   First 20 bytes: {:02x?}",
                                 &stream_data[..std::cmp::min(20, stream_data.len())]
                             );
                         } else {
-                            println!("   ❌ Stream truncado en el contexto");
+                            println!("   ❌ Stream truncated in the context");
                         }
                     } else {
-                        println!("   ❌ No se encontró 'stream'");
+                        println!("   ❌ 'stream' not found");
                     }
                 }
             }
@@ -77,30 +77,30 @@ fn analyze_xref_position(pdf_data: &[u8], offset: usize, name: &str) {
 }
 
 fn analyze_problematic_object(pdf_data: &[u8]) {
-    println!("\n--- Análisis del objeto problemático ---");
-    println!("¿De dónde vienen exactamente esos 200 bytes?");
+    println!("\n--- Analysis of the problematic object ---");
+    println!("Where exactly do those 200 bytes come from?");
 
-    // Sabemos que oxidize-pdf lee 200 bytes que no pueden decodificar con zlib
-    // Estos deben ser datos que oxidize-pdf lee desde algún offset específico
+    // We know oxidize-pdf reads 200 bytes that cannot be decoded with zlib
+    // These must be data that oxidize-pdf reads from some specific offset
 
-    // Los 200 bytes que fallan empiezan con: [01, 00, 00, 0f, 00, 01, 00, 00, d8, 00...]
+    // The failing 200 bytes start with: [01, 00, 00, 0f, 00, 01, 00, 00, d8, 00...]
     let target_pattern = [0x01, 0x00, 0x00, 0x0f, 0x00, 0x01, 0x00, 0x00, 0xd8, 0x00];
 
     println!(
-        "🔍 Buscando patrón de 200 bytes problemático: {:02x?}",
+        "🔍 Searching for the problematic 200-byte pattern: {:02x?}",
         &target_pattern
     );
 
     for (i, window) in pdf_data.windows(target_pattern.len()).enumerate() {
         if window == target_pattern {
-            println!("✅ Encontrado patrón en offset: 0x{:x} ({})", i, i);
+            println!("✅ Pattern found at offset: 0x{:x} ({})", i, i);
 
-            // Mostrar contexto antes del patrón para entender qué objeto es
+            // Show the context before the pattern to understand which object it is
             let context_start = i.saturating_sub(200);
             let context_end = std::cmp::min(i + 300, pdf_data.len());
             let context = &pdf_data[context_start..context_end];
 
-            // Buscar el objeto que contiene este stream
+            // Find the object that contains this stream
             let context_str = String::from_utf8_lossy(context);
 
             if let Some(obj_match) = context_str.rfind(" obj") {
@@ -109,16 +109,16 @@ fn analyze_problematic_object(pdf_data: &[u8]) {
                     let before_num = &before_obj[..num_start + 1];
                     if let Some(space_pos) = before_num.rfind(' ') {
                         let obj_spec = &before_obj[space_pos + 1..];
-                        println!("📍 Encontrado dentro del objeto: {}", obj_spec);
+                        println!("📍 Found inside object: {}", obj_spec);
                     }
                 }
             }
 
-            // Mostrar diccionario si existe
+            // Show the dictionary if present
             if let Some(dict_start) = context_str.rfind("<<") {
                 if let Some(dict_end) = context_str[dict_start..].find(">>") {
                     let dict = &context_str[dict_start..dict_start + dict_end + 2];
-                    println!("📖 Diccionario del objeto: {}", dict);
+                    println!("📖 Object dictionary: {}", dict);
                 }
             }
 

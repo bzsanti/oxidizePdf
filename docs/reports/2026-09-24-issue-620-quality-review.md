@@ -1,145 +1,145 @@
-# QR de #620 — contrato de serialización OmniDocBench
+# QR of #620 — OmniDocBench serialization contract
 
-> Actualización posterior: los siete hallazgos se corrigieron por autorización
-> explícita del usuario. Véase `2026-09-24-issue-620-qr-fixes.md` para los cambios
-> y su validación. El cuerpo siguiente conserva el diagnóstico del QR original.
+> Later update: the seven findings were fixed under explicit
+> user authorization. See `2026-09-24-issue-620-qr-fixes.md` for the changes
+> and their validation. The body below keeps the diagnosis of the original QR.
 
-## Resumen ejecutivo
+## Executive summary
 
-Revisión de los cambios locales sobre `e1792e83dbf0fdb42f65742fbc705dc8de906e25`
-en `fix/issue-620-serialization` y de la adaptación autorizada de oxidize-stats.
-Issue #620 confirmada OPEN en GitHub. Las fuentes revisadas coinciden con los
-hashes del informe de implementación. No recomiendo integrar todavía: el contrato
-se pierde en el consumidor de stats y varios controles no garantizan la
-procedencia que anuncian. No se han implementado correcciones.
+Review of the local changes over `e1792e83dbf0fdb42f65742fbc705dc8de906e25`
+in `fix/issue-620-serialization` and of the authorized oxidize-stats adaptation.
+Issue #620 confirmed OPEN on GitHub. The reviewed sources match the
+hashes of the implementation report. I do not recommend integrating yet: the contract
+is dropped in the stats consumer and several controls do not guarantee the
+provenance they advertise. No fixes have been implemented.
 
-Se repitieron 46 tests focalizados (6 Rust exportador, 28 Python gate, 8 Rust
-stats, 4 Python release), formato y Clippy del ejemplo con warnings denegados:
-todos pasan. Las equivalencias históricas y la evaluación completa del turno
-anterior conservan su evidencia; no se repitió el corpus durante el QR.
-Rust 2021, MSRV 1.88 en oxidizePdf; harnesses síncronos con serde/serde_json,
-Python 3.12 y stdlib. La compilación de stats usa el runner aislado del fix;
-no cambia el Cargo.toml ni Cargo.lock preexistentes del repositorio vecino.
+46 focused tests were repeated (6 Rust exporter, 28 Python gate, 8 Rust
+stats, 4 Python release), plus format and Clippy of the example with warnings denied:
+all pass. The historical equivalences and the full evaluation from the
+previous shift keep their evidence; the corpus was not re-run during the QR.
+Rust 2021, MSRV 1.88 in oxidizePdf; synchronous harnesses with serde/serde_json,
+Python 3.12 and stdlib. The stats compilation uses the fix's isolated runner;
+it does not change the neighboring repository's pre-existing Cargo.toml or Cargo.lock.
 
-## Hallazgos
+## Findings
 
-1. **Stats descarta el contrato al importar los resultados**:
-   `../oxidize-stats/benchmark/scripts/release_oracle.py:109` añade
-   `benchmark_contract`, pero `../oxidize-stats/src/db.rs:260` no lo declara en
-   `BenchmarkSummary`. Serde ignora ese campo; el worker (`src/benchmark_worker.rs:106`)
-   solo verifica el protocolo antiguo y la revisión. La persistencia
-   (`src/db.rs:518`) tampoco guarda el contrato y conserva la clave de conflicto
-   `(dataset_revision,library,version,protocol)`. Dos variantes con esa misma
-   clave pueden mezclarse o reemplazarse pese a tener serializaciones distintas.
-   Confirmado por inspección del productor, deserializador, validaciones y SQL;
-   no se escribió en ninguna base de datos. Corrección: hacer obligatorio el
-   contrato en el modelo de importación nuevo, validarlo en worker e importación
-   manual, persistir su identidad y usarla al comparar o resolver conflictos;
-   tratar los históricos sin contrato mediante una migración explícita.
+1. **Stats drops the contract when importing the results**:
+   `../oxidize-stats/benchmark/scripts/release_oracle.py:109` adds
+   `benchmark_contract`, but `../oxidize-stats/src/db.rs:260` does not declare it in
+   `BenchmarkSummary`. Serde ignores that field; the worker (`src/benchmark_worker.rs:106`)
+   only verifies the old protocol and revision. The persistence layer
+   (`src/db.rs:518`) also does not store the contract and keeps the conflict key
+   `(dataset_revision,library,version,protocol)`. Two variants with that same
+   key can be mixed or replaced despite having different serializations.
+   Confirmed by inspecting the producer, deserializer, validations and SQL;
+   nothing was written to any database. Fix: make the
+   contract mandatory in the new import model, validate it in the worker and manual
+   import, persist its identity and use it when comparing or resolving conflicts;
+   treat contract-less historical rows via an explicit migration.
 
-2. **Los scores no están vinculados a las predicciones/configuración evaluadas**:
-   `tools/benchmarks/omnidocbench_gate.py:545` carga cualquier `--scores` con las
-   páginas válidas. La comprobación de `:558` autentica por hash el YAML del
-   manifiesto de exportación, pero no que ese archivo ni esas predicciones se
-   usaran para obtener los scores. Reproducción: un archivo separado de scores
-   se acepta y se sella como `rust-split-whitespace-v1` sin aportar identidad
-   alguna de su ejecución evaluadora. Por tanto, emparejar accidentalmente los
-   scores de la variante preservada con un export normalizado elude la garantía
-   de incompatibilidad. El hueco de vinculación ya existía en el flujo anterior;
-   el nuevo campo de configuración no lo resuelve. Corrección: producir un
-   manifiesto de evaluación con hashes de entradas, YAML y salidas, y exigir
-   que coincida con el manifiesto de exportación antes de resumir/comparar.
+2. **The scores are not tied to the evaluated predictions/configuration**:
+   `tools/benchmarks/omnidocbench_gate.py:545` loads any `--scores` with the
+   valid pages. The check at `:558` authenticates the export-manifest YAML by
+   hash, but not that this file nor those predictions were the ones used to
+   obtain the scores. Reproduction: a separate scores file
+   is accepted and sealed as `rust-split-whitespace-v1` without providing any
+   identity of its evaluating run. Therefore, accidentally pairing the preserved
+   variant's scores with a normalized export evades the incompatibility
+   guarantee. The linkage gap already existed in the prior flow;
+   the new configuration field does not resolve it. Fix: produce an
+   evaluation manifest with hashes of inputs, YAML and outputs, and require
+   that it matches the export manifest before summarizing/comparing.
 
-3. **La sustitución de placeholders puede romper rutas válidas del YAML**:
-   `tools/benchmarks/omnidocbench_gate.py:528` sustituye `/predictions` después
-   de insertar la ruta del dataset. Si esta contiene, por ejemplo,
-   `/predictions-dataset/OmniDocBench.json`, la segunda sustitución modifica
-   también esa ruta ya insertada y genera comillas anidadas inválidas.
-   Reproducido con `yaml.safe_load` del entorno del evaluador: error de parseo
-   en la línea 12. El mismo patrón existe en
-   `../oxidize-stats/benchmark/scripts/release_oracle.py:98` desde antes del fix.
-   Corrección: construir la configuración como estructura YAML o usar sustitución
-   de tokens en una sola pasada que no examine los valores interpolados; añadir
-   el caso de un directorio de dataset que contenga `/predictions`.
+3. **Placeholder substitution can break valid YAML paths**:
+   `tools/benchmarks/omnidocbench_gate.py:528` substitutes `/predictions` after
+   inserting the dataset path. If the latter contains, for example,
+   `/predictions-dataset/OmniDocBench.json`, the second substitution also modifies
+   that already-inserted path and produces invalid nested quotes.
+   Reproduced with the evaluator environment's `yaml.safe_load`: parse error
+   on line 12. The same pattern exists in
+   `../oxidize-stats/benchmark/scripts/release_oracle.py:98` since before the fix.
+   Fix: build the configuration as a YAML structure or use a single-pass token
+   substitution that does not examine the interpolated values; add
+   the case of a dataset directory containing `/predictions`.
 
-4. **El manifiesto puede registrar un serializador distinto al usado por el harness**:
-   `tools/benchmarks/omnidocbench_gate.py:499` copia las fuentes, pero `:521`
-   calcula los hashes leyendo otra vez los archivos vivos después de ejecutar
-   Cargo. Una edición durante la compilación produce hashes del código nuevo
-   asociados a predicciones del anterior. Reproducción aislada con el proceso
-   Cargo simulado: el hash del bundle copiado empieza por `69381f20`, mientras
-   el manifiesto registra `4bfcc9fe` tras cambiar el serializador vivo. No se
-   modificaron fuentes de producción ni se presenta la simulación como una
-   compilación real. Corrección: calcular y conservar los hashes de los bytes
-   copiados al harness, dentro de su vida útil, y registrar esos valores;
-   aplicar la misma disciplina al fixture y a la configuración efectiva.
+4. **The manifest can record a serializer different from the one used by the harness**:
+   `tools/benchmarks/omnidocbench_gate.py:499` copies the sources, but `:521`
+   computes the hashes by re-reading the live files after running
+   Cargo. An edit during compilation produces hashes of the new code
+   associated with the previous one's predictions. Isolated reproduction with the
+   simulated Cargo process: the copied bundle's hash starts with `69381f20`, while
+   the manifest records `4bfcc9fe` after changing the live serializer. No
+   production sources were modified and the simulation is not presented as a
+   real compilation. Fix: compute and keep the hashes of the bytes
+   copied into the harness, within its lifetime, and record those values;
+   apply the same discipline to the fixture and to the effective configuration.
 
-5. **Se aceptan identidades con campos obligatorios vacíos**:
-   `tools/benchmarks/omnidocbench_gate.py:61` solo rechaza claves ausentes o
-   `None`. Dos resúmenes sellados con `exporter_sha256`, `source_lock_sha256`,
-   `rustc_version`, `cargo_version` y `evaluator_config_sha256` vacíos pasan
-   `compare_summaries` y producen un delta 0.0. Esto contradice la procedencia
-   obligatoria documentada, incluso sin modificar el sello después de generar
-   el resumen. Corrección: validar tipos, strings no vacíos y formato de hashes
-   SHA-256; reemplazar placeholders de tests por fixtures válidos y cubrir
-   campos vacíos en ambos lados.
+5. **Identities with empty required fields are accepted**:
+   `tools/benchmarks/omnidocbench_gate.py:61` only rejects missing keys or
+   `None`. Two summaries sealed with empty `exporter_sha256`, `source_lock_sha256`,
+   `rustc_version`, `cargo_version` and `evaluator_config_sha256` pass
+   `compare_summaries` and produce a delta 0.0. This contradicts the documented
+   mandatory provenance, even without modifying the seal after generating
+   the summary. Fix: validate types, non-empty strings and SHA-256 hash format;
+   replace test placeholders with valid fixtures and cover
+   empty fields on both sides.
 
-6. **Las pruebas del release no protegen la propagación del contrato al resumen**:
-   `../oxidize-stats/benchmark/scripts/test_release_oracle.py:75` comprueba el
-   manifiesto y que el hash de `summary.json` coincida, pero no su contenido
-   contractual. Al eliminar solo la asignación de `benchmark_contract` en una
-   copia del productor, los cuatro tests siguen pasando. Corrección: verificar
-   el objeto contractual completo del resumen, su coincidencia con el reporte
-   efectivo y el rechazo/persistencia en el consumidor real. Esa mutación debe
-   hacer fallar el test por ausencia del contrato, no por un hash alterado.
+6. **The release tests do not protect the contract's propagation to the summary**:
+   `../oxidize-stats/benchmark/scripts/test_release_oracle.py:75` checks the
+   manifest and that `summary.json`'s hash matches, but not its contractual
+   content. When only the `benchmark_contract` assignment is removed in a
+   copy of the producer, the four tests still pass. Fix: verify the summary's full
+   contractual object, its match with the effective report, and the rejection/persistence
+   in the real consumer. That mutation must
+   make the test fail on contract absence, not on an altered hash.
 
-7. **La prueba de conformidad pasa con todos los vectores eliminados**:
-   `oxidize-pdf-core/examples/support/omnidocbench_serialization.rs:55` acepta
-   `[]` y entra en un bucle vacío sin aserciones. Reproducción en un crate
-   aislado que copia el módulo: sus dos tests pasan con el fixture vacío.
-   La copia de stats tiene el mismo comportamiento. Corrección: validar que
-   existen los casos obligatorios y todos los separadores/controles negativos
-   del contrato, con IDs únicos, antes de recorrer los vectores; añadir la
-   comprobación de corpus vacío y de eliminación de un caso requerido.
+7. **The conformance test passes with all vectors removed**:
+   `oxidize-pdf-core/examples/support/omnidocbench_serialization.rs:55` accepts
+   `[]` and enters an empty loop with no assertions. Reproduction in an isolated
+   crate that copies the module: its two tests pass with the empty fixture.
+   The stats copy has the same behavior. Fix: validate that
+   the mandatory cases and all the contract's separators/negative controls
+   exist, with unique IDs, before walking the vectors; add the
+   check for an empty corpus and for removing a required case.
 
-## Calidad de Tests (Kripteia)
+## Test Quality (Kripteia)
 
-Salida real de `run-kripteia.sh rust` sobre tres fuentes únicas del alcance:
-**Overall Score: 98 | Tests: 12 | Files: 3**. El serializador idéntico de stats
-no se contabilizó dos veces. Puntuaciones por archivo: exportador 98,
-serializador 100, quality_oracle 97. Peores tests, con 90:
+Real output of `run-kripteia.sh rust` over three unique scope sources:
+**Overall Score: 98 | Tests: 12 | Files: 3**. The identical stats
+serializer was not counted twice. Per-file scores: exporter 98,
+serializer 100, quality_oracle 97. Worst tests, at 90:
 `effective_configuration_is_reportable`,
-`ground_truth_uses_reading_order_and_excludes_non_text_content` y
+`ground_truth_uses_reading_order_and_excludes_non_text_content` and
 `whitespace_normalization_is_deterministic`.
 
-Se descartan los avisos de «no llama código de producción» para los tests que
-sí invocan `extraction_config` o `normalize_text`. Los esperados literales son
-apropiados para un contrato de bytes; `.unwrap()` en estos tests conserva la
-información del error al provocar el panic. Los hallazgos 6 y 7 proceden de
-mutaciones reproducidas, aunque el analizador otorgue puntuaciones altas.
+The "does not call production code" warnings are dismissed for the tests that
+do invoke `extraction_config` or `normalize_text`. Literal expected values are
+appropriate for a byte contract; `.unwrap()` in these tests keeps the
+error information when triggering the panic. Findings 6 and 7 come from
+reproduced mutations, even though the analyzer gives high scores.
 
-Salida real para Python: **Overall Score: 100 | Tests: 0 | Files: 0**.
-Kripteia no reconoció estos tests unittest; ese 100 no es evidencia de cobertura
-Python. Se revisaron manualmente y se ejecutaron sus 32 tests.
+Real output for Python: **Overall Score: 100 | Tests: 0 | Files: 0**.
+Kripteia did not recognize these unittest tests; that 100 is not evidence of Python
+coverage. They were reviewed manually and their 32 tests were run.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security Analysis (Kripteia Security)
 
-Ambas ejecuciones, alcance Rust y Python, terminaron con
-**No security issues found.** No reportaron taint flows, secretos, unsafe/FFI
-ni funciones peligrosas. La revisión manual no encontró secretos ni nuevos
-bloques unsafe/FFI en el diff. Los subprocess usan listas de argumentos y la
-extracción del archivo Git usa `filter="data"`. Los defectos de procedencia e
-identidad descritos arriba siguen siendo relevantes aunque el escáner no los
-clasifique como vulnerabilidades.
+Both runs, Rust and Python scope, finished with
+**No security issues found.** They reported no taint flows, secrets, unsafe/FFI
+or dangerous functions. The manual review found no secrets and no new
+unsafe/FFI blocks in the diff. The subprocesses use argument lists and the
+Git archive extraction uses `filter="data"`. The provenance and
+identity defects described above remain relevant even though the scanner does not
+classify them as vulnerabilities.
 
-## Métricas
+## Metrics
 
-- Archivos inspeccionados: 28, incluidos contexto de consumo, manifiestos y docs;
-  inventario con hashes en `target/issue-620/qr/scope.json`.
-- Hallazgos totales: 7, todos vinculados al contrato/validación de #620.
-- Archivos de código de producción/tests modificados por el QR: 0.
-- Documentos de seguimiento escritos: este informe y TASKS.md.
-- Fuentes del fix: hashes comprobados sin cambios respecto de la validación.
-- Evidencia: `target/issue-620/qr/kripteia-{rust,python}.log`, logs de tests y
-  lint, `reproductions.json`, `path-collision.log`, `mutation-summary-contract.log`
-  y `empty-vectors.log`. Las mutaciones se hicieron únicamente en copias.
+- Files inspected: 28, including consumption context, manifests and docs;
+  inventory with hashes in `target/issue-620/qr/scope.json`.
+- Total findings: 7, all tied to #620's contract/validation.
+- Production/test code files modified by the QR: 0.
+- Tracking documents written: this report and TASKS.md.
+- Fix sources: hashes verified unchanged with respect to the validation.
+- Evidence: `target/issue-620/qr/kripteia-{rust,python}.log`, test and lint
+  logs, `reproductions.json`, `path-collision.log`, `mutation-summary-contract.log`
+  and `empty-vectors.log`. The mutations were done only in copies.

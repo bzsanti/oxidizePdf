@@ -1,21 +1,15 @@
 name: Docs hygiene
 
-# Enforces docs/reports/README.md as a machine check: content boundaries and artifact
-# size for a public repository. Checks changed files only, because the tree carries
-# historical violations that a rewrite was deliberately not attempted for.
+# Enforces docs/reports/README.md as a machine check. The scans are sub-second regex
+# passes over tracked text, so per-push enforcement lives in .githooks/pre-push (enable
+# per clone: git config core.hooksPath .githooks) and nothing here runs on pull_request:
+# a violation must die before the push, not cost runner minutes catching text that
+# should never have reached GitHub. This job is the backstop for pushes made from
+# clones that never opted in, so it runs weekly and on demand only.
 
 on:
-  pull_request:
-    paths:
-      - "docs/**"
-      - "scripts/check_docs_hygiene.py"
-      - "scripts/test_docs_hygiene.py"
-      - ".github/workflows/docs-hygiene.yml"
-  push:
-    branches: [develop]
-    paths:
-      - "docs/**"
-      - "scripts/check_docs_hygiene.py"
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
   workflow_dispatch:
 
 permissions:
@@ -23,10 +17,7 @@ permissions:
 
 jobs:
   hygiene:
-    name: No client data, no local paths, no bulk blobs
-    # Release branches re-send to main everything already checked on develop. Against a main
-    # base the diff is cumulative, so the prospective rules would report drops that predate them.
-    if: github.base_ref != 'main'
+    name: No client data, no local paths, no bulk blobs, English only
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,10 +31,19 @@ jobs:
       - name: Checker contract tests
         run: python3 -m unittest scripts.test_docs_hygiene -v
 
-      - name: Scan changed files
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.ref || 'develop' }}
+      - name: English-only scan (full tree)
+        run: python3 scripts/check_docs_hygiene.py HEAD --english
+
+      - name: Content-boundary scan (files changed in the last week)
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "$BASE_REF"
-          python3 scripts/check_docs_hygiene.py "origin/$BASE_REF"
+          # rev-list (commit graph), not @{7 days ago} (reflog): Actions checkouts have no reflog.
+          base=$(git rev-list -1 --before="7 days ago" HEAD)
+          mapfile -t files < <(
+            git diff --name-only --diff-filter=AM "$base" HEAD | sed '/^$/d'
+          )
+          if ((${#files[@]} > 0)); then
+            python3 scripts/check_docs_hygiene.py "$base" "${files[@]}"
+          else
+            echo "no files changed in the last week"
+          fi

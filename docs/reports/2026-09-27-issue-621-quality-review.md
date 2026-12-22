@@ -1,6 +1,6 @@
 # Issue #621 — pre-PR quality review
 
-## Resumen ejecutivo
+## Executive summary
 
 Reviewed the new tagged projection module, its integration into incremental page
 mutations, zero-offset reader diagnostics and 14 synthetic regressions against
@@ -9,7 +9,7 @@ used. The change preserves the source byte prefix, page/content object identitie
 and existing permission/publication boundaries. No public API or version change.
 Review completed locally before opening the implementation PR.
 
-## Contratos y evidencia
+## Contracts and evidence
 
 | Contract | Boundary and counterexample | Evidence |
 |---|---|---|
@@ -25,7 +25,7 @@ external CLI test remains ignored); 6791 library tests pass, 3 ignored. Formatti
 and diff checks pass. All-target Clippy was run with warnings denied; final log
 is recorded in the validation evidence. No benchmark baseline was updated.
 
-## Hallazgos
+## Findings
 
 No unresolved findings in the final scope. During implementation, bounded dense
 ParentTree allocation and root-edge-specific recovery were added to avoid large
@@ -34,7 +34,7 @@ Final projection writes use sorted object IDs for reproducible object order.
 The source PDF from the issue is unavailable: behavior is demonstrated with
 independently assembled synthetic fixtures, not asserted for that private file.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
 Overall Score: 94 | Tests: 117 | Files: 3.
 New integration file: 14 tests, score 89. Reader: 93/95; reorder: 10/97.
@@ -44,7 +44,7 @@ content extraction, IDTree assertions, page order, prefix identity and tagged
 validation. Initial RED contains four intended failures and one passing atomicity
 control. Tests do not reuse the projection implementation to derive expectations.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
 Required scan completed: "No security issues found." Manual review covers input
 bounds, ownership, parse failures, permission ordering and filesystem staging.
@@ -53,7 +53,7 @@ of user content. Existing publication uses source snapshots and stages all parts
 the patch does not change its rollback protocol. Recovered xref objects remain
 visible in mutation reports, and recovery cannot excuse unrelated graph edges.
 
-## Métricas
+## Metrics
 
 - Changed code/test files reviewed: 5; unchanged semantic publication and tagged
   validator consumers were also traced.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Benchmark de rendimiento del parser de oxidize-pdf
-Script único y consolidado para medir parsing de PDFs reales
+Performance benchmark for the oxidize-pdf parser
+Single consolidated script to measure parsing of real PDFs
 """
 
 import subprocess
@@ -15,11 +15,11 @@ from collections import defaultdict
 import statistics
 
 def get_pdf_info(pdf_path):
-    """Obtener información básica del PDF"""
+    """Get basic PDF information"""
     try:
         size = os.path.getsize(pdf_path)
         
-        # Categorías por tamaño
+        # Size categories
         if size < 100_000:  # < 100KB
             category = "small"
         elif size < 1_000_000:  # < 1MB
@@ -30,13 +30,13 @@ def get_pdf_info(pdf_path):
         return {
             'size': size,
             'category': category,
-            'pages': 1  # Asumimos 1 página por defecto
+            'pages': 1  # We assume 1 page by default
         }
     except:
         return None
 
 def parse_pdf(pdf_path, binary_path):
-    """Parsear un PDF y medir tiempo"""
+    """Parse a PDF and measure the time"""
     start_time = time.perf_counter()
     
     try:
@@ -76,32 +76,32 @@ def main():
     print("🔍 oxidize-pdf Parser Benchmark")
     print("=" * 40)
     
-    # Verificar binary
+    # Verify the binary
     binary_path = "./target/release/oxidizepdf"
     if not os.path.exists(binary_path):
-        print(f"❌ Error: Binary no encontrado en {binary_path}")
-        print("   Ejecuta: cargo build --release")
+        print(f"❌ Error: Binary not found at {binary_path}")
+        print("   Run: cargo build --release")
         return 1
     
-    # Encontrar PDFs
+    # Find PDFs
     fixtures_path = Path("tests/fixtures")
     if not fixtures_path.exists():
         fixtures_path = Path("/Users/santifdezmunoz/Documents/repos/BelowZero/oxidize-pdf-render/tests/fixtures")
     
     if not fixtures_path.exists():
-        print("❌ Error: No se encontró el directorio de fixtures")
+        print("❌ Error: fixtures directory not found")
         return 1
     
     pdf_files = list(fixtures_path.glob("*.pdf"))
     if not pdf_files:
-        print("❌ Error: No se encontraron PDFs en fixtures")
+        print("❌ Error: No PDFs found in fixtures")
         return 1
     
-    print(f"📁 Encontrados {len(pdf_files)} PDFs para analizar")
+    print(f"📁 Found {len(pdf_files)} PDFs to analyze")
     print()
     
-    # Obtener información de PDFs
-    print("📊 Analizando PDFs...")
+    # Get PDF information
+    print("📊 Analyzing PDFs...")
     pdf_info = {}
     categories = defaultdict(list)
     total_size = 0
@@ -113,15 +113,15 @@ def main():
             categories[info['category']].append(pdf_path)
             total_size += info['size']
     
-    print(f"   Total: {len(pdf_info)} PDFs válidos")
-    print(f"   Tamaño: {total_size / (1024*1024):.1f} MB")
+    print(f"   Total: {len(pdf_info)} valid PDFs")
+    print(f"   Size: {total_size / (1024*1024):.1f} MB")
     for category, pdfs in categories.items():
         avg_size = sum(pdf_info[p]['size'] for p in pdfs) / len(pdfs) / 1024
         print(f"   {category}: {len(pdfs)} PDFs (avg: {avg_size:.1f} KB)")
     print()
     
-    # Ejecutar parsing
-    print("⚡ Ejecutando benchmark...")
+    # Run parsing
+    print("⚡ Running benchmark...")
     results = []
     
     start_total = time.perf_counter()
@@ -137,16 +137,16 @@ def main():
     end_total = time.perf_counter()
     total_time = end_total - start_total
     
-    print(f"   ✅ Completado en {total_time:.2f} segundos")
+    print(f"   ✅ Completed in {total_time:.2f} seconds")
     print()
     
-    # Análisis de resultados
+    # Results analysis
     successful = [r for r in results if r['success']]
     failed = [r for r in results if not r['success']]
     
-    print("📈 RESULTADOS")
+    print("📈 RESULTS")
     print("=" * 30)
-    print(f"✅ Exitosos: {len(successful)}/{len(results)} ({len(successful)/len(results)*100:.1f}%)")
+    print(f"✅ Successful: {len(successful)}/{len(results)} ({len(successful)/len(results)*100:.1f}%)")
     
     if successful:
         parse_times = [r['parse_time'] for r in successful]
@@ -160,16 +160,16 @@ def main():
         pdfs_per_second = len(successful) / total_parse_time
         
         print()
-        print("🎯 RENDIMIENTO:")
-        print(f"   PDFs/segundo: {pdfs_per_second:.1f}")
-        print(f"   Tiempo avg:   {avg_time*1000:.1f}ms")
-        print(f"   Tiempo P50:   {median_time*1000:.1f}ms")
-        print(f"   Tiempo P95:   {p95_time*1000:.1f}ms")
-        print(f"   Tiempo P99:   {p99_time*1000:.1f}ms")
+        print("🎯 PERFORMANCE:")
+        print(f"   PDFs/second: {pdfs_per_second:.1f}")
+        print(f"   Avg time:    {avg_time*1000:.1f}ms")
+        print(f"   P50 time:    {median_time*1000:.1f}ms")
+        print(f"   P95 time:    {p95_time*1000:.1f}ms")
+        print(f"   P99 time:    {p99_time*1000:.1f}ms")
         print()
         
-        # Por categoría
-        print("📊 POR TAMAÑO:")
+        # By category
+        print("📊 BY SIZE:")
         for category in ['small', 'medium', 'large']:
             cat_results = [r for r in successful if r['category'] == category]
             if cat_results:
@@ -178,11 +178,11 @@ def main():
                 cat_pdfs_per_sec = len(cat_results) / cat_total_time
                 cat_avg_time = statistics.mean(cat_times)
                 
-                print(f"   {category.upper()}: {cat_pdfs_per_sec:.1f} PDFs/seg ({cat_avg_time*1000:.1f}ms avg)")
+                print(f"   {category.upper()}: {cat_pdfs_per_sec:.1f} PDFs/sec ({cat_avg_time*1000:.1f}ms avg)")
     
     if failed:
         print()
-        print("❌ ERRORES:")
+        print("❌ ERRORS:")
         error_types = defaultdict(int)
         for result in failed:
             error = result.get('error', 'Unknown')
@@ -198,7 +198,7 @@ def main():
         for error_type, count in error_types.items():
             print(f"   {error_type}: {count}")
     
-    # Guardar resultados
+    # Save results
     output = {
         'timestamp': time.time(),
         'summary': {
@@ -215,7 +215,7 @@ def main():
         json.dump(output, f, indent=2)
     
     print()
-    print("💾 Resultados guardados en: tools/benchmarks/parser_results.json")
+    print("💾 Results saved to: tools/benchmarks/parser_results.json")
     
     return 0
 

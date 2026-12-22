@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Convierte ISO_REQUIREMENTS_MASTER.json a ISO_COMPLIANCE_MATRIX.toml
-Matriz INMUTABLE - solo definiciones, sin estado de verificación.
+Converts ISO_REQUIREMENTS_MASTER.json to ISO_COMPLIANCE_MATRIX.toml
+IMMUTABLE matrix - definitions only, no verification state.
 """
 
 import json
@@ -11,26 +11,26 @@ from datetime import datetime
 import sys
 
 def load_json_requirements(json_path):
-    """Carga el archivo JSON master"""
-    print(f"Cargando {json_path}...")
+    """Load the master JSON file"""
+    print(f"Loading {json_path}...")
     with open(json_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
     
-    print(f"Total requisitos: {data['metadata']['total_requirements']}")
+    print(f"Total requirements: {data['metadata']['total_requirements']}")
     return data
 
 def convert_section_to_toml(section_name, section_data, toml_data):
-    """Convierte una sección del JSON a formato TOML"""
+    """Convert one JSON section to TOML format"""
     section_key = section_name.replace('section_', 'section_')
     
-    # Extraer información de la sección
+    # Extract the section information
     section_info = {
         'name': section_name.split('_')[2].title() if len(section_name.split('_')) > 2 else 'Unknown',
         'iso_section': section_name.split('_')[1] if len(section_name.split('_')) > 1 else 'Unknown',
         'total_requirements': len(section_data)
     }
     
-    # Mapear nombres de secciones más descriptivos
+    # Map more descriptive section names
     section_names = {
         'syntax': 'Document Syntax',
         'graphics': 'Graphics', 
@@ -47,30 +47,30 @@ def convert_section_to_toml(section_name, section_data, toml_data):
     
     toml_data[section_key] = section_info
     
-    # Convertir requisitos
+    # Convert requirements
     requirements = []
     for req in section_data:
         requirement = {
             'id': req['id'],
-            'name': f"Requirement {req['id']}",  # Nombre básico
+            'name': f"Requirement {req['id']}",  # Basic name
             'description': req['text'][:200] + '...' if len(req['text']) > 200 else req['text'],
             'iso_reference': f"Page {req['page']}, Section {req['id']}",
             'requirement_type': req['requirement_type'],
             'page': req['page'],
-            'original_text': req['text']  # Texto completo original
+            'original_text': req['text']  # Full original text
         }
         
-        # Limpiar caracteres problemáticos para TOML
+        # Clean problematic characters for TOML
         requirement['description'] = requirement['description'].replace('\n', ' ').replace('\r', '')
         requirement['original_text'] = requirement['original_text'].replace('\n', ' ').replace('\r', '')
         
         requirements.append(requirement)
     
     toml_data[section_key]['requirements'] = requirements
-    print(f"  Sección {section_key}: {len(requirements)} requisitos")
+    print(f"  Section {section_key}: {len(requirements)} requirements")
 
 def create_compliance_matrix_toml(json_data):
-    """Crea la estructura TOML de la matriz de cumplimiento"""
+    """Create the compliance matrix TOML structure"""
     toml_data = {
         'metadata': {
             'version': datetime.now().strftime('%Y-%m-%d'),
@@ -79,17 +79,17 @@ def create_compliance_matrix_toml(json_data):
             'methodology': 'docs/ISO_TESTING_METHODOLOGY.md',
             'source_file': 'ISO_REQUIREMENTS_MASTER.json',
             'extraction_date': json_data['metadata']['extraction_date'],
-            'immutable': True,  # Marca este archivo como inmutable
-            'note': 'Este archivo NO debe modificarse. El estado de verificación va en ISO_VERIFICATION_STATUS.toml'
+            'immutable': True,  # Marks this file as immutable
+            'note': 'This file must NOT be modified. Verification state lives in ISO_VERIFICATION_STATUS.toml'
         }
     }
     
-    # Convertir secciones
-    print("\nConvirtiendo secciones:")
+    # Convert sections
+    print("\nConverting sections:")
     for section_name, section_data in json_data['sections'].items():
         convert_section_to_toml(section_name, section_data, toml_data)
     
-    # Agregar resumen overall
+    # Add overall summary
     toml_data['overall_summary'] = {
         'total_sections': len(json_data['sections']),
         'total_requirements': json_data['metadata']['total_requirements'],
@@ -97,7 +97,7 @@ def create_compliance_matrix_toml(json_data):
         'by_section': json_data['summary']['by_section']
     }
     
-    # Herramientas de validación
+    # Validation tools
     toml_data['validation_tools'] = {
         'external_validators': ['qpdf', 'verapdf', 'pdftk'],
         'internal_parser': True,
@@ -108,54 +108,54 @@ def create_compliance_matrix_toml(json_data):
     return toml_data
 
 def save_toml_file(toml_data, output_path):
-    """Guarda el archivo TOML"""
-    print(f"\nGuardando {output_path}...")
+    """Save the TOML file"""
+    print(f"\nSaving {output_path}...")
     
-    # Crear directorio si no existe
+    # Create directory if it does not exist
     output_path.parent.mkdir(parents=True, exist_ok=True)
     
     with open(output_path, 'w', encoding='utf-8') as f:
-        # Escribir metadata al principio
+        # Write metadata at the top
         f.write("# ISO 32000-1:2008 Compliance Matrix\n")
-        f.write("# ARCHIVO INMUTABLE - NO MODIFICAR\n")
-        f.write("# El estado de verificación va en ISO_VERIFICATION_STATUS.toml\n")
-        f.write(f"# Generado: {datetime.now().isoformat()}\n\n")
+        f.write("# IMMUTABLE FILE - DO NOT MODIFY\n")
+        f.write("# Verification state lives in ISO_VERIFICATION_STATUS.toml\n")
+        f.write(f"# Generated: {datetime.now().isoformat()}\n\n")
         
         toml.dump(toml_data, f)
     
-    print(f"✓ Archivo guardado: {output_path}")
+    print(f"✓ File saved: {output_path}")
 
 def main():
-    # Rutas de archivos
+    # File paths
     script_dir = Path(__file__).parent
     project_root = script_dir.parent
     json_path = project_root / "ISO_REQUIREMENTS_MASTER.json"
     toml_path = project_root / "ISO_COMPLIANCE_MATRIX.toml"
     
-    print("=== Conversión JSON a TOML para Matriz ISO ===")
+    print("=== JSON to TOML Conversion for the ISO Matrix ===")
     print(f"Input: {json_path}")
     print(f"Output: {toml_path}")
     
     if not json_path.exists():
-        print(f"ERROR: No se encuentra {json_path}")
+        print(f"ERROR: {json_path} not found")
         sys.exit(1)
     
-    # Cargar JSON
+    # Load JSON
     json_data = load_json_requirements(json_path)
     
-    # Convertir a TOML
-    print("\nConvirtiendo estructura JSON a TOML...")
+    # Convert to TOML
+    print("\nConverting JSON structure to TOML...")
     toml_data = create_compliance_matrix_toml(json_data)
     
-    # Guardar TOML
+    # Save TOML
     save_toml_file(toml_data, toml_path)
     
-    print(f"\n✓ Conversión completada")
-    print(f"✓ Matriz inmutable creada: {toml_path}")
-    print(f"✓ Total requisitos: {toml_data['metadata']['total_features']}")
-    print(f"✓ Total secciones: {toml_data['overall_summary']['total_sections']}")
+    print(f"\n✓ Conversion completed")
+    print(f"✓ Immutable matrix created: {toml_path}")
+    print(f"✓ Total requirements: {toml_data['metadata']['total_features']}")
+    print(f"✓ Total sections: {toml_data['overall_summary']['total_sections']}")
     
-    print("\nPróximo paso: Crear ISO_VERIFICATION_STATUS.toml con todos los requisitos en nivel 0")
+    print("\nNext step: Create ISO_VERIFICATION_STATUS.toml with all requirements at level 0")
 
 if __name__ == '__main__':
     main()

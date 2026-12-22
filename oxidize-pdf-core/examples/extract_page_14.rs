@@ -4,75 +4,72 @@ use std::path::Path;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pdf_path = "test-pdfs/Cold_Email_Hacks.pdf";
 
-    // Verificar que el PDF existe
+    // Check that the PDF exists
     if !Path::new(pdf_path).exists() {
         println!("❌ PDF not found: {}", pdf_path);
         return Ok(());
     }
 
-    println!("📄 Extrayendo texto de la página 14 del PDF Cold_Email_Hacks.pdf");
+    println!("📄 Extracting text from page 14 of the PDF Cold_Email_Hacks.pdf");
     println!("================================================================");
 
-    // Abrir el PDF
+    // Open the PDF
     let reader = PdfReader::open(pdf_path)?;
     let document = PdfDocument::new(reader);
 
-    // Verificar el número total de páginas
+    // Check the total number of pages
     let total_pages = document.page_count()?;
-    println!("📊 Total de páginas en el documento: {}", total_pages);
+    println!("📊 Total pages in the document: {}", total_pages);
 
     if total_pages < 14 {
         println!(
-            "❌ El documento solo tiene {} páginas. No se puede extraer la página 14.",
+            "❌ The document only has {} pages. Cannot extract page 14.",
             total_pages
         );
         return Ok(());
     }
 
-    // Extraer texto de página 14 (índice 13, ya que comienza desde 0)
-    println!("\n🔍 Extrayendo texto de la página 14...");
+    // Extract text from page 14 (index 13, since counting starts at 0)
+    println!("\n🔍 Extracting text from page 14...");
     match document.extract_text_from_page(13) {
         Ok(page_text) => {
             let text = &page_text.text;
 
             if text.trim().is_empty() {
-                println!("⚠️  La página 14 parece estar vacía o no contiene texto extraíble.");
+                println!("⚠️  Page 14 appears to be empty or contains no extractable text.");
             } else {
-                println!("\n📄 TEXTO DE LA PÁGINA 14:");
+                println!("\n📄 TEXT OF PAGE 14:");
                 println!("========================");
                 println!("{}", text);
                 println!("========================");
 
-                // Estadísticas
+                // Statistics
                 let trimmed_text = text.trim();
-                println!("\n📊 Estadísticas del texto extraído:");
-                println!("   • Caracteres totales: {}", text.len());
+                println!("\n📊 Statistics for the extracted text:");
+                println!("   • Total characters: {}", text.len());
                 println!(
-                    "   • Caracteres (sin espacios en blanco): {}",
+                    "   • Characters (excluding whitespace): {}",
                     trimmed_text.len()
                 );
-                println!("   • Palabras: {}", trimmed_text.split_whitespace().count());
-                println!("   • Líneas: {}", trimmed_text.lines().count());
+                println!("   • Words: {}", trimmed_text.split_whitespace().count());
+                println!("   • Lines: {}", trimmed_text.lines().count());
                 println!(
-                    "   • Líneas no vacías: {}",
+                    "   • Non-empty lines: {}",
                     trimmed_text
                         .lines()
                         .filter(|line| !line.trim().is_empty())
                         .count()
                 );
 
-                // Fragmentos de texto si están disponibles
+                // Text fragments if available
                 if !page_text.fragments.is_empty() {
-                    println!("\n📝 Información adicional:");
-                    println!(
-                        "   • Fragmentos de texto encontrados: {}",
-                        page_text.fragments.len()
-                    );
+                    println!("\n📝 Additional information:");
+                    println!("   • Text fragments found: {}", page_text.fragments.len());
 
-                    // Mostrar algunos fragmentos como ejemplo
+                    // Show a few fragments as an example
                     for (i, fragment) in page_text.fragments.iter().take(5).enumerate() {
                         println!(
-                            "   Fragment {}: '{}' en posición ({:.1}, {:.1})",
+                            "   Fragment {}: '{}' at position ({:.1}, {:.1})",
                             i + 1,
                             fragment.text.trim(),
                             fragment.x,
@@ -81,21 +78,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
 
                     if page_text.fragments.len() > 5 {
-                        println!("   ... y {} fragmentos más", page_text.fragments.len() - 5);
+                        println!(
+                            "   ... and {} more fragments",
+                            page_text.fragments.len() - 5
+                        );
                     }
                 }
             }
         }
         Err(e) => {
-            println!("❌ Error al extraer texto de la página 14: {}", e);
-            println!("💡 Esto puede deberse a:");
-            println!("   - Contenido encriptado o protegido");
-            println!("   - Formato de texto no estándar");
-            println!("   - Imágenes escaneadas que requieren OCR");
+            println!("❌ Error extracting text from page 14: {}", e);
+            println!("💡 This may be due to:");
+            println!("   - Encrypted or protected content");
+            println!("   - Non-standard text formatting");
+            println!("   - Scanned images that require OCR");
             return Err(e.into());
         }
     }
 
-    println!("\n✅ Extracción completada exitosamente!");
+    println!("\n✅ Extraction completed successfully!");
     Ok(())
 }

@@ -1,105 +1,106 @@
-# Revisión #668 sobre las contribuciones integradas
+# #668 review over the integrated contributions
 
-## Resumen ejecutivo
+## Executive summary
 
-Rama `fix/issue-668-simple-encodings` del repositorio actual, base develop
-`4a2c38a8c9b4e0629a9027b3ba6e89c1d85b3b3a`. Cambio independiente de #667/#669.
-Cinco tablas PDF centralizadas: Standard, WinAnsi, MacExpert, Symbol y
-ZapfDingbats. La función MacRoman de Omer es idéntica byte a byte a HEAD;
-el algoritmo de tracking y los codecs de sistema operativo no cambian.
-La revisión del corpus detectó y corrigió una ampliación indebida de la política
-de recuperación. No quedan hallazgos confirmados sin resolver en este diff.
+Branch `fix/issue-668-simple-encodings` of the current repository, base develop
+`4a2c38a8c9b4e0629a9027b3ba6e89c1d85b3b3a`. Change independent of #667/#669.
+Five centralized PDF tables: Standard, WinAnsi, MacExpert, Symbol and
+ZapfDingbats. Omer's MacRoman function is identical byte for byte to HEAD;
+the tracking algorithm and the operating-system codecs do not change.
+The corpus review detected and corrected an undue widening of the recovery
+policy. No confirmed unresolved findings remain in this diff.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-- Oráculos independientes congelados: seis tablas de 256 posiciones (MacRoman
-  como regresión). Las cinco corregidas suman 915 asignaciones y 365 posiciones
-  indefinidas. Reemplazo U+FFFD, vecinos intactos, PUA/secuencias y política de
-  NBSP/soft-hyphen explícita; no normalización de expectativas al producto.
-- RED ejecutado: 13 PASS/14 FAIL en 27 contratos; GREEN inicial: 27/27 más 46 regresiones
-  de #523/#648/#649/#662/#663. Doce Standard14 latinas en ambos modos; las 165
-  entradas MacExpert usan un Type1C real y redistribuible, no solo un nombre.
-- Selección incorporada: solo Type1 apropiada, sin programa incrustado ni
-  codificación explícita; prefijos de subconjunto válidos. Controls de nombres,
-  subtipos, Differences y ToUnicode. La exclusión de programas incrustados se
-  comprobó por inspección; no acredita su codificación intrínseca. Las 188 reasignaciones
-  de nombres Zapf se verifican por API pública.
-- Métricas: se conservan códigos de origen y anchuras AFM. La prueba de origen
-  del glifo siguiente detecta la pérdida de anchura por marcadores incorporados.
-- Mutaciones ejecutadas en esta rama: selección incorporada desactivada,
-  Differences desconocido devuelve el código base y marcador AFM Symbol ignorado.
-  Las tres fallan por aserción; restauración verificada y 28 contratos/regresiones
-  pasan después. No se presentan mutaciones históricas como nuevas ejecuciones.
-- Biblioteca: 6776 PASS, cero fallos, tres omitidas previas. Configuración mínima:
-  29/29 tras la corrección; unstable-spi + semantic: 29 contratos + 14 tests SPI. Clippy focalizado,
-  formato completo y diff-check pasan.
+- Frozen independent oracles: six tables of 256 positions (MacRoman
+  as regression). The five corrected sum 915 assignments and 365 undefined positions.
+  U+FFFD replacement, intact neighbors, PUA/sequences and an explicit
+  NBSP/soft-hyphen policy; no normalization of expectations toward the product.
+- RED executed: 13 PASS/14 FAIL in 27 contracts; initial GREEN: 27/27 plus 46 regressions
+  of #523/#648/#649/#662/#663. Twelve Latin Standard14 in both modes; the 165
+  MacExpert entries use a real, redistributable Type1C, not just a name.
+- Embedded selection: only appropriate Type1, with no embedded program nor
+  explicit encoding; valid subset prefixes. Controls of names, subtypes,
+  Differences and ToUnicode. The exclusion of embedded programs was
+  checked by inspection; it does not certify their intrinsic encoding. The 188 Zapf name
+  reassignments are verified through the public API.
+- Metrics: source codes and AFM widths are kept. The next glyph's source
+  test detects the width loss from embedded markers.
+- Mutations executed on this branch: embedded selection disabled,
+  unknown Differences returns the base code and the Symbol AFM marker ignored.
+  All three fail by assertion; restoration verified and 28 contracts/regressions
+  pass afterwards. Historical mutations are not presented as new executions.
+- Library: 6776 PASS, zero failures, three prior skipped. Minimal configuration:
+  29/29 after the correction; unstable-spi + semantic: 29 contracts + 14 SPI tests. Focal Clippy,
+  full format and diff-check pass.
 
-## Hallazgos
+## Findings
 
-1. **Recuperación personalizada demasiado amplia (corregido)**: el reemplazo
-   incondicional de Differences desconocido eliminaba texto Type3 y de fuentes
-   con codificación intrínseca desconocida. MuPDF 1.26.10 confirmó el texto
-   recuperado antes del cambio. Dos pruebas públicas fallaron por aserción antes
-   de acotar U+FFFD a codificaciones conocidas fuera de Type3; pasan las 29
-   finales y 46 regresiones. La mutación del fallback conocido vuelve a fallar
-   por aserción. Se preserva recuperación histórica, sin declararla normativa.
+1. **Custom recovery too wide (corrected)**: the unconditional
+   replacement of unknown Differences removed Type3 text and text from fonts
+   with unknown intrinsic encoding. MuPDF 1.26.10 confirmed the recovered
+   text before the change. Two public tests failed by assertion before
+   bounding U+FFFD to known encodings outside Type3; the final 29
+   and the 46 regressions pass. The known-fallback mutation fails
+   by assertion again. The historical recovery is preserved, without declaring it
+   normative.
 
-Se verificaron selección,
-precedencias, pérdida de glifo por Differences desconocido y consumo de encoding
-por las métricas. Los problemas corregidos en el candidato histórico tienen aquí
-RED/GREEN o mutaciones discriminantes. La cobertura intrínseca completa de fuentes
-incrustadas y las demás familias de #666 siguen fuera de este cierre parcial.
+Selection, precedences, glyph loss through unknown
+Differences and encoding consumption by the metrics were verified. The
+problems corrected in the historical candidate have RED/GREEN or discriminating
+mutations here. The complete intrinsic coverage of embedded fonts and the other
+families of #666 remain outside this partial closure.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-97/100, 92 tests, seis archivos detectados por el analizador. Se proporcionaron
-cuatro archivos de producto y tres de tests; el módulo de datos no cuenta como
-archivo con tests. Los helpers ensamblan PDFs y llaman las APIs públicas reales.
-Las constantes y los unwrap en tests fueron inspeccionados: son oráculos externos
-y fallos explícitos, no sustitutos del código de producción.
+97/100, 92 tests, six files detected by the analyzer. Four product files and
+three test files were provided; the data module does not count as a file
+with tests. The helpers assemble PDFs and call the real public APIs. The
+constants and the unwraps in tests were inspected: they are external oracles
+and explicit failures, not substitutes for production code.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Resultado real: `No security issues found.` Sin dependencias, unsafe ni FFI
-nuevos. Indexación por u8 en arrays de longitud 256; resolución Zapf sobre datos
-estáticos y salida Unicode acotada por la entrada. Las tablas evitan Strings
-temporales por byte; Differences conserva su resolución existente.
+Real result: `No security issues found.` No new dependencies, unsafe or FFI.
+Indexing by u8 into length-256 arrays; Zapf resolution over static data and a
+Unicode output bounded by the input. The tables avoid temporary Strings per
+byte; Differences keeps its existing resolution.
 
-## Métricas
+## Metrics
 
-- Archivos principales inspeccionados: 7.
-- Hallazgos confirmados: 1, corregido y verificado.
-- Archivos de producto modificados por la corrección posterior: 1.
-- Pendientes: CI remota e integración.
-- Evidencia y hashes: `2026-10-01-issue-668-develop-evidence/`.
+- Main files inspected: 7.
+- Confirmed findings: 1, corrected and verified.
+- Product files modified by the later correction: 1.
+- Pending: remote CI and integration.
+- Evidence and hashes: `2026-10-01-issue-668-develop-evidence/`.
 
-Skill: [quality-review](/home/santi/.codex/skills/quality-review/SKILL.md).
+Skill: quality-review.
 
-## Diagnóstico del corpus y validación final
+## Corpus diagnosis and final validation
 
-La primera ejecución aprobó los umbrales históricos pero perdió cuatro PDFs
-comparables (1058 → 1054). Se investigó antes de publicar: pdfium_type3,
-poppler_type3 y los dos pdf-signature-sample-2sigs usan nombres personalizados
-(`/mya`, `/achar`, `/a65`). La misma política afectaba mapas de dos documentos
-grandes. Las expectativas normativas de las cinco tablas permanecen intactas.
+The first run passed the historical thresholds but lost four comparable PDFs
+(1058 → 1054). It was investigated before publishing: pdfium_type3,
+poppler_type3 and the two pdf-signature-sample-2sigs use custom names
+(`/mya`, `/achar`, `/a65`). The same policy affected the maps of two large
+documents. The normative expectations of the five tables remain intact.
 
-Tras acotar la política pasan 72/72 pruebas (34 de fusiones y 38 de orden,
-estando estas últimas instrumentadas con una línea diagnóstica por documento).
-Se recuperan los cuatro PDFs y los mapas; 1058 comparados, 744 omitidos y
-594837 palabras de referencia en ambos modos. Orden plano: 110427/594837
-(0.185642), frente a 110433/594837 de la base; reading-order: 94887/594837
-(0.159518), frente a 94893. Transposiciones idénticas: 97716/82176. Fusiones:
-278/211815, 1695 comparados y 107 omitidos, igual que la base. Sin recalibración.
+After bounding the policy, 72/72 tests pass (34 merges and 38 order,
+the latter instrumented with one diagnostic line per document).
+The four PDFs and the maps are recovered; 1058 compared, 744 skipped and
+594837 reference words in both modes. Flat order: 110427/594837
+(0.185642), versus the base's 110433/594837; reading-order: 94887/594837
+(0.159518), versus 94893. Identical transpositions: 97716/82176. Merges:
+278/211815, 1695 compared and 107 skipped, same as the base. No recalibration.
 
-Los cambios residuales incluyen letras griegas de Symbol, confirmadas por MuPDF,
-y fragmentos de PDFs corruptos (`tjet`, `tdatene`); los avisos de MuPDF se
-conservan y no se presenta esa recuperación como un oráculo exacto. La cobertura
-alfabética de fusiones pasa de 0.9732 a 0.9731; no se oculta esa diferencia.
-`corpus-diagnosis.json` registra los 16 documentos afectados inicialmente y
-sus cambios finales. Tres líneas diagnósticas se intercalaron con stderr y se
-excluyeron del análisis JSON, sin afectar métricas ni los 16 casos investigados.
+The residual changes include Greek letters of Symbol, confirmed by MuPDF,
+and fragments of corrupt PDFs (`tjet`, `tdatene`); the MuPDF warnings are
+kept and that recovery is not presented as an exact oracle. The merge
+alphabetical coverage goes from 0.9732 to 0.9731; that difference is not hidden.
+`corpus-diagnosis.json` records the 16 initially affected documents and their
+final changes. Three diagnostic lines were interleaved with stderr and
+excluded from the JSON analysis, without affecting metrics nor the 16 investigated cases.
 
-Código final: hashes en `source.json`; MacRoman idéntico a develop. Biblioteca
-6776/0/3, configuración mínima 29/29, SPI 43/43, regresiones 75/75 y Clippy
-pasan tras la corrección. MuPDF es una dependencia externa de validación fijada,
-instalada bajo target; no añade dependencias C/FFI al producto.
+Final code: hashes in `source.json`; MacRoman identical to develop. Library
+6776/0/3, minimal configuration 29/29, SPI 43/43, regressions 75/75 and Clippy
+pass after the correction. MuPDF is a pinned external validation dependency,
+installed under target; it adds no C/FFI dependencies to the product.

@@ -1,110 +1,110 @@
-# #666 — Type1 intrínseca y trazabilidad de la matriz
+# #666 — Type1 intrinsic encoding and matrix traceability
 
-## Resumen ejecutivo
+## Executive summary
 
-Incremento de baterías sobre producto idéntico a develop
+Batteries increment over product identical to develop
 `d33e7f94b6053e26f29b0523a52b87b08013babb`; checkout
-`a9c47deec7f805e73533032b9d26c7f7f4c95708`, con WIP previo preservado.
-No hay cambios en código de producto ni dependencias Cargo. #662/#663 quedan
-abiertas para que oshtivi ejecute sus cierres, por instrucción del usuario.
+`a9c47deec7f805e73533032b9d26c7f7f4c95708`, with the previous WIP preserved.
+No changes to product code or Cargo dependencies. #662/#663 stay
+open so oshtivi executes their closures, per user instruction.
 
-Se añaden diez contratos Rust y 16 PDFs con programas originales Type1/PFB y
-Type1C, completos y subconjuntos. Los programas tienen .notdef, space, A/B y,
-solo en la versión completa, C. A y B tienen contornos diferentes y anchuras
-400/700. La codificación intrínseca asigna 65→B y 66→A; los códigos ASCII no
-pueden acertar accidentalmente. La versión subconjunto conserva los contornos
-y elimina el glifo C. Las expectativas no proceden del decodificador.
+Ten Rust contracts and 16 PDFs are added with original Type1/PFB and
+Type1C programs, complete and subsets. The programs have .notdef, space, A/B and,
+only in the full version, C. A and B have different outlines and widths
+400/700. The intrinsic encoding assigns 65→B and 66→A; the ASCII codes cannot
+accidentally hit. The subset version keeps the outlines
+and removes glyph C. The expectations do not come from the decoder.
 
-Resultado del incremento: **8 PASS / 2 FAIL**, ambos fallos por ignorar la
-codificación intrínseca. Matriz ejecutada completa disponible: **16 targets,
-149 tests, 131 PASS / 18 FAIL / 0 omitidos**. No es la matriz de alcance completa
-ni una aprobación para integrar. #666 sigue abierta. F07 simbólica, C07/usecmap,
-políticas y combinaciones restantes siguen enumeradas en coverage.json.
+Result of the increment: **8 PASS / 2 FAIL**, both failures from ignoring the
+intrinsic encoding. Complete executed matrix available: **16 targets,
+149 tests, 131 PASS / 18 FAIL / 0 skipped**. It is not the full-scope matrix
+nor an approval to integrate. #666 remains open. F07 symbolic, C07/usecmap,
+the remaining policies and combinations stay enumerated in coverage.json.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-| Contrato / fuente | Entrada y consumidor | Evidencia actual |
+| Contract / source | Input and consumer | Current evidence |
 |---|---|---|
-| Type1/PFB y Type1C reales | FontTools 4.60.1 genera programas; lectura independiente verifica Encoding, charstrings, contornos y anchuras; PDF incrusta payload PFB sin cabeceras de registro | 24 archivos regenerados idénticos; hashes/PFB validados por Rust |
-| Encoding intrínseca, ISO 32000-1 §9.6.6.1 | PdfReader → TextExtractor, strict/lenient; cuatro fuentes | Esperado BA, observado AB en las ocho combinaciones; RED demostrado |
-| Differences sin BaseEncoding | Un solo código reemplazado; el otro debe heredar del programa | Esperado AA, observado AB; RED demostrado |
-| Encoding explícita / ToUnicode | WinAnsi produce AB; ToUnicode produce XY sobre Differences | Ambos contratos GREEN en los dos modos y cuatro fuentes |
-| Avances independientes del Unicode | Widths por código, Tfs=10; segunda posición x=107 o 104, y=700 | Cuatro contratos geométricos GREEN; MuPDF confirma 32 orígenes en los 16 PDFs |
-| Fixtures externos | MuPDF 1.26.10/PyMuPDF 1.26.5, Poppler 24.02.0, qpdf | 32 coincidencias exactas de texto, 16 geometrías y 16 checks estructurales; sin avisos ni excepciones |
-| Contorno completo/subconjunto | Raster MuPDF de cada modo; control intrínseco frente a WinAnsi | Iguales al reducir glifos; distintos al cambiar selección; ToUnicode conserva raster de Differences |
-| Discriminación de aserciones | Consumidor desechable bajo target, copia de las aserciones; producto y fixtures canónicos inmutables | Tres controles pasan; cambiar código mostrado, destino Unicode o Widths produce el fallo de contenido/posición previsto |
-| Trazabilidad T0 | 46 IDs del plan contrastados con manifest; oráculo, estrategia, criterio de cierre, tests y pendientes | Ocho pruebas adversariales pasan; 13 Python totales con las cinco previas de CJK |
+| Real Type1/PFB and Type1C | FontTools 4.60.1 generates the programs; independent reading verifies Encoding, charstrings, outlines and widths; the PDF embeds the PFB payload without record headers | 24 regenerated files identical; hashes/PFB validated by Rust |
+| Intrinsic Encoding, ISO 32000-1 §9.6.6.1 | PdfReader → TextExtractor, strict/lenient; four fonts | Expected BA, observed AB in the eight combinations; RED demonstrated |
+| Differences without BaseEncoding | A single code replaced; the other must inherit from the program | Expected AA, observed AB; RED demonstrated |
+| Explicit Encoding / ToUnicode | WinAnsi produces AB; ToUnicode produces XY over Differences | Both contracts GREEN in the two modes and four fonts |
+| Advances independent of Unicode | Widths per code, Tfs=10; second position x=107 or 104, y=700 | Four geometric contracts GREEN; MuPDF confirms 32 origins in the 16 PDFs |
+| External fixtures | MuPDF 1.26.10/PyMuPDF 1.26.5, Poppler 24.02.0, qpdf | 32 exact text matches, 16 geometries and 16 structural checks; no warnings or exceptions |
+| Complete/subset outline | MuPDF raster of each mode; intrinsic control against WinAnsi | Equal when reducing glyphs; distinct when changing selection; ToUnicode keeps the Differences raster |
+| Assertion discrimination | Disposable consumer under target, copy of the assertions; canonical product and fixtures immutable | Three controls pass; changing the displayed code, the Unicode target or Widths produces the predicted content/position failure |
+| T0 traceability | 46 plan IDs contrasted with the manifest; oracle, strategy, closure criterion, tests and pending | Eight adversarial checks pass; 13 Python totals including the five previous CJK ones |
 
-Las mutaciones son **de entrada**, no mutaciones del producto ni prueba completa
-del T4 general. Cada una ejecuta las aserciones originales contra un PDF alterado
-con igual longitud para conservar xref. Los logs verifican BB frente a AB, ZY
-frente a XY y x=109 frente a x=104; no se contabilizan errores de compilación.
+The mutations are **of input**, not product mutations nor a complete test
+of the general T4. Each one runs the original assertions against an altered PDF
+of equal length to preserve the xref. The logs verify BB against AB, ZY
+against XY and x=109 against x=104; compilation errors are not counted.
 
-La geometría usa `preserve_layout=true`. El primer ensayo del arnés omitía esa
-opción y no exponía fragments; se corrigió el setup antes del resultado final,
-sin modificar producto ni expectativas. Los programas iniciales sin /space
-producían avisos FreeType en MuPDF; se sustituyeron por programas con /space
-real antes de congelar hashes. No se relajó el validador para admitir avisos.
+The geometry uses `preserve_layout=true`. The first harness trial omitted that
+option and did not expose fragments; the setup was corrected before the final result,
+without modifying product or expectations. The initial programs without /space
+produced FreeType warnings in MuPDF; they were replaced with programs having a
+real /space before freezing hashes. The validator was not relaxed to accept warnings.
 
-Comandos y resultados completos: `2026-10-03-issue-666-evidence/`.
-`all-contracts-command.json` conserva los 16 targets exactos;
-`all-contracts-summary.json` registra exit 101 y población. `baseline.log`
-reproduce los 16 RED previos sobre código integrado: diez verticales, cinco
-colecciones CJK y TJ/Tz. No se confunden discrepancias CJK con una clasificación
-normativa nueva; sigue aplicando el diagnóstico independiente de 2026-10-01.
+Full commands and results: `2026-10-03-issue-666-evidence/`.
+`all-contracts-command.json` keeps the 16 exact targets;
+`all-contracts-summary.json` records exit 101 and population. `baseline.log`
+reproduces the 16 previous RED over integrated code: ten vertical, five
+CJK collections and TJ/Tz. CJK discrepancies are not confused with a new
+normative classification; the independent 2026-10-01 diagnosis still applies.
 
-## Hallazgos
+## Findings
 
-1. **La codificación del programa no llega a la extracción**:
-   `oxidize-pdf-core/src/text/extraction_cmap.rs:1034` — el fallback sin Encoding
-   usa el valor del byte. Los fixtures PFB/CFF correctos producen AB donde los
-   dos lectores y la codificación del programa determinan BA. Differences sin
-   BaseEncoding también pierde la herencia y produce AB en vez de AA. Solución:
-   extraer la codificación intrínseca del programa con límites explícitos y
-   usarla como base, preservando Differences y ToUnicode. Corrección bloqueada
-   hasta vincular issue específica OPEN; responsable bzsanti/Codex. No se
-   modifica producto bajo #666 ni se atribuye este alcance a #662/#663.
-2. **El generador incluía archivos ajenos en provenance**:
-   `tools/generate_text_type1_contracts.py:183` — la primera versión recorría
-   todo OUTPUT y podía incorporar PDFs de otra ejecución. Corregido en este
-   incremento enumerando únicamente los nombres generados. Probe con
-   unrelated.pdf: archivo preservado y excluido; los 24 archivos canónicos
-   permanecen idénticos. Revisión del cambio y scanner repetidos.
+1. **The program encoding never reaches extraction**:
+   `oxidize-pdf-core/src/text/extraction_cmap.rs:1034` — the fallback without Encoding
+   uses the byte value. The correct PFB/CFF fixtures produce AB where the
+   two readers and the program encoding determine BA. Differences without
+   BaseEncoding also loses the inheritance and produces AB instead of AA. Solution:
+   extract the intrinsic encoding from the program with explicit bounds and
+   use it as the base, preserving Differences and ToUnicode. The correction is blocked
+   until a specific OPEN issue is linked; owner bzsanti/Codex. Product is not
+   modified under #666 nor is this scope attributed to #662/#663.
+2. **The generator included foreign files in provenance**:
+   `tools/generate_text_type1_contracts.py:183` — the first version walked
+   all of OUTPUT and could incorporate PDFs from another run. Fixed in this
+   increment by enumerating only the generated names. Probe with
+   unrelated.pdf: file preserved and excluded; the 24 canonical files
+   remain identical. Review of the change and scanner were repeated.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-Rust: **88/100, 10 tests, 1 archivo**. Los avisos de “no production code” no
-siguen los helpers: ambos llaman al lector y extractor públicos. Las tres
-pruebas geométricas señaladas como vecinas similares seleccionan diferentes
-diccionarios PDF; las mutaciones de texto/anchura acreditan que se ejecutan
-datos reales. No se reemplazaron oráculos constantes por lógica de producto.
-La prueba de PFB es integridad de fixtures, no cobertura de parser de entradas
-hostiles; el alcance está separado de los ocho contratos funcionales.
+Rust: **88/100, 10 tests, 1 file**. The “no production code” warnings do not
+follow the helpers: both call the public reader and extractor. The three
+geometric tests flagged as similar neighbors select different
+PDF dictionaries; the text/width mutations certify that real data
+runs. Constant oracles were not replaced with product logic.
+The PFB test is fixture integrity, not parser coverage of hostile
+inputs; its scope is separate from the eight functional contracts.
 
-Python: el scanner reporta **100/100, 0 tests, 0 archivos** en generador,
-validador y unittest. Esa salida no acredita cobertura Python. Se inspeccionaron
-manualmente y se ejecutaron los ocho tests nuevos, la regeneración y los
-controles externos. Logs: `type1-kripteia-{rust,python}.log`,
+Python: the scanner reports **100/100, 0 tests, 0 files** for generator,
+validator and unittest. That output does not certify Python coverage. They were
+inspected manually, and the eight new tests, the regeneration and the
+external controls were executed. Logs: `type1-kripteia-{rust,python}.log`,
 `coverage-kripteia.log`, `coverage-tests-kripteia.log`.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Los cuatro análisis ejecutados reportan “No security issues found”. No hay
-unsafe/FFI nuevo, credenciales ni peticiones remotas en las pruebas. FontTools
-y PyMuPDF son herramientas de validación instaladas bajo target, no dependencias
-del producto. Los programas PostScript originales se inspeccionan con el
-lector acotado de FontTools; no se invoca un intérprete PostScript del sistema.
-La CLI de trazabilidad rechaza rutas de plan fuera del repositorio y nombres
-de targets que escapen del directorio. No certifica el contenido normativo
-de los oráculos ni la seguridad de las dependencias de validación.
+The four executed analyses report “No security issues found”. There is no
+new unsafe/FFI, credentials or remote requests in the tests. FontTools
+and PyMuPDF are validation tools installed under target, not product
+dependencies. The original PostScript programs are inspected with the
+bounded FontTools reader; no system PostScript interpreter is invoked.
+The traceability CLI rejects plan paths outside the repository and target
+names that escape the directory. It does not certify the normative content
+of the oracles nor the security of the validation dependencies.
 
-## Métricas
+## Metrics
 
-- Código nuevo revisado: cuatro archivos (suite Rust, generador, validador y
-  unittest); además manifest, atributos Git y los 24 artefactos generados.
-- Hallazgos totales: 2; uno de producto pendiente, uno del generador corregido.
-- Archivos de producto modificados: 0.
-- Clippy focalizado con warnings denegados, rustfmt y diff-check: pasan.
-- Verificaciones pendientes: corrección intrínseca bajo issue propia, resto
-  de matriz/mutaciones/corpus/configuraciones, revisión final y CI/integración.
-- No commits, PR, merge ni cierre remoto en este incremento.
+- New code reviewed: four files (Rust suite, generator, validator and
+  unittest); plus the manifest, Git attributes and the 24 generated artifacts.
+- Total findings: 2; one pending product finding, one generator finding fixed.
+- Product files modified: 0.
+- Focal Clippy with denied warnings, rustfmt and diff-check: pass.
+- Pending verifications: intrinsic correction under its own issue, the rest
+  of matrix/mutations/corpus/configurations, final review and CI/integration.
+- No commits, PR, merge or remote closure in this increment.

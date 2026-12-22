@@ -67,6 +67,13 @@ pub struct PlainTextConfig {
     /// When `false`, uses minimal whitespace (single spaces between words,
     /// single newlines between paragraphs).
     ///
+    /// Note: `true` is not whitespace-only. In this path it also switches on
+    /// three position-dependent behaviours on the underlying `TextExtractor`:
+    /// reading-order reordering (`with_reading_order`, issues #448/#899),
+    /// baseline sorting (`sort_by_position`), and backward line-wrap handling
+    /// (`with_backward_line_wraps`), so vertically separated bands of text may
+    /// be emitted top-to-bottom regardless of content-stream order.
+    ///
     /// **Use `true` for**:
     /// - Documents with tabular data
     /// - Code listings or formatted text

@@ -1,5 +1,5 @@
-Vínculo de seguimiento con #666 (baterías de interpretación de fuentes, Unicode, texto y espaciado).
+Follow-up link to #666 (font interpretation, Unicode, text and spacing batteries).
 
-Al implementar la recuperación de #677, conservar un fixture sintético reutilizable que permita comprobar en #666 que el split mantiene el texto extraído y ActualText cuando exista, por página y en el orden solicitado. Incluir ActualText explícitamente en el fixture compartido si el caso mínimo actual no lo contiene.
+When implementing the #677 recovery, keep a reusable synthetic fixture that lets #666 verify that the split preserves the extracted text and ActualText when present, per page and in the requested order. Include ActualText explicitly in the shared fixture if the current minimal case does not contain it.
 
-#677 sigue siendo responsable de reconstrucción estructural segura, parent mappings, referencias, rechazo de ambigüedad y ausencia de salidas parciales. #666 cubre la conservación observable del texto/ActualText; no absorbe la reparación estructural ni queda bloqueada por #677 salvo que se detecte un fallo de extracción. Relación principal de este defecto: #621.
+#677 remains responsible for safe structural reconstruction, parent mappings, references, ambiguity rejection and absence of partial outputs. #666 covers the observable conservation of text/ActualText; it does not absorb the structural repair nor is it blocked by #677 unless an extraction failure is detected. Main relation of this defect: #621.

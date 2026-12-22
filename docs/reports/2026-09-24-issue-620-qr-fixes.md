@@ -1,62 +1,62 @@
-# Correcciones del QR de #620
+# #620 QR fixes
 
 Issue: #620 — benchmark(quality): define a consistent OmniDocBench text serialization contract — https://github.com/bzsanti/oxidizePdf/issues/620
 
-Los siete hallazgos están corregidos localmente en el worktree
-`fix/issue-620-serialization` y en los archivos afectados de oxidize-stats.
-Autorización: «ok, corrigelos todos». Sin commits, publicación o cambios en
-históricos, baselines, corpus, evaluador ni base de datos de producción.
+All seven findings are fixed locally in the
+`fix/issue-620-serialization` worktree and in the affected oxidize-stats files.
+Authorization: «ok, fix them all». No commits, publication, or changes to
+historical data, baselines, corpus, evaluator, or production database.
 
-1. **Consumidor de stats:** contrato tipado `omnidocbench-contract/v1`, obligatorio
-   para importar resultados oficiales; el worker comprueba igualdad con el
-   manifiesto. Migración 14 conserva valores históricos como `legacy-unverified`.
-   Resúmenes y desgloses usan el contrato canónico en su clave única. API y
-   dashboard conservan la identidad y separan comparaciones incompatibles.
-   Pruebas: importación manual, worker, persistencia de dos variantes/desgloses,
-   migración desde v13, idempotencia y agrupaciones del dashboard.
-2. **Vínculo de scores:** nuevo comando `evaluate` ejecuta el evaluador fijado
-   sobre copias verificadas en un directorio nuevo. Solo emite el manifiesto
-   de ejecución tras éxito y comprobación de entradas/scores. `summarize`
-   exige la vinculación con exportación, identidad, configuración y scores;
-   `compare` exige el hash del manifiesto de ejecución. Pruebas: scores cambiados,
-   serialización incompatible, fallo del proceso y entradas mutadas.
-3. **YAML:** sustitución de tokens en una sola pasada en ambos repositorios.
-   Pruebas con rutas que contienen el otro token y comillas.
-4. **Hash de fuentes:** se calcula sobre los archivos copiados al harness antes
-   de compilar; vectores y plantilla también se fijan en esa instantánea.
-   Regresión que altera la fuente viva durante una llamada Cargo simulada.
-5. **Procedencia obligatoria:** validación de tipo, cadenas no vacías y SHA-256
-   de 64 caracteres hexadecimales. Pruebas negativas de valores vacíos,
-   espacios, booleanos, números, listas, objetos y hashes mal formados.
-6. **Tests de resumen stats:** comprueban contrato completo y correspondencia
-   con manifiesto, exportador, vectores, plantilla y protocolos. Retirar el
-   contrato del resumen vuelve a hacer fallar el test.
-7. **Vectores:** inventario único y completo, 25 separadores explícitos y
-   controles negativos con bytes concretos. Vaciar, eliminar un caso necesario
-   o duplicar un vector hace fallar las pruebas. Copias idénticas en ambos repos.
+1. **Stats consumer:** typed contract `omnidocbench-contract/v1`, mandatory
+   for importing official results; the worker checks equality against the
+   manifest. Migration 14 keeps historical values as `legacy-unverified`.
+   Summaries and breakdowns use the canonical contract in their unique key. API and
+   dashboard preserve identity and separate incompatible comparisons.
+   Tests: manual import, worker, persistence of two variants/breakdowns,
+   migration from v13, idempotency and dashboard groupings.
+2. **Score linkage:** new command `evaluate` runs the pinned evaluator
+   over verified copies in a fresh directory. It only emits the run
+   manifest after success and entry/score verification. `summarize`
+   requires the linkage with export, identity, configuration and scores;
+   `compare` requires the hash of the run manifest. Tests: changed scores,
+   incompatible serialization, process failure and mutated entries.
+3. **YAML:** single-pass token substitution in both repositories.
+   Tests with paths containing the other token and quotes.
+4. **Source hash:** computed over the files copied into the harness before
+   compilation; vectors and template are pinned in that same snapshot.
+   Regression that alters the live source during a simulated Cargo call.
+5. **Mandatory provenance:** type validation, non-empty strings and SHA-256
+   of 64 hexadecimal characters. Negative tests for empty values,
+   spaces, booleans, numbers, lists, objects and malformed hashes.
+6. **Stats summary tests:** check the full contract and correspondence
+   with manifest, exporter, vectors, template and protocols. Removing the
+   contract from the summary makes the test fail again.
+7. **Vectors:** unique and complete inventory, 25 explicit separators and
+   negative controls with concrete bytes. Emptying, removing a required case
+   or duplicating a vector makes the tests fail. Identical copies in both repos.
 
-## Validación
+## Validation
 
-Pasan **106 tests**: 33 Python gate, 6 Rust exportador local, 8 Rust exportador
-stats, 5 Python release, 42 Rust aplicación stats y 12 Node dashboard. Pasan
-formato de ambos repositorios, Clippy del ejemplo y de stats con warnings
-denegados, y `git diff --check`. Se detectan las cuatro mutaciones controladas;
-solo afectaron a copias bajo `target/issue-620/qr-fixes-mutations`.
+**106 tests** pass: 33 Python gate, 6 Rust local exporter, 8 Rust stats exporter,
+5 Python release, 42 Rust stats application and 12 Node dashboard. The
+formatting of both repositories passes, Clippy of the example and of stats with warnings
+denied, and `git diff --check`. All four controlled mutations are detected;
+they only affected copies under `target/issue-620/qr-fixes-mutations`.
 
-Logs: `target/issue-620/qr-fixes-*.log`. Hashes y resultados:
-`2026-09-24-issue-620-qr-fixes.json`. Copias anteriores y delta aislado de stats:
-`target/issue-620/qr-fixes-before` y `qr-fixes-stats-session.diff`.
-Los manifiestos Cargo de stats conservan sus cambios preexistentes.
+Logs: `target/issue-620/qr-fixes-*.log`. Hashes and results:
+`2026-09-24-issue-620-qr-fixes.json`. Prior copies and isolated stats delta:
+`target/issue-620/qr-fixes-before` and `qr-fixes-stats-session.diff`.
+The Cargo manifests of stats keep their pre-existing changes.
 
-## Límites y siguiente paso
+## Limits and next step
 
-No se repitió el corpus oficial completo: la lógica de extracción/serialización
-no cambió y se conserva la evidencia histórica anterior. Las regresiones del
-nuevo wrapper de evaluación sustituyen el motor externo de forma controlada;
-no acreditan una nueva ejecución oficial de 981 páginas. El resumen anterior
-no se ha relabelado ni sellado con una ejecución inexistente.
+The official full corpus was not re-run: the extraction/serialization logic
+did not change and the prior historical evidence is preserved. The regressions of
+the new evaluation wrapper replace the external engine in a controlled way;
+they do not accredit a new official run of 981 pages. The earlier summary
+has not been relabeled nor sealed with a run that never happened.
 
-Preparar la integración coordinada de ambos repositorios y ejecutar el nuevo
-flujo `export → evaluate → summarize → compare` desde revisiones limpias antes
-de usar sus resultados como gate oficial. La migración solo se ha ejercitado
-en bases de pruebas; su aplicación real corresponde al despliegue de stats.
+Prepare the coordinated integration of both repositories and run the new
+`export → evaluate → summarize → compare` flow from clean revisions before
+using its results as an official gate. The migration has only been exercised
+on test databases; its real application belongs to the stats deployment.

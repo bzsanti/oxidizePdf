@@ -1,27 +1,27 @@
-# #666 F08 — programas Type3 y corrección #675
+# #666 F08 — Type3 programs and #675 fix
 
-## Resultado
+## Result
 
-Ocho contratos nuevos,259 en28 baterías. Ejecución final:7087 PASS/0 FAIL/3 omitidas preexistentes en32 targets; biblioteca6800, contratos259 y consumidores28. Se detectó y corrigió inmediatamente un desbordamiento Type3 bajo #675, confirmada OPEN. F08 queda executable; revisión/CI/integración siguen pendientes.
+Eight new contracts, 259 in 28 batteries. Final execution: 7087 PASS/0 FAIL/3 pre-existing skipped across 32 targets; library 6800, contracts 259 and consumers 28. A Type3 overflow was detected and fixed immediately under #675, confirmed OPEN. F08 becomes executable; review/CI/integration remain pending.
 
-## Contratos
+## Contracts
 
-La API Type3Font conserva dos magnitudes distintas: anchura declarada en Widths y displacement de d0/d1. La discrepancia se mantiene observable (contrato previo de #509), mientras ResolvedFontResource y TextExtractor usan Widths para avanzar. Una anchura de procedimiento900 no sustituye a la declarada500. ToUnicode fi mantiene un solo avance de glifo. Se prueban d0/d1, bbox y operaciones reales, anchuras cero/negativas/fraccionarias y ambos modos del parser.
+The Type3Font API keeps two distinct magnitudes: the width declared in Widths and the d0/d1 displacement. The discrepancy remains observable (prior #509 contract), while ResolvedFontResource and TextExtractor use Widths to advance. A procedure width of 900 does not replace the declared 500. ToUnicode fi keeps a single glyph advance. d0/d1, bbox and real operations are tested, zero/negative/fractional widths and both parser modes.
 
-Ocho programas sintácticamente dañados son rechazados por el consumidor gráfico con nombre/código del glifo: faltan métricas, aridad incorrecta, operadores previos, métricas duplicadas y operandos sobrantes. La extracción puede conservar texto y posiciones desde metadata válida aunque no pueda resolverse el programa gráfico. Esto no afirma que el documento dañado sea renderizable o conforme. Widths cortas/no numéricas también se rechazan por el resolvedor.
+Eight syntactically damaged programs are rejected by the graphics consumer with glyph name/code: missing metrics, wrong arity, preceding operators, duplicated metrics and leftover operands. Extraction can keep text and positions from valid metadata even when the graphics program cannot be resolved. This does not claim that the damaged document is renderable nor conformant. Short/non-numeric Widths are also rejected by the resolver.
 
-## Hallazgo y corrección
+## Finding and fix
 
-1. `src/fonts/type3.rs::apply_encoding_differences` validaba el entero explícito, pero no el contador incrementado antes del cast a u8. Después de255, otro nombre podía convertirse en código0. #675 cubre precisamente estos alias. La guarda añadida rechaza el valor fuera de0..255 antes del cast. RED6 PASS/1 FAIL; GREEN7/7; control final8/8 incluyendo255 válido y reinicios explícitos, en ambos modos. No se modifica la API pública ni se rechaza un reinicio legal del contador.
+1. `src/fonts/type3.rs::apply_encoding_differences` validated the explicit integer but not the incremented counter before the cast to u8. After 255, another name could become code 0. #675 covers precisely these aliases. The added guard rejects values outside 0..255 before the cast. RED 6 PASS/1 FAIL; GREEN 7/7; final control 8/8 including valid 255 and explicit restarts, in both modes. The public API is not modified nor is a legal counter restart rejected.
 
-## Contraste externo
+## External contrast
 
-Siete PDFs regenerables y estructuralmente válidos para qpdf. MuPDF1.26.10 coincide exactamente en seis; para Widths125.5 sitúa B en101.25 frente a101.255. La discrepancia se explica por la llamada con anchura float en [pdf-type3.c](https://github.com/ArtifexSoftware/mupdf/blob/1.26.10/source/pdf/pdf-type3.c#L161) a [pdf_add_hmtx con parámetro int](https://github.com/ArtifexSoftware/mupdf/blob/1.26.10/include/mupdf/pdf/font.h#L106). Se conservan expectativa, tolerancia y desacuerdo; no se declara coincidencia7/7. qpdf verifica estructura, no semántica de CharProcs. La primera ejecución externa fallida y la posterior clasificación permanecen en los logs.
+Seven regenerable PDFs, structurally valid for qpdf. MuPDF 1.26.10 matches exactly in six; for Widths 125.5 it places B at 101.25 versus 101.255. The discrepancy is explained by the call with float width in [pdf-type3.c](https://github.com/ArtifexSoftware/mupdf/blob/1.26.10/source/pdf/pdf-type3.c#L161) to [pdf_add_hmtx with an int parameter](https://github.com/ArtifexSoftware/mupdf/blob/1.26.10/include/mupdf/pdf/font.h#L106). Expectation, tolerance and disagreement are preserved; a 7/7 match is not declared. qpdf verifies structure, not CharProcs semantics. The first failed external execution and the later classification remain in the logs.
 
-## Validación y límites
+## Validation and limits
 
-Comando completo, exit0, logs, scripts, resultados y hashes en `2026-10-04-issue-666-type3-program-evidence/`. Clippy, formato, trazabilidad y diff-check pasan. Kripteia tests99/8, producto98/4; ambos Security sin alertas. Los resultados de análisis estático no equivalen a conformance gráfica.
+Full command, exit 0, logs, scripts, results and hashes in `2026-10-04-issue-666-type3-program-evidence/`. Clippy, format, traceability and diff-check pass. Kripteia tests 99/8, product 98/4; both Security without alerts. Static-analysis results do not equal graphic conformance.
 
-La búsqueda de consumidores de Type3Font::resolve sólo encuentra ResolvedFontResource. Por ello se ejecutan biblioteca, todas las baterías contractuales y consumidores #509/#513/#573; no se repite corpus TextExtractor. Sus cifras anteriores mantienen fecha y alcance, y no se cambian baselines. Comparación de huellas anteriores: sólo type3.rs y coverage.json cambian; se añade el nuevo target. Parche de producto de cinco líneas conservado en runtime.patch.
+Searching for consumers of Type3Font::resolve only finds ResolvedFontResource. Therefore the library, all contractual batteries and consumers #509/#513/#573 are executed; the TextExtractor corpus is not repeated. Its earlier figures keep date and scope, and baselines are not changed. Fingerprint comparison of the previous state: only type3.rs and coverage.json change; the new target is added. A five-line product patch is kept in runtime.patch.
 
-Siguiente bloque: F07, política TrueType simbólica sin ToUnicode. #666 y #675 permanecen abiertas; no hay nuevo bloqueo administrativo ni defecto confirmado pendiente de este incremento.
+Next block: F07, symbolic TrueType policy without ToUnicode. #666 and #675 remain open; there is no new administrative blockage nor confirmed defect pending from this increment.

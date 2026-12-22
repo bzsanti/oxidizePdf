@@ -1,27 +1,26 @@
-//! Issue #455 — la pila de `q`/`Q` está acotada, y el recorte NO puede
-//! desemparejar los operadores.
+//! Issue #455 — the `q`/`Q` stack is bounded, and the cap must NOT
+//! de-pair the operators.
 //!
-//! Un flujo de contenido de 2 MB hecho de `q` repetidos apila un millón de
-//! instantáneas. Desde #452 cada instantánea lleva el estado de texto —una
-//! reserva de heap por `q` cuando hay fuente activa—, así que el factor de
-//! amplificación creció. El anexo C de ISO 32000-1 da 28 como límite histórico
-//! de anidamiento del estado gráfico, así que un tope holgado no toca ningún
-//! documento real.
+//! A 2 MB content stream made of repeated `q` stacks a million snapshots. Since
+//! #452 each snapshot carries the text state — a heap allocation per `q` when a
+//! font is active — so the amplification factor grew. Annex C of ISO 32000-1
+//! gives 28 as the historical graphics-state nesting limit, so a generous cap
+//! never touches a real document.
 //!
-//! El contrato que fijan estos tests es el del recorte CORRECTO:
+//! The contract these tests pin is that of the CORRECT cap:
 //!
-//! 1. Los `q` que exceden el tope no guardan instantánea, pero se CUENTAN, y
-//!    los primeros `Q` del desenrollado consumen esa cuenta sin restaurar nada.
-//!    Un tope que descartara empujes y honrase todos los `Q` restauraría desde
-//!    la instantánea equivocada: cada `Q` a partir de ahí devolvería el estado
-//!    de un nivel más externo del que le toca, y con el estado de texto dentro
-//!    (#452) eso corrompe la decodificación de fuentes, no solo la CTM.
-//! 2. Los niveles que SÍ caben siguen siendo exactos: el desenrollado completo
-//!    devuelve el estado con el que se abrió el primer `q`.
+//! 1. `q`s beyond the cap store no snapshot, but they ARE counted, and the
+//!    first `Q`s of the unwind consume that count without restoring anything.
+//!    A cap that dropped pushes yet honoured every `Q` would restore from the
+//!    wrong snapshot: each `Q` from there on would return the state of a level
+//!    more outer than the one it owns, and with the text state inside (#452)
+//!    that corrupts font decoding, not just the CTM.
+//! 2. The levels that DO fit remain exact: the full unwind returns the state
+//!    with which the first `q` opened.
 //!
-//! El oráculo es la y de los fragmentos bajo `preserve_layout`: el interlineado
-//! en vigor es aritmética exacta sobre el avance de `T*`, no depende de las
-//! métricas de la fuente.
+//! The oracle is the y of fragments under `preserve_layout`: the leading in
+//! force is exact arithmetic over the `T*` advance, it does not depend on the
+//! font's metrics.
 
 #[path = "common/mod.rs"]
 mod common;
@@ -33,25 +32,25 @@ use oxidize_pdf::text::plaintext::{LineBreakMode, PlainTextConfig, PlainTextExtr
 use oxidize_pdf::text::{ExtractionOptions, TextExtractor};
 use std::io::Cursor;
 
-/// Profundidad a la que ambos extractores dejan de guardar instantáneas.
-/// Duplicada aquí a propósito: el test fija el contrato observable, no lee la
-/// constante del código, así que un cambio del tope tiene que ser deliberado.
+/// Depth at which both extractors stop storing snapshots.
+/// Deliberately duplicated here: the test pins the observable contract, it does
+/// not read the code's constant, so changing the cap has to be deliberate.
 const CAP: usize = 1024;
 
-/// Empujes por encima del tope en los casos de este fichero.
+/// Pushes above the cap in this file's cases.
 const OVERFLOW: usize = 976;
 
-/// `q` repetido `n` veces, en un flujo de contenido.
+/// `q` repeated `n` times, in a content stream.
 fn q_flood(n: usize) -> Vec<u8> {
     b"q\n".repeat(n)
 }
 
-/// `Q` repetido `n` veces.
+/// `Q` repeated `n` times.
 fn q_unwind(n: usize) -> Vec<u8> {
     b"Q\n".repeat(n)
 }
 
-/// `(text, x, y, font_size)` de cada fragmento bajo `preserve_layout`.
+/// `(text, x, y, font_size)` of each fragment under `preserve_layout`.
 fn fragments_of_pdf(pdf: Vec<u8>) -> Vec<(String, f64, f64, f64)> {
     let reader = PdfReader::new(Cursor::new(pdf)).expect("synthetic PDF must parse");
     let document = PdfDocument::new(reader);
@@ -93,13 +92,13 @@ fn plain_text_of(pdf: Vec<u8>) -> String {
     plain.extract(&document, 0).expect("extract page 0").text
 }
 
-/// Documento testigo de los dos extractores: interlineado 10 fuera, avalancha
-/// de `CAP + OVERFLOW` empujes, interlineado 50 dentro, y solo los `OVERFLOW`
-/// `Q` que corresponden a los empujes descartados.
+/// Witness document for both extractors: leading 10 outside, an avalanche of
+/// `CAP + OVERFLOW` pushes, leading 50 inside, and only the `OVERFLOW` `Q`s that
+/// correspond to the dropped pushes.
 ///
-/// El interlineado se cambia DESPUÉS de la avalancha a propósito: todas las
-/// instantáneas guardan 10, así que restaurar una sola de más es directamente
-/// visible como un avance de `T*` de 10 en vez de 50.
+/// The leading is changed AFTER the avalanche on purpose: every snapshot stores
+/// 10, so restoring even one too many is directly visible as a `T*` advance of
+/// 10 instead of 50.
 fn overflow_only_unwind_content() -> Vec<u8> {
     let mut content = b"BT\n/F1 12 Tf\n100 700 Td\n10 TL\n(one)Tj\nET\n".to_vec();
     content.extend_from_slice(&q_flood(CAP + OVERFLOW));
@@ -109,7 +108,7 @@ fn overflow_only_unwind_content() -> Vec<u8> {
     content
 }
 
-/// Los `Q` que corresponden a empujes descartados no pueden restaurar nada.
+/// The `Q`s matching dropped pushes must not restore anything.
 #[test]
 fn q_operators_matching_dropped_pushes_restore_nothing() {
     let frags = fragments_of(&overflow_only_unwind_content());
@@ -125,8 +124,8 @@ fn q_operators_matching_dropped_pushes_restore_nothing() {
     );
 }
 
-/// Y los niveles que sí caben en el tope siguen siendo exactos: desenrollar del
-/// todo devuelve el estado con el que se abrió el primer `q`.
+/// And the levels that do fit within the cap remain exact: a full unwind
+/// returns the state with which the first `q` opened.
 #[test]
 fn the_levels_within_the_cap_still_restore_exactly() {
     let mut content = overflow_only_unwind_content();
@@ -143,9 +142,8 @@ fn the_levels_within_the_cap_still_restore_exactly() {
     );
 }
 
-/// Desenrollar de más tras la avalancha sigue siendo tolerado: la cuenta de
-/// descartes no puede quedar en negativo ni convertir un `Q` huérfano en una
-/// restauración fantasma.
+/// Unwinding past the avalanche is still tolerated: the drop count cannot go
+/// negative nor turn an orphan `Q` into a phantom restore.
 #[test]
 fn unbalanced_q_after_a_flood_does_not_break_extraction() {
     let mut content = overflow_only_unwind_content();
@@ -164,12 +162,12 @@ fn unbalanced_q_after_a_flood_does_not_break_extraction() {
     );
 }
 
-/// El extractor plano es una implementación independiente del mismo contrato y
-/// también apila una instantánea por `q` desde #452.
+/// The plain extractor is an independent implementation of the same contract and
+/// also stacks one snapshot per `q` since #452.
 ///
-/// No expone coordenadas, pero sí la estructura de línea: con el interlineado
-/// en 50 el `T*` final salta de línea; con el 10 restaurado de más, el salto es
-/// menor que el umbral de línea nueva y las dos palabras se pegan.
+/// It exposes no coordinates, but it does expose the line structure: with the
+/// leading at 50 the final `T*` breaks the line; with the extra-restored 10, the
+/// jump is below the newline threshold and the two words stick together.
 #[test]
 fn the_plain_extractor_also_keeps_q_and_q_paired_under_a_flood() {
     let mut content = b"BT\n/F1 12 Tf\n100 700 Td\n(one)Tj\nET\n".to_vec();
@@ -187,7 +185,7 @@ fn the_plain_extractor_also_keeps_q_and_q_paired_under_a_flood() {
     );
 }
 
-/// Ensambla una página con un Form XObject en sus recursos.
+/// Assembles a page with a Form XObject in its resources.
 fn pdf_with_form_xobject(page_content: &[u8], xobject_content: &[u8]) -> Vec<u8> {
     assemble_pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
@@ -205,14 +203,14 @@ fn pdf_with_form_xobject(page_content: &[u8], xobject_content: &[u8]) -> Vec<u8>
     ])
 }
 
-/// El caso que el tope hace fácil de romper: la cuenta de empujes descartados
-/// tiene que viajar con la pila al entrar y salir de un Form XObject.
+/// The case the cap makes easy to break: the count of dropped pushes must
+/// travel with the stack when entering and leaving a Form XObject.
 ///
-/// `Do` da al formulario su propia pila para que un `Q` huérfano suyo no se
-/// coma las instantáneas de la página. Si la cuenta de descartes se quedara
-/// fuera de ese relevo, el formulario heredaría los descartes de la página —su
-/// propio `Q` los consumiría— y la página volvería con la cuenta mermada: uno
-/// de sus `Q` de desbordamiento acabaría restaurando una instantánea real.
+/// `Do` gives the form its own stack so a stray `Q` of its own cannot eat the
+/// page's snapshots. If the drop count stayed outside that swap, the form would
+/// inherit the page's drops —its own `Q` would consume them— and the page would
+/// come back with a depleted count: one of its overflow `Q`s would end up
+/// restoring a real snapshot.
 #[test]
 fn the_overflow_count_does_not_cross_a_form_xobject_boundary() {
     let mut page = b"BT /F1 12 Tf 100 700 Td 10 TL (one)Tj ET\n".to_vec();
@@ -221,9 +219,9 @@ fn the_overflow_count_does_not_cross_a_form_xobject_boundary() {
     page.extend_from_slice(&q_unwind(OVERFLOW));
     page.extend_from_slice(b"BT /F1 12 Tf 100 400 Td (two)Tj T* (three)Tj ET\n");
 
-    // El formulario abre y cierra su propio bloque, y cambia el interlineado
-    // dentro: si sus `Q` consumieran descartes de la página, ese 70 sobreviviría
-    // a su propio `Q` y además mermaría la cuenta que la página necesita.
+    // The form opens and closes its own block and changes the leading inside: if
+    // its `Q`s consumed the page's drops, that 70 would survive its own `Q` and
+    // would also deplete the count the page needs.
     let xobject = b"q\n70 TL\nBT /F1 12 Tf 100 600 Td (inner)Tj T* (inner2)Tj ET\nQ\n";
 
     let frags = fragments_of_pdf(pdf_with_form_xobject(&page, xobject));

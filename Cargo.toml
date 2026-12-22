@@ -8,11 +8,12 @@ exclude = [
     "fuzz",   # cargo-fuzz / libFuzzer harness (requires nightly)
     "dev-tools/iso-curator",  # ISO matrix curation tool (standalone)
     "dev-tools/pipeline-profiler",  # Pipeline profiler (standalone)
+    "dev-tools/released-contract-probe",  # external-consumer probe (registry-pinned, standalone)
 ]
 resolver = "2"
 
 [workspace.package]
-version = "5.9.0"
+version = "5.9.1"
 edition = "2021"
 rust-version = "1.88"  # MSRV - dependency floor: subprocess (let-chains), image 0.25.10, time 0.3.47 all require 1.88
 authors = ["Santiago Fernández Muñoz"]

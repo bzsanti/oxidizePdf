@@ -1,36 +1,36 @@
-# #666 — TrueType simbólica y herencia UseCMap
+# #666 — symbolic TrueType and UseCMap inheritance
 
-Issue: https://github.com/bzsanti/oxidizePdf/issues/666 (OPEN). Incremento de baterías; la issue no está terminada. Producto sin cambios, idéntico a develop d33e7f94; checkout a9c47dee. Evidencia en `2026-10-03-issue-666-evidence/`.
+Issue: https://github.com/bzsanti/oxidizePdf/issues/666 (OPEN). Battery increment; the issue is not finished. Product unchanged, identical to develop d33e7f94; checkout a9c47dee. Evidence in `2026-10-03-issue-666-evidence/`.
 
-## Resultado
+## Result
 
-18 targets, 167 pruebas: **143 PASS / 24 FAIL / 0 omitidas**, exit 101 esperado de caracterización. Comando y resultados exactos: `expanded-contracts-command.json`, `expanded-contracts-summary.json`, `expanded-contracts.log`. Los 18 fallos anteriores se conservan; se reproducen seis nuevos de UseCMap.
+18 targets, 167 tests: **143 PASS / 24 FAIL / 0 skipped**, exit 101 expected from characterization. Exact command and results: `expanded-contracts-command.json`, `expanded-contracts-summary.json`, `expanded-contracts.log`. The 18 previous failures are preserved; six new UseCMap ones are reproduced.
 
-- F07: ocho contratos nuevos GREEN. Ocho programas glyf originales, completos/subconjuntos, con cmap Windows Symbol (3,0,4), Macintosh (1,0,0), Unicode BMP (3,1,4) y UCS4 (3,10,12). Verifican GID, métricas, códigos privados, mapeo no BMP, WinAnsi no simbólica, ToUnicode multiescalar y avance por glifo fuente. Doce PDFs: 24 textos coincidentes MuPDF/Poppler, 12 estructuras qpdf válidas. No se infiere Unicode de códigos simbólicos sin ToUnicode.
-- C07: diez contratos nuevos, cuatro PASS y seis FAIL. Nueve casos de extracción/geometría y uno de integridad de once PDFs con CID-keyed CFF fijada por hash. Los casos prueban herencia de Encoding y ToUnicode, dos niveles, sustitución en el hijo, Identity-H por operador/diccionario y precedencia explícita sobre notdef. Los contratos GREEN recorren strict/lenient; los RED se detienen en la primera aserción strict, por lo que esta ejecución no certifica el resultado lenient de esos casos.
-- Dos PDFs adicionales notdef-char/notdef-range son exploratorios: solo están incluidos en integridad y comparación externa, sin aserción Rust normativa de extracción hasta resolver la discrepancia.
+- F07: eight new contracts GREEN. Eight original glyf programs, full/subset, with Windows Symbol (3,0,4), Macintosh (1,0,0), Unicode BMP (3,1,4) and UCS4 (3,10,12) cmaps. They verify GID, metrics, private codes, non-BMP mapping, non-symbolic WinAnsi, multi-scalar ToUnicode and advance per source glyph. Twelve PDFs: 24 matching texts MuPDF/Poppler, 12 valid qpdf structures. Unicode is not inferred from symbolic codes without ToUnicode.
+- C07: ten new contracts, four PASS and six FAIL. Nine extraction/geometry cases and one integrity case over eleven PDFs with hash-pinned CID-keyed CFF. The cases test Encoding and ToUnicode inheritance, two levels, substitution in the child, Identity-H per operator/dictionary and explicit precedence over notdef. The GREEN contracts walk strict/lenient; the RED ones stop at the first strict assertion, so this execution does not certify the lenient outcome of those cases.
+- Two additional PDFs notdef-char/notdef-range are exploratory: they are only included in integrity and external comparison, without a normative Rust extraction assertion until the discrepancy is resolved.
 
-## Hallazgos de producto
+## Product findings
 
-1. P1 — `oxidize-pdf-core/src/text/extraction_cmap.rs:218`: el stream Encoding se analiza sin resolver su entrada UseCMap. `encoding_cmap.rs:76` conserva el nombre del operador, pero no hereda el mapa. `encoding-parent`, `named-operator` y `named-dictionary` sitúan el segundo glifo en x=105 en lugar de x=104, pese a W[17]=400 a 10 pt.
-2. P1 — `oxidize-pdf-core/src/text/extraction_cmap.rs:343`: `parse_tounicode_stream` ignora el documento y analiza solo los bytes del hijo. `unicode-parent` y `both-chain` pierden todo el texto; `unicode-shadow` pierde el carácter heredado. Control plano y sustitución CID local pasan.
+1. P1 — `oxidize-pdf-core/src/text/extraction_cmap.rs:218`: the Encoding stream is parsed without resolving its UseCMap entry. `encoding_cmap.rs:76` keeps the operator name but does not inherit the map. `encoding-parent`, `named-operator` and `named-dictionary` place the second glyph at x=105 instead of x=104, despite W[17]=400 at 10 pt.
+2. P1 — `oxidize-pdf-core/src/text/extraction_cmap.rs:343`: `parse_tounicode_stream` ignores the document and parses only the child's bytes. `unicode-parent` and `both-chain` lose all text; `unicode-shadow` loses the inherited character. The plain control and local CID substitution pass.
 
-Corrección bloqueada hasta crear/vincular issue específica OPEN; responsable bzsanti/Codex. #666 autoriza las baterías; no se modifica producto bajo una entrada sin issue aplicable. No atribuir estos defectos a #662/#663.
+Fix blocked until a specific OPEN issue is created/linked; owner bzsanti/Codex. #666 authorizes the batteries; product is not modified under an entry without an applicable issue. Do not attribute these defects to #662/#663.
 
-## Referencias y límites de lectores
+## References and reader limits
 
-Semántica de herencia: ISO 32000-1, 9.7.5, tabla 120 (UseCMap), y [Adobe Technical Note 5014](https://pdfa.org/norm-refs/5014.CIDFont_Spec.pdf). Expectativas de texto declaradas explícitamente en ToUnicode; posiciones calculadas de W y tamaño 10 pt, sin consultar tablas del producto.
+Inheritance semantics: ISO 32000-1, 9.7.5, table 120 (UseCMap), and [Adobe Technical Note 5014](https://pdfa.org/norm-refs/5014.CIDFont_Spec.pdf). Text expectations declared explicitly in ToUnicode; positions computed from W and size 10 pt, without consulting product tables.
 
-`usecmap-readers.json` permanece **rejected**: 15 coincidencias, siete discrepancias, 11 estructuras qpdf válidas, cero excepciones añadidas. MuPDF confirma texto y geometría de los nueve casos afirmados por Rust. Poppler discrepa en tres herencias ToUnicode (texto vacío/parcial, advertencia de colección desconocida en dos), y añade espacio en dos casos Identity-H. MuPDF omite el glifo y avance en los dos probes notdef, con advertencia; Poppler coincide con su expectativa exploratoria. No se ajusta el validador para ocultar estos resultados.
+`usecmap-readers.json` remains **rejected**: 15 matches, seven discrepancies, 11 valid qpdf structures, zero exceptions added. MuPDF confirms the text and geometry of the nine cases asserted by Rust. Poppler disagrees on three ToUnicode inheritances (empty/partial text, unknown collection notice in two), and adds a space in two Identity-H cases. MuPDF omits the glyph and advance in the two notdef probes, with a notice; Poppler matches its exploratory expectation. The validator is not tuned to hide these results.
 
-El primer probe encoding-shadow compartía un CID entre dos códigos con distinto Unicode, introduciendo una discrepancia adicional de MuPDF. Antes de congelar contratos se separó ese problema: el hijo intercambia ambos CIDs, conserva ToUnicode inequívoco y verifica x=107. La salida inicial se conserva en `usecmap-readers-initial.json`; no constituye validación de los bytes finales.
+The first encoding-shadow probe shared one CID between two codes with different Unicode, introducing an additional MuPDF discrepancy. Before freezing contracts that problem was separated: the child swaps both CIDs, keeps an unambiguous ToUnicode and verifies x=107. The initial output is preserved in `usecmap-readers-initial.json`; it does not constitute validation of the final bytes.
 
-## Revisión y controles
+## Review and controls
 
-- Regeneración independiente en target: 22 archivos symbolic y 13 usecmap idénticos byte a byte (`symbolic-usecmap-reproducibility.json`). Enumeración explícita de archivos generados, sin incorporar archivos ajenos a provenance.
-- Tres mutaciones de entrada detectadas por las aserciones previstas y tres controles GREEN: fi→fj, ancho simbólico 700→900, ancho CID17 400→900. Consumidor bajo target, sin tocar fuentes/producto/fixtures originales. Script y resultado: `symbolic-usecmap-mutations.py/.json`. Esto verifica discriminación de entrada, no cobertura de mutaciones del producto.
-- Clippy focalizado y formato pasan; 13 unittest Python pasan; inventario de 46 filas válido.
-- Kripteia: simbólica 96/8 pruebas; UseCMap 91/10. Alertas «no production code» son falsos positivos por helpers: verify_platform llama TrueTypeFont, check llama PdfReader/TextExtractor. Literales son oráculos deliberados. Security sin alertas.
-- Kripteia Python no reconoce pruebas en los generadores/helper (0 tests/0 files); no equivale a cobertura. Inspección manual: sin descargas, ejecución de comandos ni parsing de entradas externas en generadores; salidas deterministas elegidas por el operador, versión FontTools fijada, font CFF con hash verificado. El script de mutación ejecuta cargo solo como herramienta local de validación.
+- Independent regeneration in target: 22 symbolic and 13 usecmap files byte-for-byte identical (`symbolic-usecmap-reproducibility.json`). Explicit enumeration of generated files, without incorporating unrelated files into provenance.
+- Three input mutations detected by the planned assertions and three GREEN controls: fi→fj, symbolic width 700→900, CID17 width 400→900. Consumer under target, without touching the original fonts/product/fixtures. Script and result: `symbolic-usecmap-mutations.py/.json`. This verifies input discrimination, not coverage of product mutations.
+- Focused Clippy and format pass; 13 Python unittests pass; inventory of 46 rows valid.
+- Kripteia: symbolic 96/8 tests; UseCMap 91/10. The «no production code» alerts are false positives due to helpers: verify_platform calls TrueTypeFont, check calls PdfReader/TextExtractor. Literals are deliberate oracles. Security without alerts.
+- Kripteia Python does not recognize tests in the generators/helper (0 tests/0 files); that does not equal coverage. Manual inspection: no downloads, command execution nor parsing of external inputs in the generators; deterministic outputs chosen by the operator, pinned FontTools version, CFF font with verified hash. The mutation script runs cargo only as a local validation tool.
 
-Pendientes: selección entre cmap competidores y política sin ToUnicode; resolver notdef, ciclos y códigos truncados; issues de corrección, resto de matriz, integración/CI. Ni F07/C07 ni #666 se marcan completos.
+Pending: selection among competing cmaps and the policy without ToUnicode; resolve notdef, cycles and truncated codes; corrective issues, rest of the matrix, integration/CI. Neither F07/C07 nor #666 are marked complete.

@@ -1,65 +1,65 @@
-# Quality review — correcciones #633 y #634
+# Quality review — fixes #633 and #634
 
-Revisión del autor mediante skill quality-review. Dos pasadas: contrato/diseño
-antes de comprobar implementación y pruebas. Base develop ff263dba; diff en
-writer/pdf_writer/mod.rs y operations/semantic_preservation.rs. No API pública
-nueva ni cambios de dependencias. Sin revisión delegada.
+Author review via the quality-review skill. Two passes: contract/design
+before checking implementation and tests. Base develop ff263dba; diff in
+writer/pdf_writer/mod.rs and operations/semantic_preservation.rs. No new public API
+nor dependency changes. No delegated review.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-#633: los enlaces de hermanos y Parent deben representar el árbol construido
-por el usuario. Los IDs se reservan ahora por lista antes de recorrer hijos;
-First/Last/Prev/Next proceden de esa misma lista. Complejidad O(n) de asignación;
-se elimina el recorrido previo de recuento y los vectores acumulados de IDs.
-Se conserva visible_count y la conversión de cada dictionary/destino/estilo.
-Cinco tests: hermanos raíz tras descendientes, tres ramas anidadas con nietos,
-lista plana, rama única cerrada/negrita y árbol vacío. Comparación del árbol
-completo; parser valida Parent/Prev/Last, ciclos y referencias. RED: ambos árboles
-con descendientes fallan con cycle or duplicate; control plano pasa. GREEN: cinco.
+#633: sibling and Parent links must represent the tree built
+by the user. IDs are now reserved per list before walking children;
+First/Last/Prev/Next come from that same list. O(n) allocation complexity;
+the prior counting pass and the accumulated ID vectors are removed.
+visible_count and the conversion of each dictionary/target/style are preserved.
+Five tests: root siblings after descendants, three nested branches with grandchildren,
+flat list, single closed/bold branch and empty tree. Comparison of the
+full tree; parser validates Parent/Prev/Last, cycles and references. RED: both trees
+with descendants fail with cycle or duplicate; the flat control passes. GREEN: five.
 
-#634: informe y salida deben aplicar la misma política. Un helper privado crea
-PageExtractor con preserve_metadata derivado de ReconstructMetadataPolicy.
-Ambas operaciones lo usan sobre el snapshot ya validado; persistencia, alias,
-permisos, orden de preparación de partes y rollback permanecen intactos.
-Legacy PageExtractor::new conserva su comportamiento para consumidores existentes.
-Cuatro tests comparan título/autor/asunto/keywords e informe, dos partes en split,
-conteo de páginas y bytes de fuente intactos. RED: ambos Discard fallan por título
-presente, ambos controles FirstInputWins pasan. GREEN: cuatro.
+#634: report and output must apply the same policy. A private helper creates
+PageExtractor with preserve_metadata derived from ReconstructMetadataPolicy.
+Both operations use it over the already-validated snapshot; persistence, aliases,
+permissions, part-preparation order and rollback remain intact.
+Legacy PageExtractor::new keeps its behavior for existing consumers.
+Four tests compare title/author/subject/keywords and report, two parts in split,
+page count and source bytes intact. RED: both Discard fail due to a present
+title, both FirstInputWins controls pass. GREEN: four.
 
-Regresiones existentes #539/#548/#621: 37 pasan. No sustitutos ni mocks; PDFs
-sintéticos creados, escritos y leídos con APIs reales. Los nuevos tests han
-mostrado discriminación con el código defectuoso original; no se requirió una
-mutación adicional que reproduzca esos mismos fallos.
+Existing regressions #539/#548/#621: 37 pass. No substitutes nor mocks; synthetic PDFs
+created, written and read with real APIs. The new tests have
+shown discrimination against the original defective code; no additional
+mutation reproducing those same failures was required.
 
-## Hallazgos
+## Findings
 
-No quedan hallazgos de corrección en el alcance del diff. Las dos causas
-confirmadas en la revisión previa quedan corregidas y verificadas con RED/GREEN.
+No correction findings remain within the diff scope. The two causes
+confirmed in the prior review are fixed and verified with RED/GREEN.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-Script oficial de la skill sobre copia de los dos archivos cambiados,
-page_extraction, tests del writer, #539 y las dos regresiones nuevas:
-98/100, 141 tests en 6 archivos. Nuevos tests: #633 5/100, #634 4/85.
-La herramienta marca wrappers de #634 como sin llamada productiva: revisión
-manual confirma que llaman check_metadata, que ejecuta extract/split reales y
-aserciones de cuatro campos y report. Avisos genéricos sobre unwrap/constantes
-no son defectos en estos tests. Alcance parcial, no métrica del core entero.
+Official skill script over a copy of the two changed files,
+page_extraction, writer tests, #539 and the two new regressions:
+98/100, 141 tests in 6 files. New tests: #633 5/100, #634 4/85.
+The tool flags #634 wrappers as without productive call: manual
+review confirms they call check_metadata, which runs real extract/split and
+assertions over four fields and the report. Generic notices about unwrap/constants
+are not defects in these tests. Partial scope, not a whole-core metric.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Resultado real: No security issues found. No unsafe/FFI añadido ni nuevas
-entradas de red o rutas públicas. La retención de metadatos contraria a Discard
-queda cubierta por las dos regresiones negativas. El scan no sustituye esta
-comprobación de comportamiento.
+Real result: No security issues found. No unsafe/FFI added nor new
+network inputs or public routes. Metadata retention contrary to Discard
+is covered by the two negative regressions. The scan does not replace this
+behavior check.
 
-## Validación final
+## Final validation
 
-Biblioteca: 6791 pasan, 3 omitidos. Clippy all-targets con -D warnings,
-cargo fmt --all -- --check y git diff --check pasan. QR completado antes del PR.
-CI remota posterior separada de la revisión local. No publicación de paquetes.
+Library: 6791 pass, 3 skipped. Clippy all-targets with -D warnings,
+cargo fmt --all -- --check and git diff --check pass. QR completed before the PR.
+Remote CI after, separate from the local review. No package publication.
 
-## Métricas
+## Metrics
 
-Dos archivos de producto cambiados, dos archivos de regresión nuevos, nueve tests
-nuevos y cuatro fallos RED relevantes. Cero hallazgos pendientes del diff.
+Two product files changed, two new regression files, nine new tests
+and four relevant RED failures. Zero pending findings from the diff.

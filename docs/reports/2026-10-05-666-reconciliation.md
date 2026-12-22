@@ -1,53 +1,53 @@
-# #666 — conciliación de pendientes y cierre F01–F06
+# #666 — reconciliation of pending items and closure of F01–F06
 
-## Resumen ejecutivo
+## Executive summary
 
-#666 confirmada OPEN el2026-10-05. Se cierra la revisión local de F01–F06 y del contrato compartido E07. No se rehacen implementaciones existentes ni se atribuyen nuevos resultados a informes históricos. Se corrige un hueco de las pruebas Standard14; ningún archivo de producto cambia en este incremento. La matriz pasa de18 a25 filas validadas localmente, sobre46. Quedan21 filas por cerrar; son contratos de la matriz, no21 fases nuevas ni21 implementaciones pendientes.
+#666 confirmed OPEN on 2026-10-05. The local review of F01–F06 and of the shared contract E07 is closed. Existing implementations are not redone and new results are not attributed to historical reports. One gap in the Standard14 tests is fixed; no product file changes in this increment. The matrix moves from 18 to 25 locally validated rows, out of 46. 21 rows remain to be closed; they are matrix contracts, not 21 new phases nor 21 pending implementations.
 
-## Contratos y evidencia
+## Contracts and evidence
 
-F01–F05: `text_standard14_metrics_contract_test` cubre224 PDFs,14 fuentes con anchos implícitos/explícitos y196 cambios de fuente con retorno; `text_spacing_contract_test` cubre ausencia/cero/no cero y recuperación; `text_encoding_contract_test` cubre las tablas completas, incluidas Symbol y Zapf. Fuentes externas AFM y pruebas de lectura/mutación: `2026-10-03-issue-666-standard14-output-review.md` y evidencia contigua. Las geometrías Zapf con ToUnicode explícito no sustituyen el contrato de codificación incorporada, comprobado aparte. Fuentes, PDFs y oráculos permanecen idénticos.
+F01–F05: `text_standard14_metrics_contract_test` covers 224 PDFs, 14 fonts with implicit/explicit widths and 196 font changes with return; `text_spacing_contract_test` covers absence/zero/non-zero and recovery; `text_encoding_contract_test` covers the complete tables, including Symbol and Zapf. External AFM sources and reading/mutation tests: `2026-10-03-issue-666-standard14-output-review.md` and contiguous evidence. The Zapf geometries with explicit ToUnicode do not replace the embedded encoding contract, which is verified separately. Fonts, PDFs and oracles remain identical.
 
-F06/E07: `text_type1_intrinsic_contract_test` conserva16 PDFs de PFB/CFF completos/subconjuntos, nombres reasignados, cuatro precedencias y avances; las pruebas embedded/expert complementan las variantes. Las dos pruebas inicialmente rojas del informe Type1 fueron corregidas bajo #674. Los hallazgos posteriores de procedimiento inerte y consumidor resuelto se corrigieron y se validaron en `2026-10-04-issue-666-qr-fixes.md`; `text_qr_regression_contract_test` prueba los16 casos por consumidor resuelto y el procedimiento inerte. El lector sigue siendo estático/acotado: no ejecuta PostScript calculado. Esa limitación preexistente no se presenta como soporte de un intérprete completo. Las políticas TrueType ya cerradas en F07 no bloquean F06.
+F06/E07: `text_type1_intrinsic_contract_test` keeps 16 PDFs of complete/subset PFB/CFF, reassigned names, four precedences and advances; the embedded/expert tests complement the variants. The two initially red tests from the Type1 report were corrected under #674. The later inert-procedure and resolved-consumer findings were fixed and validated in `2026-10-04-issue-666-qr-fixes.md`; `text_qr_regression_contract_test` tests the 16 cases per resolved consumer and the inert procedure. The reader remains static/bounded: it does not execute computed PostScript. That pre-existing limitation is not presented as support for a full interpreter. The TrueType policies already closed in F07 do not block F06.
 
-Validación actual: **79 PASS/0 FAIL/0 ignoradas**, siete targets. Clippy con warnings denegados y formato pasan. No se repite corpus: el producto es idéntico al validado por F10 (7248/0/3, corpus incluido). Evidencia de este incremento en `2026-10-05-666-reconciliation-evidence/`; hashes y comparación con la instantánea F10 incluidos. Los controles externos y seis mutaciones de entrada de Standard14/Type1 son evidencia previa, no ejecuciones nuevas.
+Current validation: **79 PASS/0 FAIL/0 ignored**, seven targets. Clippy with denied warnings and format pass. The corpus is not repeated: the product is identical to the one validated by F10 (7248/0/3, corpus included). Evidence of this increment in `2026-10-05-666-reconciliation-evidence/`; hashes and comparison with the F10 snapshot included. The external controls and six Standard14/Type1 input mutations are prior evidence, not new executions.
 
-## Hallazgos
+## Findings
 
-1. **Standard14 aceptaba coordenadas NaN:** `oxidize-pdf-core/tests/text_standard14_metrics_contract_test.rs:55`. El predicado `abs()>tolerancia` no detecta NaN. Se exige ahora finitud de x/y antes de tolerancia. Sonda sobre copias de la prueba real: ambos controles pasan; NaN pasaba antes y falla después con diagnóstico de coordenadas. Es un defecto de la guarda del test; no se observó NaN producido por el extractor.
-2. **Estados históricos presentados como pendientes vigentes:** `oxidize-pdf-core/tests/fixtures/text_contracts/coverage.json`. F01–F06/E07 todavía incluían RED o trabajos ya corregidos y mezclaban cierre local con CI global. Se actualizan sólo las siete filas contrastadas, manteniendo informes históricos y pendientes de integración explícitos.
+1. **Standard14 accepted NaN coordinates:** `oxidize-pdf-core/tests/text_standard14_metrics_contract_test.rs:55`. The predicate `abs()>tolerance` does not detect NaN. Finiteness of x/y is now demanded before the tolerance. Probe over copies of the real test: both controls pass; NaN passed before and fails after with a coordinate diagnostic. It is a defect of the test guard; no NaN produced by the extractor was observed.
+2. **Historical states presented as current pending:** `oxidize-pdf-core/tests/fixtures/text_contracts/coverage.json`. F01–F06/E07 still included RED or already-corrected work and mixed local closure with global CI. Only the seven contrasted rows are updated, keeping the historical reports and the integration pendings explicit.
 
-## Pendientes, en orden de cierre
+## Pending items, in closure order
 
-La siguiente acción es E08/E09. Las filas siguientes permanecen abiertas hasta su propia conciliación y validación; esta lista distingue trabajo por revisar de implementación demostrablemente ausente. No se promete que haya que añadir código en cada fila.
+The next action is E08/E09. The following rows stay open until their own reconciliation and validation; this list distinguishes work to review from demonstrably absent implementation. It is not promised that code must be added for every row.
 
-| Filas | Evidencia existente | Acción verificable para cerrar |
+| Rows | Existing evidence | Verifiable action to close |
 |---|---|---|
-| E08, E09 | Differences y precedencia; wrap corregido; recuperación de CMap | Revisar nombres inválidos y destinos Unicode malformados, incluidos surrogates; contrastar ambos consumidores y fijar pruebas/política donde falten. |
-| C01 | F09/F10 H/V con/sin ToUnicode; códigos no Unicode y colas | Conciliar estas pruebas con la fila Identity y cerrar su revisión específica; el pendiente de ausencia de ToUnicode ya tiene evidencia. |
-| C02–C06 |117 muestras Adobe, cinco colecciones, herencia KR y consumidores corregidos | Contrastar por familia H/V, revisión/supplement y límites; completar únicamente huecos demostrados y QR de estas filas. |
-| C07 | UseCMap, notdef,1–4 bytes y recuperación #678 | Conciliar límites, ciclos, prioridad y errores strict/lenient por consumidor; conservar las discrepancias MuPDF documentadas sin contarlas como coincidencias. |
-| C08 | F09/F10 recuperación privada; Registry indirecto corregido | Resolver compatibilidad Registry/Ordering/Supplement entre CMap y fuente y probar sus límites; no basta con la recuperación Unicode ya cerrada. |
-| U06 | Muestras CJK y políticas de recuperación | Vincular el cierre a C02–C06 y verificar repertorio H/V; no atribuir shaping a decodificación. |
-| U07 | No-BMP, ligaduras y combinantes válidos | Conciliar casos inválidos de E09, preservar secuencias sin normalización y cerrar QR del contrato. |
-| S01 | Standard14/Type3/CID, cero/no cero/ausente | Contrastar métricas inválidas por subtipo y consumidor contra las correcciones existentes; añadir sólo combinaciones sin prueba discriminante. |
-| S02, S05 | TJ/Tz y vertical #672/#673; cambios de estado | Revisar cobertura de signos, escalas, outlier y transiciones del estado de texto con valores geométricos observables. |
-| S03, S04 | Tracking y recuperación con controles de espacios y umbrales | Contrastar espacios literales/ToUnicode/implícitos, ajustes iniciales/finales y elegibilidad; demostrar acceso a cada guarda pendiente. |
-| S06 | Rotación, cizalla, escala y Forms; guarda NaN corregida | Conciliar combinaciones de fuente/transformación y validación externa del avance; cerrar revisión sin asumir producto cartesiano ilimitado. |
-| S07 |196 cambios Standard14, BT/ET, q/Q y Forms anidados | Contrastar aislamiento/restauración de recursos y estado entre operadores/Form; completar casos concretos que falten. |
-| S08 | Límites de programas/mapas F07–F10 y recuperación | Consolidar tabla de política por modo/API, sin confundir error del renderer con extracción de metadata válida. |
-| S09 | APIs por página/documento y subtipos de fuente | Completar equivalencia de salida con Forms mixtos y recursos sombreados; comparar contenido y posiciones, no sólo cantidades. |
+| E08, E09 | Differences and precedence; wrap corrected; CMap recovery | Review invalid names and malformed Unicode targets, including surrogates; contrast both consumers and set tests/policy where missing. |
+| C01 | F09/F10 H/V with/without ToUnicode; non-Unicode codes and queues | Reconcile these tests with the Identity row and close its specific review; the ToUnicode-absence pending already has evidence. |
+| C02–C06 | 117 Adobe samples, five collections, KR inheritance and corrected consumers | Contrast per family H/V, revision/supplement and bounds; complete only demonstrated gaps and run the QR of these rows. |
+| C07 | UseCMap, notdef, 1–4 bytes and recovery #678 | Reconcile bounds, cycles, priority and strict/lenient errors per consumer; keep the documented MuPDF discrepancies without counting them as matches. |
+| C08 | F09/F10 private recovery; indirect Registry corrected | Resolve Registry/Ordering/Supplement compatibility between CMap and font and test their bounds; the already-closed Unicode recovery is not enough. |
+| U06 | CJK samples and recovery policies | Link the closure to C02–C06 and verify the H/V repertoire; do not attribute shaping to decoding. |
+| U07 | Non-BMP, ligatures and valid combining marks | Reconcile invalid cases of E09, preserve sequences without normalization and close the contract QR. |
+| S01 | Standard14/Type3/CID, zero/non-zero/absent | Contrast invalid metrics per subtype and consumer against the existing corrections; add only combinations without a discriminating test. |
+| S02, S05 | TJ/Tz and vertical #672/#673; state changes | Review coverage of signs, scales, outliers and text-state transitions with observable geometric values. |
+| S03, S04 | Tracking and recovery with space and threshold controls | Contrast literal/ToUnicode/implicit spaces, initial/final adjustments and eligibility; demonstrate access to each pending guard. |
+| S06 | Rotation, shear, scale and Forms; NaN guard corrected | Reconcile font/transformation combinations and external validation of the advance; close the review without assuming an unbounded Cartesian product. |
+| S07 | 196 Standard14 changes, BT/ET, q/Q and nested Forms | Contrast resource and state isolation/restoration across operators/Forms; complete the concrete cases that are missing. |
+| S08 | Program/map bounds F07–F10 and recovery | Consolidate a policy table per mode/API, without confusing renderer errors with valid metadata extraction. |
+| S09 | Per-page/document APIs and font subtypes | Complete output equivalence with mixed Forms and shadowed resources; compare content and positions, not only quantities. |
 
-Después del cierre local de estas filas: revisión transversal y controles discriminantes; corpus final con métricas de sustituciones y contenido perdido según el plan, además de fusiones/orden; verificar el alcance real de esas métricas antes de darlas por hechas. Sólo después se inicia la CI, incluyendo configuraciones soportadas, MSRV y plataformas. Integración posterior requiere su alcance/autorización; no se hace merge ni release en este trabajo. No hay F11 ni se introduce nueva numeración.
+After the local closure of these rows: a transversal review and discriminating controls; the final corpus with substitution and lost-content metrics per the plan, plus merges/order; verify the real scope of those metrics before taking them for granted. Only then does CI start, including supported configurations, MSRV and platforms. Later integration requires its own scope/authorization; no merge or release is done in this work. There is no F11 and no new numbering is introduced.
 
-## Calidad de Tests (Kripteia)
+## Test quality (Kripteia)
 
-Ambos análisis repetidos en Standard14, Type1 y lector intrínseco. Standard14:100/100,7 tests; Type1:88/100,10 tests; lector intrínseco:94/100,7 tests. Resultados exactos en los tres logs; los helpers llegan al extractor real y las constantes son oráculos deliberados. La sonda NaN aporta discriminación que el scanner no garantiza. Las evidencias externas y mutaciones históricas conservan su fecha y alcance.
+Both analyses repeated in Standard14, Type1 and the intrinsic reader. Standard14: 100/100, 7 tests; Type1: 88/100, 10 tests; intrinsic reader: 94/100, 7 tests. Exact results in the three logs; the helpers reach the real extractor and the constants are deliberate oracles. The NaN probe contributes a discrimination the scanner does not guarantee. The external evidence and historical mutations keep their date and scope.
 
-## Análisis de Seguridad (Kripteia Security)
+## Security analysis (Kripteia Security)
 
-Sin alertas automáticas en los tres alcances. Se conserva el límite de512KiB del lector Type1, parsing sin ejecución de PostScript y controles de límites CFF existentes. Ningún cambio de producto ni dependencia; copias de sonda bajo target, sin alterar programas ni fuentes congelados.
+No automatic alerts in the three scopes. The 512KiB limit of the Type1 reader is kept, parsing without PostScript execution and the existing CFF bounds controls. No product or dependency changes; probe copies under target, without altering frozen programs or fonts.
 
-## Métricas
+## Metrics
 
-Siete filas conciliadas;79 pruebas pasan. Dos hallazgos corregidos (guarda de prueba y seguimiento). Revisión de tres targets principales y lector intrínseco, consumidores comunes y cinco informes históricos. CI/integración siguen pendientes globales. E08/E09 no iniciadas en este incremento.
+Seven rows reconciled; 79 tests pass. Two findings corrected (test guard and tracking). Review of three main targets and the intrinsic reader, common consumers and five historical reports. CI/integration remain globally pending. E08/E09 not started in this increment.

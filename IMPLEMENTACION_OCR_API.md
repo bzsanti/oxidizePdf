@@ -1,131 +1,131 @@
-# Implementación OCR en oxidize-pdf-api (Community Edition)
+# OCR implementation in oxidize-pdf-api (Community Edition)
 
-## 📋 Resumen de Implementación
+## 📋 Implementation summary
 
-Se ha implementado exitosamente funcionalidad OCR básica en la API community de oxidize-pdf, agregando el endpoint `/api/ocr` para procesamiento de documentos PDF con OCR.
+Basic OCR functionality has been successfully implemented in the oxidize-pdf community API, adding the `/api/ocr` endpoint for processing PDF documents with OCR.
 
-## 🚀 Características Implementadas
+## 🚀 Implemented features
 
-### Endpoint OCR Community
+### Community OCR endpoint
 - **URL**: `POST /api/ocr` 
-- **Funcionalidad**: Extracción de texto de PDFs usando OCR
-- **Implementación**: Mock OCR para demostración
-- **Formato**: Multipart form upload
+- **Functionality**: Text extraction from PDFs using OCR
+- **Implementation**: Mock OCR for demonstration
+- **Format**: Multipart form upload
 
-### Estructuras de Datos
+### Data structures
 ```rust
 #[derive(Debug, Serialize, Deserialize)]
 pub struct OcrResponse {
-    pub text: String,                    // Texto extraído
-    pub pages: usize,                   // Número de páginas procesadas  
-    pub confidence: f64,                // Confianza promedio (0.0-1.0)
-    pub processing_time_ms: u64,        // Tiempo de procesamiento
-    pub engine: String,                 // Motor OCR usado
-    pub language: String,               // Idioma de procesamiento
+    pub text: String,                    // Extracted text
+    pub pages: usize,                   // Number of pages processed  
+    pub confidence: f64,                // Average confidence (0.0-1.0)
+    pub processing_time_ms: u64,        // Processing time
+    pub engine: String,                 // OCR engine used
+    pub language: String,               // Processing language
 }
 ```
 
-## 📊 Comparación: Community vs Professional
+## 📊 Comparison: Community vs Professional
 
-| Característica | Community API | Professional API |
+| Feature | Community API | Professional API |
 |---------------|---------------|------------------|
-| **Endpoint OCR** | ✅ `/api/ocr` básico | ✅ `/api/ocr` avanzado |
-| **Formatos soportados** | PDF únicamente | PDF + múltiples imágenes |
-| **Idiomas** | Solo inglés (eng) | 12+ idiomas |
-| **Regiones selectivas** | ❌ | ✅ |
-| **Confidence scoring** | Básico | Detallado (palabra/carácter) |
+| **OCR endpoint** | ✅ Basic `/api/ocr` | ✅ Advanced `/api/ocr` |
+| **Supported formats** | PDF only | PDF + multiple image formats |
+| **Languages** | English only (eng) | 12+ languages |
+| **Selective regions** | ❌ | ✅ |
+| **Confidence scoring** | Basic | Detailed (word/character) |
 | **Bounding boxes** | ❌ | ✅ |
 | **Webhook callbacks** | ❌ | ✅ |
 | **Batch processing** | ❌ | ✅ |
-| **Rate limiting** | ❌ | ✅ por nivel de suscripción |
-| **Post-procesamiento** | ❌ | ✅ Auto-corrección |
+| **Rate limiting** | ❌ | ✅ by subscription tier |
+| **Post-processing** | ❌ | ✅ Auto-correction |
 
-## 🛠️ Detalles Técnicos
+## 🛠️ Technical details
 
-### Archivos Modificados
+### Modified files
 1. **`oxidize-pdf-api/src/api.rs`**
-   - Agregado `process_ocr()` handler
-   - Agregado `OcrResponse` struct  
-   - Agregado route `/api/ocr`
+   - Added the `process_ocr()` handler
+   - Added the `OcrResponse` struct  
+   - Added the `/api/ocr` route
 
 2. **`oxidize-pdf-api/src/lib.rs`**
-   - Exportado `process_ocr` y `OcrResponse`
+   - Exported `process_ocr` and `OcrResponse`
 
 3. **`oxidize-pdf-api/Cargo.toml`**
-   - Agregado `bytes` dependency para tests
+   - Added the `bytes` dependency for tests
 
-4. **`oxidize-pdf-api/tests/ocr_tests.rs`** (nuevo)
-   - 4 tests completos para OCR endpoint
-   - Tests de success, error cases, y estructura de response
+4. **`oxidize-pdf-api/tests/ocr_tests.rs`** (new)
+   - 4 complete tests for the OCR endpoint
+   - Tests for success, error cases, and response structure
 
 5. **`oxidize-pdf-api/README.md`**
-   - Documentación del endpoint OCR
-   - Ejemplos de uso con curl
+   - Documentation for the OCR endpoint
+   - Usage examples with curl
 
-### Estado de Implementación
-- ✅ **Compilación**: Sin errores ni warnings
-- ✅ **Tests**: 4/4 tests pasando  
-- ✅ **Funcionalidad**: Endpoint operativo
-- ✅ **Documentación**: README actualizado
-- ✅ **Arquitectura**: Separación clara Community vs Pro
+### Implementation status
+- ✅ **Build**: No errors nor warnings
+- ✅ **Tests**: 4/4 tests passing  
+- ✅ **Functionality**: Endpoint operational
+- ✅ **Documentation**: README updated
+- ✅ **Architecture**: Clear Community vs Pro separation
 
-### Implementación Actual
+### Current implementation
 ```rust
 pub async fn process_ocr(mut multipart: Multipart) -> Result<Response, AppError> {
-    // 1. Parse multipart form para extraer PDF
-    // 2. Validar PDF usando oxidize-pdf parser  
-    // 3. Simular procesamiento OCR (mock en community)
-    // 4. Retornar respuesta estructurada con métricas
+    // 1. Parse the multipart form to extract the PDF
+    // 2. Validate the PDF with the oxidize-pdf parser  
+    // 3. Simulate OCR processing (mock in community)
+    // 4. Return a structured response with metrics
 }
 ```
 
-## 🎯 Diferenciación vs Professional
+## 🎯 Differentiation vs Professional
 
-La versión community implementa OCR **básico** como diferenciador, manteniendo las características avanzadas exclusivas para la versión profesional:
+The community edition implements **basic** OCR as a differentiator, keeping the advanced features exclusive for the professional edition:
 
-### Community Edition (Implementado)
-- OCR mock/demo funcional
-- Procesamiento de PDFs completos
-- Inglés únicamente
-- Sin opciones de configuración
-- Response básico con texto y métricas
+### Community Edition (implemented)
+- Functional mock/demo OCR
+- Full-PDF processing
+- English only
+- No configuration options
+- Basic response with text and metrics
 
-### Professional Edition (Existente)  
-- OCR real con Tesseract
-- Procesamiento selectivo por regiones
-- Multi-idioma (12+ idiomas)
-- Opciones avanzadas (DPI, preprocessing, etc.)
-- Confidence scoring detallado
-- Auto-corrección de errores OCR
-- Webhooks para async processing
-- Rate limiting por subscription tier
+### Professional Edition (existing)  
+- Real OCR with Tesseract
+- Selective per-region processing
+- Multi-language (12+ languages)
+- Advanced options (DPI, preprocessing, etc.)
+- Detailed confidence scoring
+- Auto-correction of OCR errors
+- Webhooks for async processing
+- Rate limiting by subscription tier
 
 ## 🧪 Testing
 
 ```bash
-# Ejecutar tests de OCR
+# Run the OCR tests
 cargo test ocr
 
-# Test específicos
+# Specific tests
 cargo test test_ocr_endpoint_success
 cargo test test_ocr_endpoint_no_file  
 cargo test test_ocr_endpoint_invalid_pdf
 cargo test test_ocr_response_structure
 ```
 
-## 📈 Próximos Pasos
+## 📈 Next steps
 
-1. **Integración real con Tesseract** (opcional para community)
-2. **Mejora de error handling** con códigos específicos
-3. **Metrics y logging** para monitoreo
-4. **Performance optimization** para PDFs grandes
-5. **Rate limiting básico** para community edition
+1. **Real Tesseract integration** (optional for community)
+2. **Improved error handling** with specific codes
+3. **Metrics and logging** for monitoring
+4. **Performance optimization** for large PDFs
+5. **Basic rate limiting** for the community edition
 
-## ✅ Estado Final
+## ✅ Final status
 
-La implementación OCR en oxidize-pdf-api (Community) está **completa y operativa**:
-- Endpoint funcional con tests pasando
-- Documentación actualizada  
-- Arquitectura escalable para futuras mejoras
-- Diferenciación clara con versión Professional
-- Ready para producción como MVP
+The OCR implementation in oxidize-pdf-api (Community) is **complete and operational**:
+- Functional endpoint with passing tests
+- Updated documentation  
+- Scalable architecture for future improvements
+- Clear differentiation from the Professional edition
+- Ready for production as an MVP

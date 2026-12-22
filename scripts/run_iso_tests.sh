@@ -1,39 +1,39 @@
 #!/bin/bash
-# Script de ejecución completa de tests ISO
-# Ejecuta todos los tests de verificación ISO y genera reportes
+# Full ISO test execution script
+# Runs all ISO verification tests and generates reports
 
 set -e
 
-echo "🚀 Iniciando ejecución completa de tests ISO"
+echo "🚀 Starting full ISO test run"
 echo "=============================================="
 
-# Cambiar al directorio del proyecto
+# Change to the project directory
 cd "$(dirname "$0")/.."
 
-echo "📍 Directorio de trabajo: $(pwd)"
+echo "📍 Working directory: $(pwd)"
 
-# Ejecutar tests de verificación ISO
+# Run ISO verification tests
 echo ""
-echo "🧪 Ejecutando tests de verificación ISO..."
+echo "🧪 Running ISO verification tests..."
 cargo test --test iso_document_catalog_tests -- --nocapture
 
-# Verificar estadísticas actualizadas
+# Check updated statistics
 echo ""
-echo "📊 Estadísticas de cumplimiento actualizadas:"
+echo "📊 Updated compliance statistics:"
 python3 scripts/update_verification_status.py --stats
 
-# Generar reporte de cumplimiento
+# Generate the compliance report
 echo ""
-echo "📝 Generando reporte de cumplimiento..."
+echo "📝 Generating compliance report..."
 python3 scripts/generate_compliance_report.py --format both --output reports/
 
-# Mostrar algunos requisitos actualizados
+# Show a few updated requirements
 echo ""
-echo "🔍 Estado de requisitos clave:"
-echo "Requisito 7.687 (Catalog Type):"
+echo "🔍 Status of key requirements:"
+echo "Requirement 7.687 (Catalog Type):"
 python3 scripts/update_verification_status.py --show 7.687
 
 echo ""
-echo "✅ Ejecución completa de tests ISO finalizada"
-echo "📂 Reportes generados en: reports/"
-echo "🎯 Revisa las estadísticas arriba para ver el progreso"
+echo "✅ Full ISO test run finished"
+echo "📂 Reports generated in: reports/"
+echo "🎯 Check the statistics above to see the progress"

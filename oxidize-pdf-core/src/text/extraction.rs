@@ -844,21 +844,6 @@ impl TextExtractor {
         }
     }
 
-    /// Enable (or disable) flat-path reading-order reordering (issue #448).
-    ///
-    /// Off by default. When on, the flat `.text` path permutes its line groups
-    /// into reading order (left column before right, top block before bottom)
-    /// using the scale-relative XY-cut primitive; the text inside each group is
-    /// untouched, and the result is byte-identical whenever the stream order is
-    /// already the reading order. Only affects the flat path
-    /// (`ExtractionOptions::preserve_layout = false`, no `reorder_columns`).
-    ///
-    /// Consuming builder, so it chains after the constructors:
-    /// `TextExtractor::with_options(opts).with_reading_order(true)`.
-    ///
-    /// Known ceiling (issue #448 design §5.1): only reorders groups the newline
-    /// heuristic already separated — two columns drawn row-interleaved fall into
-    /// one group. `/Rotate ≠ 0` pages are ordered in unrotated page space.
     /// Retain one positioned fragment per source text-show run (#911).
     ///
     /// With `preserve_layout` extraction, the kerning-artifact merge, the
@@ -873,6 +858,30 @@ impl TextExtractor {
         self
     }
 
+    /// Enable (or disable) flat-path reading-order reordering (issues #448, #899).
+    ///
+    /// Off by default. When on, the flat `.text` path permutes its line groups
+    /// into reading order (left column before right, top block before bottom)
+    /// using the scale-relative XY-cut primitive. A region the cut cannot
+    /// split is read in bands: vertically stacked groups come out
+    /// top-to-bottom even when the stream emitted them shuffled, provided
+    /// the vertical gap between consecutive groups exceeds the configured
+    /// band tolerance of the smaller joining height (bottom-edge pitch
+    /// above 1.2x box height for equal-size groups at the shipped default);
+    /// groups with smaller spacing chain into one band, and groups sharing a
+    /// band always keep content-stream order. The text inside each group is
+    /// untouched, and the result is byte-identical whenever the stream order
+    /// is already the reading order. Only affects the flat path
+    /// (`ExtractionOptions::preserve_layout = false`, no `reorder_columns`);
+    /// `PlainTextExtractor` inherits it through its `preserve_layout`.
+    ///
+    /// Consuming builder, so it chains after the constructors:
+    /// `TextExtractor::with_options(opts).with_reading_order(true)`.
+    ///
+    /// Known ceiling (issue #448 design §5.1): only reorders groups the
+    /// newline heuristic already separated (two columns drawn row-interleaved
+    /// fall into one group). `/Rotate ≠ 0` pages are ordered in unrotated
+    /// page space.
     pub fn with_reading_order(mut self, enable: bool) -> Self {
         self.reading_order = enable;
         self
@@ -4640,16 +4649,20 @@ const SAME_LINE_EPS: f64 = 1e-6;
 ///
 /// Validated against the opt-in differential order gate on the full `t3-stress`
 /// corpus (`t3-stress-reading-order` baseline): with the option on, the
-/// misplaced-word rate drops 0.2486 → 0.2255 (−9.3%) versus the default flat
+/// misplaced-word rate drops 0.1538 → 0.1227 (−20.2%) versus the default flat
 /// path, at identical alignment coverage — the gain is reordering, not dropped
-/// text. That clears the design probe's ceiling estimate (~0.2375), so these
-/// values are kept rather than sweeping for a marginal further gain. (An
+/// text. (Original #448 calibration on the pre-#899 corpus state was
+/// 0.2486 → 0.2255; the baseline was re-recorded after the band-ordered leaves
+/// shipped, CI run 50556106777.) That clears the design probe's ceiling
+/// estimate (~0.2375 on the then-current corpus), so these values are kept
+/// rather than sweeping for a marginal further gain. (An
 /// earlier, geometrically wrong build that fed the cut un-CTM-scaled boxes
 /// scored a hair better here, 0.2226, purely because the corpus is
 /// identity-CTM-dominated; the correct page-space geometry is kept.)
 const READING_ORDER_CFG: flat_reading_order::CutConfig = flat_reading_order::CutConfig {
     horizontal_k: 1.0,
     vertical_k: 1.5,
+    band_k: flat_reading_order::BAND_TOLERANCE_FACTOR,
 };
 
 /// Fallback forward pen jump, in em, when font space metrics are unavailable.

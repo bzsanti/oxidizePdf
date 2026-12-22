@@ -1,57 +1,57 @@
-# Integración de #620
+# #620 integration
 
 Issue: #620 — benchmark(quality): define a consistent OmniDocBench text serialization contract — https://github.com/bzsanti/oxidizePdf/issues/620
 
-PR: https://github.com/bzsanti/oxidizePdf/pull/628, hacia `develop`.
-`oxidize-stats` permanece exclusivamente local por instrucción del usuario.
+PR: https://github.com/bzsanti/oxidizePdf/pull/628, toward `develop`.
+`oxidize-stats` remains exclusively local per user instruction.
 
-## Validación oficial de commits
+## Official commit validation
 
-Se integró develop hasta `4c479b2`. La base del extractor es `e1792e8` y el
-candidato probado es `b7fe817`; el wrapper corregido está en `84e274e`.
-El corpus completo ejecutó `export → evaluate → summarize → compare` sobre
-checkouts limpios del extractor, dataset y evaluador fijados. El intérprete
-conserva su ruta de entorno virtual: resolver su symlink perdía las dependencias;
-la regresión falló antes de corregirlo y las 33 pruebas pasan después.
+Develop was integrated up to `4c479b2`. The extractor base is `e1792e8` and the
+tested candidate is `b7fe817`; the corrected wrapper is in `84e274e`.
+The complete corpus ran `export → evaluate → summarize → compare` over
+clean checkouts of the pinned extractor, dataset and evaluator. The interpreter
+keeps its virtual-environment path: resolving its symlink lost the dependencies;
+the regression failed before fixing it and the 33 tests pass afterwards.
 
-Ambas ejecuciones conservan 981 predicciones, 921 páginas puntuables, 780 nativas,
-un error de extracción y el fallback de timeout del evaluador oficial. Los
-scores están vinculados a manifiestos de ejecución y hashes de las entradas.
+Both executions keep 981 predictions, 921 scorable pages, 780 native ones,
+one extraction error and the official evaluator's timeout fallback. The
+scores are linked to run manifests and input hashes.
 
-- Error de texto global: `0.4731168630606457` en ambas ejecuciones.
-- Similitud nativa: `0.6219601722288931` en ambas.
-- Delta de similitud global y nativa: `0.0`.
-- Exportadores local y stats: 981/981 archivos idénticos y mismo fallo.
-- SHA-256 de predicciones: `ca23487e62e2347ce0e1a7edd6d82dddf910435d8490db4debe6dcb83eab433f`.
+- Global text error: `0.4731168630606457` in both executions.
+- Native similarity: `0.6219601722288931` in both.
+- Global and native similarity delta: `0.0`.
+- Local and stats exporters: 981/981 identical files and the same failure.
+- Predictions SHA-256: `ca23487e62e2347ce0e1a7edd6d82dddf910435d8490db4debe6dcb83eab433f`.
 
-No se recalibró el baseline. Las métricas de orden y todos los resultados por
-página se conservan bajo `target/issue-620/integration/*-evaluation-2/result`.
-Los hashes, el resumen sellado y la comparación están en el JSON homónimo.
-Los primeros intentos que fallaron por el intérprete no produjeron manifiestos
-de ejecución válidos y se conservaron para diagnóstico.
+The baseline was not recalibrated. The order metrics and all per-page results are
+kept under `target/issue-620/integration/*-evaluation-2/result`.
+The hashes, the sealed summary and the comparison are in the same-named JSON.
+The first attempts that failed on the interpreter produced no valid run
+manifests and are kept for diagnosis.
 
-## Despliegue local de stats
+## Local stats deployment
 
-Nueva imagen `oxidize-stats:issue-620` compilada desde una copia del código
-validado, sin añadir remoto ni publicar ese repositorio. Se actualizaron los
-contenedores web/scheduler y el binario del worker. Ambos contenedores están
-saludables y el temporizador del worker vuelve a estar activo.
+New image `oxidize-stats:issue-620` built from a copy of the validated code,
+without adding a remote or publishing that repository. The web/scheduler
+containers and the worker binary were updated. Both containers are
+healthy and the worker timer is active again.
 
-La migración v13→v14 se ensayó primero sobre una copia consistente. Se creó
-un backup online antes del despliegue y se conservaron las imágenes y el binario
-previos. Tras desplegar, todos los valores anteriores de todas las tablas
-coinciden con el backup y `PRAGMA integrity_check` devuelve `ok`. Los 11
-resultados históricos se conservan como `legacy-unverified`.
+The v13→v14 migration was rehearsed first over a consistent copy. An
+online backup was created before deployment and the previous images and binary
+were kept. After deploying, all previous values of all tables
+match the backup and `PRAGMA integrity_check` returns `ok`. The 11
+historical results are kept as `legacy-unverified`.
 
-No se hizo un commit global de stats: su exportador, worker y dashboard dependen
-de trabajo local previo sin commit. Ese trabajo se preservó y permanece local;
-la imagen y el inventario de hashes `stats-source-snapshot.json` registran
-exactamente el código desplegado. Los deltas propios de #620 están guardados en
-los artefactos de la tarea.
+No global stats commit was made: its exporter, worker and dashboard depend on
+prior uncommitted local work. That work was preserved and remains local;
+the image and the hash inventory `stats-source-snapshot.json` record
+exactly the deployed code. The #620-specific deltas are saved in
+the task artifacts.
 
-## Validación y siguiente paso
+## Validation and next step
 
-Pasan las 106 pruebas focalizadas y los hooks (6.791 tests de biblioteca,
-3 ignorados), formato, Clippy y build. Se añadió un job de CI para el contrato
-Rust/Python. Pendiente al escribir este informe: CI del último commit documental
-y fusión de #628; no fusionar si un check requerido falla.
+The 106 focal tests and the hooks pass (6,791 library tests,
+3 ignored), format, Clippy and build. A CI job for the Rust/Python
+contract was added. Pending at the time of writing this report: CI of the last
+documentation commit and the merge of #628; do not merge if a required check fails.
