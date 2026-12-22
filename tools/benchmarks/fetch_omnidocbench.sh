@@ -86,6 +86,7 @@ with open(out, "w") as f:
 print("  %d entries" % len(files))
 PY
     fi
+    rm -f "$DEST/.failed"
     echo "[2/3] downloading and verifying files"
     python3 - "$TREE" > "$DEST/.filelist" <<'PY'
 import json, sys, urllib.parse
@@ -102,16 +103,33 @@ PY
       out="$DEST/$path"
       mkdir -p "$(dirname "$out")"
       if [[ -f "$out" && "$(wc -c < "$out")" -eq "$size" ]]; then
-        continue
+        # Size alone does not prove integrity: re-verify the LFS sha256
+        # before trusting an existing file, so a truncated-then-complete
+        # leftover cannot pass as downloaded.
+        if [[ -z "$oid" ]] || [[ "$(sha256sum "$out" | cut -d' ' -f1)" == "$oid" ]]; then
+          continue
+        fi
       fi
       echo "  [$i/$TOTAL] $path"
-      curl -sS -L --retry 3 --fail \
-        "https://huggingface.co/datasets/$DATASET_REPO/resolve/$REV/$enc" -o "$out"
+      # HTTP/1.1: ghcr/CDN edge resets HTTP/2 streams (CANCEL err 8) on long
+      # transfers; --retry-all-errors covers transient 404/5xx races on the
+      # resolve endpoint. Permanent failures land in .failed, never abort.
+      if ! curl -sS -L --http1.1 --retry 5 --retry-all-errors --retry-delay 3 \
+          --fail "https://huggingface.co/datasets/$DATASET_REPO/resolve/$REV/$enc" -o "$out"; then
+        echo "  FAILED: $path" >&2
+        printf '%s\n' "$path" >> "$DEST/.failed"
+        continue
+      fi
       if [[ -n "$oid" ]]; then
         got=$(sha256sum "$out" | cut -d' ' -f1)
-        [[ "$got" == "$oid" ]] || { echo "SHA256 MISMATCH for $path: got $got want $oid" >&2; exit 1; }
+        [[ "$got" == "$oid" ]] || { echo "  SHA256 MISMATCH: $path (got $got want $oid)" >&2; printf '%s\n' "$path" >> "$DEST/.failed"; continue; }
       fi
     done < "$DEST/.filelist"
+    if [[ -s "$DEST/.failed" ]]; then
+      echo "incomplete: $(wc -l < "$DEST/.failed") file(s) failed, listed in $DEST/.failed" >&2
+      echo "re-run the same command to retry only the missing files" >&2
+      exit 1
+    fi
     echo "[3/3] writing SHA256SUMS"
     (cd "$DEST" && find . -type f ! -name SHA256SUMS ! -name .filelist \
         ! -name dataset-tree.json -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
