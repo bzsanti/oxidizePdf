@@ -919,8 +919,9 @@ impl TextExtractor {
     /// untouched, and the result is byte-identical whenever the stream order
     /// is already the reading order. Only affects the flat path
     /// (`ExtractionOptions::preserve_layout = false`, no `reorder_columns`);
-    /// `PlainTextExtractor` inherits it through its `preserve_layout`, whose
-    /// leaf policy is its own field (#957).
+    /// `PlainTextExtractor::preserve_layout` runs this reordering but pins
+    /// `LeafOrder::Stream`, so band selection is available only through this
+    /// builder (#957).
     ///
     /// Consuming builder, so it chains after the constructors:
     /// `TextExtractor::with_options(opts).with_reading_order(true)`.

@@ -18,10 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `LeafOrder` (`oxidize_pdf::text`), `TextExtractor::with_leaf_order` and the
-  `PlainTextConfig::leaf_order` field: explicit choice of how the flat-path
-  reading-order primitive orders leaves it cannot split, replacing the implicit
-  bundling that shipped in 5.9.1 (#957; see Fixed).
+- `LeafOrder` (`oxidize_pdf::text`) and `TextExtractor::with_leaf_order`:
+  explicit choice of how the flat-path reading-order primitive orders leaves it
+  cannot split, replacing the implicit bundling that shipped in 5.9.1 (#957;
+  see Fixed). The `PlainTextConfig` facade does not gain a field — adding any
+  field to that exhaustively constructible struct is major-only under the
+  semver gate (same rule #911 recorded) — so the facade pins `Stream` and band
+  selection is available through the `TextExtractor` builder.
 
 ### Fixed
 
@@ -44,7 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`docs/benchmarks/bracketing-5.9.1/README.md`). The shipped default is now
   `LeafOrder::Stream` (the contract through 5.9.0); `LeafOrder::Bands` (the
   #899 recovery) remains available on
-  `TextExtractor::with_leaf_order` and `PlainTextConfig::leaf_order`. The
+  `TextExtractor::with_leaf_order`, and `PlainTextConfig::preserve_layout`
+  pins `Stream` while exposing it. The
   differential order gate was re-recorded for the restored default
   (`t3-stress-reading-order` 0.130577 → 0.133607, the intentional cost of
   leaving already-correct streams alone).
