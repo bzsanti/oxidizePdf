@@ -339,7 +339,7 @@ class ReviewRegressionTests(unittest.TestCase):
             GATE._write_json(dataset, [page("source.pdf_1.jpg")])
             (root / "source.pdf").write_bytes(b"fixture")
             predictions = root / "predictions"
-            args = argparse.Namespace(dataset=dataset,dataset_root=root,evaluator_root=repository,pdf_root=root,source_root=repository,predictions=predictions,manifest=root / "manifest.json",dataset_revision="dataset",evaluator_revision="evaluator",allow_dirty=True,serialization="rust-split-whitespace-v1")
+            args = argparse.Namespace(dataset=dataset,dataset_root=root,evaluator_root=repository,pdf_root=root,source_root=repository,predictions=predictions,manifest=root / "manifest.json",dataset_revision="dataset",evaluator_revision="evaluator",allow_dirty=True,serialization="rust-split-whitespace-v1",benchmark="v1.0")
             real_run = subprocess.run
             def command(cmd, **kwargs):
                 if cmd[0] != "cargo":
@@ -404,6 +404,7 @@ class PdfResolutionTests(unittest.TestCase):
                 evaluator_revision="evaluator-rev",
                 allow_dirty=True,
                 serialization="rust-split-whitespace-v1",
+                benchmark="v1.0",
             )
             with mock.patch.object(GATE, "verified_revision", return_value={"git_sha": "verified", "worktree_clean": True}), mock.patch.object(
                 GATE, "git_provenance", return_value={"git_sha": "candidate", "worktree_clean": True}
@@ -467,6 +468,68 @@ class PdfResolutionTests(unittest.TestCase):
                 GATE.export_predictions(args)
             repeated = GATE.load_json(second_manifest)
             self.assertEqual(recorded["predictions_sha256"], repeated["predictions_sha256"])
+
+
+class V16BenchmarkTests(unittest.TestCase):
+    def test_default_identity_remains_sealed_v10(self):
+        identity = GATE.identity_fixture()
+        self.assertEqual(identity["protocol"], GATE.PROTOCOL)
+        self.assertEqual(identity["evaluator_config_sha256"], GATE.file_hash(GATE.EVALUATOR_CONFIG))
+
+    def test_v16_identity_uses_official_v16_config(self):
+        identity = GATE.identity_fixture(benchmark="v1.6")
+        self.assertEqual(identity["protocol"], GATE.V16_PROTOCOL)
+        self.assertEqual(
+            identity["evaluator_config_sha256"],
+            GATE.file_hash(GATE.benchmark_config_path("v1.6")),
+        )
+        self.assertNotEqual(
+            identity["evaluator_config_sha256"],
+            GATE.identity_fixture()["evaluator_config_sha256"],
+        )
+        GATE.validate_identity(identity)
+
+    def test_unknown_benchmark_is_rejected(self):
+        with self.assertRaises(ValueError):
+            GATE.identity_fixture(benchmark="v9.9")
+        with self.assertRaises(ValueError):
+            GATE.benchmark_for_protocol("nope")
+        for name in ("v1.0", "v1.6"):
+            self.assertEqual(GATE.benchmark_for_protocol(GATE.benchmark_protocol(name)), name)
+
+    def test_v16_subset_keeps_pages_with_source_pdf_in_original_order(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            pdfs = root / "ori_pdfs"
+            pdfs.mkdir()
+            (pdfs / "a.pdf_1.pdf").write_bytes(b"a")
+            (pdfs / "c.pdf_3.pdf").write_bytes(b"c")
+            dataset = root / "OmniDocBench-v16.json"
+            GATE._write_json(dataset, [page("a.pdf_1.jpg"), page("b.pdf_2.jpg"), page("c.pdf_3.png")])
+            out = root / "subset.json"
+            args = argparse.Namespace(dataset=dataset, pdf_root=pdfs, output=out)
+            GATE.v16_subset_command(args)
+            kept = GATE.load_json(out)
+            self.assertEqual([Path(e["page_info"]["image_path"]).name for e in kept], ["a.pdf_1.jpg", "c.pdf_3.png"])
+            first = GATE.file_hash(out)
+            GATE.v16_subset_command(args)
+            self.assertEqual(first, GATE.file_hash(out))
+            (pdfs / "a.pdf_1.pdf").unlink()
+            (pdfs / "b.pdf_2.pdf").write_bytes(b"b")
+            GATE.v16_subset_command(args)
+            kept = GATE.load_json(out)
+            self.assertEqual([Path(e["page_info"]["image_path"]).name for e in kept], ["b.pdf_2.jpg", "c.pdf_3.png"])
+
+    def test_v16_subset_refuses_empty_population(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            pdfs = root / "ori_pdfs"
+            pdfs.mkdir()
+            dataset = root / "OmniDocBench-v16.json"
+            GATE._write_json(dataset, [page("a.pdf_1.jpg")])
+            args = argparse.Namespace(dataset=dataset, pdf_root=pdfs, output=root / "subset.json")
+            with self.assertRaisesRegex(ValueError, "no v1.6 pages"):
+                GATE.v16_subset_command(args)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,20 @@ from typing import Any
 SCHEMA_VERSION = "oxidize-pdf-omnidocbench-gate/v2"
 POPULATION_VERSION = "native-text-v1"
 PROTOCOL = "OmniDocBench/end2end_eval/quick_match/text"
+V16_PROTOCOL = "OmniDocBench-v1.6/end2end_eval/quick_match/text"
+# Benchmark -> (protocol string, official-config fixture). v1.6 is measured on
+# the deterministic PDF-available subset of the v1.6 annotation (see the
+# `v16-subset` subcommand): upstream publishes images only, so pages whose
+# source PDF does not exist cannot be fed to a PDF extractor. The subset rule,
+# not the gate schema, is what distinguishes the two headline populations.
+BENCHMARK_PROTOCOLS = {
+    "v1.0": PROTOCOL,
+    "v1.6": V16_PROTOCOL,
+}
+BENCHMARK_CONFIGS = {
+    "v1.0": "omnidocbench-v1-official.yaml",
+    "v1.6": "omnidocbench-v1.6-official.yaml",
+}
 EXCLUDED_DATA_SOURCES = frozenset({"note"})
 EXCLUDED_SPECIAL_ISSUES = frozenset({"fuzzy_scan"})
 OFFICIAL_TEXT_CATEGORIES = frozenset(
@@ -45,7 +59,27 @@ IDENTITY_FIELDS = (
 
 SERIALIZATION_IDS = ("rust-split-whitespace-v1", "preserve-text-v1")
 SERIALIZATION_VECTORS = Path(__file__).resolve().parents[2] / "oxidize-pdf-core/examples/support/omnidocbench-serialization-v1.json"
-EVALUATOR_CONFIG = Path(__file__).with_name("fixtures") / "omnidocbench-v1-official.yaml"
+EVALUATOR_CONFIG_DIR = Path(__file__).with_name("fixtures")
+EVALUATOR_CONFIG = EVALUATOR_CONFIG_DIR / BENCHMARK_CONFIGS["v1.0"]
+
+
+def benchmark_protocol(benchmark: str) -> str:
+    try:
+        return BENCHMARK_PROTOCOLS[benchmark]
+    except KeyError as error:
+        raise ValueError(f"unknown benchmark: {benchmark!r}") from error
+
+
+def benchmark_config_path(benchmark: str) -> Path:
+    benchmark_protocol(benchmark)  # validates the name
+    return EVALUATOR_CONFIG_DIR / BENCHMARK_CONFIGS[benchmark]
+
+
+def benchmark_for_protocol(protocol: str) -> str:
+    for name, value in BENCHMARK_PROTOCOLS.items():
+        if value == protocol:
+            return name
+    raise ValueError(f"unknown benchmark protocol: {protocol!r}")
 # These describe implementations, not the semantics being compared. They remain
 # mandatory provenance in each sealed identity.
 IMPLEMENTATION_FIELDS = ("exporter_sha256", "source_lock_sha256", "rustc_version", "cargo_version")
@@ -79,7 +113,7 @@ def validate_identity(identity: dict[str, Any]) -> None:
         raise ValueError("invalid serialization configuration")
     if identity["serialization_vectors_sha256"] != file_hash(SERIALIZATION_VECTORS):
         raise ValueError("unknown serialization conformance vectors")
-    if identity["ocr_enabled"] is not False or identity["protocol"] != PROTOCOL:
+    if identity["ocr_enabled"] is not False or identity["protocol"] not in BENCHMARK_PROTOCOLS.values():
         raise ValueError("manifest does not describe the supported OCR-free protocol")
 
 
@@ -203,12 +237,12 @@ def command_version(*command: str) -> str:
     ).stdout.strip()
 
 
-def identity_fixture(**overrides: Any) -> dict[str, Any]:
+def identity_fixture(*, benchmark: str = "v1.0", **overrides: Any) -> dict[str, Any]:
     identity = {
         "schema_version": SCHEMA_VERSION,
         "dataset_revision": "dataset",
         "evaluator_revision": "evaluator",
-        "protocol": PROTOCOL,
+        "protocol": benchmark_protocol(benchmark),
         "ocr_enabled": False,
         "population_version": POPULATION_VERSION,
         "extraction_config": {
@@ -221,7 +255,7 @@ def identity_fixture(**overrides: Any) -> dict[str, Any]:
         },
         "serialization": serialization_contract("rust-split-whitespace-v1"),
         "serialization_vectors_sha256": file_hash(SERIALIZATION_VECTORS),
-        "evaluator_config_sha256": file_hash(EVALUATOR_CONFIG),
+        "evaluator_config_sha256": file_hash(benchmark_config_path(benchmark)),
         "exporter_sha256": "a" * 64,
         "source_lock_sha256": "b" * 64,
         "rustc_version": "rustc",
@@ -470,10 +504,11 @@ def export_predictions(args: argparse.Namespace) -> None:
     _dataset_metadata(dataset)
     dataset_root = args.dataset_root.resolve()
     evaluator_root = args.evaluator_root.resolve()
-    try:
-        args.dataset.resolve().relative_to(dataset_root)
-    except ValueError as error:
-        raise ValueError("--dataset must be inside --dataset-root") from error
+    if args.benchmark == "v1.0":
+        try:
+            args.dataset.resolve().relative_to(dataset_root)
+        except ValueError as error:
+            raise ValueError("--dataset must be inside --dataset-root") from error
     dataset_provenance = verified_revision(
         dataset_root, args.dataset_revision, "dataset"
     )
@@ -481,6 +516,24 @@ def export_predictions(args: argparse.Namespace) -> None:
         evaluator_root, args.evaluator_revision, "evaluator"
     )
     pdfs = _pdf_index(args.pdf_root)
+    if args.benchmark == "v1.6":
+        # The subset lives outside the pinned checkout (writing there would
+        # dirty it); prove it equals the deterministic v1.6 population derived
+        # from the revision-pinned full annotation and this exact --pdf-root.
+        full = dataset_root / "OmniDocBench.json"
+        if not full.is_file():
+            raise ValueError("v1.6 export requires OmniDocBench.json inside --dataset-root")
+        derived = derive_v16_subset(load_json(full), pdfs)
+        if not derived:
+            raise ValueError("v1.6 subset is empty for this --pdf-root")
+        if canonical_json(dataset) != canonical_json(derived):
+            raise ValueError(
+                "--dataset is not the v1.6 subset derived from the pinned "
+                "annotation and --pdf-root; regenerate with the v16-subset command"
+            )
+        dataset_provenance["source_annotation_sha256"] = file_hash(full)
+        dataset_provenance["derived_pages"] = len(derived)
+        dataset_provenance["source_pages"] = len(load_json(full))
     jobs = []
     for entry in sorted(dataset, key=lambda item: Path(item["page_info"]["image_path"]).name):
         source, page_index = resolve_source_pdf(entry, pdfs)
@@ -520,7 +573,7 @@ def export_predictions(args: argparse.Namespace) -> None:
             (support / name).write_bytes((exporter.parent / "support" / name).read_bytes())
         exporter_sha256 = exporter_bundle_hash(examples)
         vectors_sha256 = file_hash(support / "omnidocbench-serialization-v1.json")
-        config_template = EVALUATOR_CONFIG.read_bytes()
+        config_template = benchmark_config_path(args.benchmark).read_bytes()
         _write_json(jobs_path, jobs)
         command_env = os.environ.copy()
         command_env.setdefault(
@@ -537,6 +590,7 @@ def export_predictions(args: argparse.Namespace) -> None:
             raise ValueError("exporter serialization differs from requested contract")
         archived_lock_sha256 = file_hash(archived_source / "Cargo.lock")
     identity = identity_fixture(
+        benchmark=args.benchmark,
         dataset_revision=args.dataset_revision,
         evaluator_revision=args.evaluator_revision,
         extraction_config=report["extraction_config"],
@@ -579,7 +633,9 @@ def evaluate_command(args: argparse.Namespace) -> None:
     shutil.copyfile(args.dataset, dataset)
     if tree_hash(predictions) != manifest.get("predictions_sha256") or file_hash(dataset) != manifest.get("dataset_sha256"):
         raise ValueError("evaluation input hashes do not match export manifest")
-    template = EVALUATOR_CONFIG.read_bytes()
+    template = benchmark_config_path(
+        benchmark_for_protocol(manifest["identity"]["protocol"])
+    ).read_bytes()
     if hashlib.sha256(template).hexdigest() != manifest["identity"]["evaluator_config_sha256"]:
         raise ValueError("evaluation template hash does not match export manifest")
     configuration = output / "evaluation.yaml"
@@ -654,6 +710,43 @@ def summarize_command(args: argparse.Namespace) -> None:
     _write_json(args.output, result)
 
 
+def derive_v16_subset(dataset: list[dict[str, Any]], pdfs: dict[str, Path]) -> list[dict[str, Any]]:
+    """The v1.6 measurable population: pages whose source PDF actually resolves.
+
+    Upstream OmniDocBench v1.6 ships images only; 670 of its 1651 pages have no
+    published source PDF, so a PDF extractor cannot be measured on them. This keeps,
+    in original order, exactly the pages that ``resolve_source_pdf`` can bind (the
+    same predicate export uses), so the subset equals the exportable population -
+    here 981 pages, the v1.0 population under v1.6 re-annotation. Deterministic.
+    """
+    kept = []
+    for entry in dataset:
+        try:
+            resolve_source_pdf(entry, pdfs)
+        except ValueError:
+            continue
+        kept.append(entry)
+    return kept
+
+
+def v16_subset_command(args: argparse.Namespace) -> None:
+    """Materialize the v1.6 subset that ``export --benchmark v1.6`` derives and re-verifies.
+
+    The export step re-derives this subset from --dataset-root's full annotation and
+    --pdf-root and requires byte equality with --dataset, so the run only seals what
+    the gate itself would derive; this command is the convenience that produces it.
+    """
+    dataset = load_json(args.dataset)
+    if not isinstance(dataset, list):
+        raise ValueError("dataset JSON must be an array")
+    kept = derive_v16_subset(dataset, _pdf_index(args.pdf_root))
+    if not kept:
+        raise ValueError("no v1.6 pages have a source PDF in the given root")
+    _write_json(args.output, kept)
+    print(f"v16-subset: kept {len(kept)} of {len(dataset)} pages -> {args.output}")
+    print(f"v16-subset-sha256 {file_hash(args.output)}")
+
+
 def compare_command(args: argparse.Namespace) -> None:
     result = compare_summaries(load_json(args.baseline), load_json(args.candidate))
     _write_json(args.output, result)
@@ -672,6 +765,7 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--manifest", type=Path, required=True)
     export.add_argument("--dataset-revision", required=True)
     export.add_argument("--evaluator-revision", required=True)
+    export.add_argument("--benchmark", choices=tuple(BENCHMARK_PROTOCOLS), default="v1.0")
     export.add_argument("--allow-dirty", action="store_true")
     export.add_argument("--serialization", choices=SERIALIZATION_IDS, default=SERIALIZATION_IDS[0])
     export.set_defaults(handler=export_predictions)
@@ -689,6 +783,11 @@ def build_parser() -> argparse.ArgumentParser:
     summary.add_argument("--output", type=Path, required=True)
     summary.set_defaults(handler=summarize_command)
     compare = commands.add_parser("compare", help="compare compatible summaries")
+    subset = commands.add_parser("v16-subset", help="derive the PDF-available v1.6 annotation subset deterministically")
+    subset.add_argument("--dataset", type=Path, required=True, help="full v1.6 OmniDocBench.json")
+    subset.add_argument("--pdf-root", type=Path, required=True, help="directory of source PDF slices (<stem>.pdf)")
+    subset.add_argument("--output", type=Path, required=True)
+    subset.set_defaults(handler=v16_subset_command)
     compare.add_argument("--baseline", type=Path, required=True)
     compare.add_argument("--candidate", type=Path, required=True)
     compare.add_argument("--output", type=Path, required=True)
