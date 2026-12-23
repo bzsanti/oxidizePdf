@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+### Added
+
+- OmniDocBench v1.0 non-regression gate (#947 AC4):
+  `docs/benchmarks/extraction-non-regression.json` seals the per-metric release
+  baseline (text global/EN/ZH, reading order) from the published-version record
+  `docs/benchmarks/extraction-5.10.0/` with maintainer-approved margins (fail
+  at +0.01 above baseline, warn at +0.003; the #957 regression of +0.032 would
+  have been cut). `tools/benchmarks/non_regression_gate.py` checks a full gate
+  run against it (protocol pins, population identity, per-metric verdicts;
+  standard library only, unittest in `non_regression_gate_test.py`) and
+  `.github/workflows/extraction-non-regression.yml` runs the full corpus
+  measurement on every `v*` tag push and on manual dispatch, uploading summary,
+  manifest and per-page score aggregates as evidence.
+
 ## [5.10.0] - 2026-12-23
 
 ### Added

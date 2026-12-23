@@ -1,0 +1,89 @@
+{
+  "schema_version": "oxidize-pdf-extraction-non-regression/v1",
+  "purpose": "Release-gate baseline for #947 AC4: OmniDocBench v1.0 per-metric non-regression thresholds, sealed from the published-version record docs/benchmarks/extraction-5.10.0/. tools/benchmarks/non_regression_gate.py checks every run against this file; the record remains the authority for provenance.",
+  "sealed_from": {
+    "record": "docs/benchmarks/extraction-5.10.0",
+    "crate_version": "5.10.0",
+    "tag": "v5.10.0",
+    "git_sha": "10ab34b7d75bced299339613c2c38a4307ac5c93",
+    "sealed_at": "2026-12-23"
+  },
+  "protocol": {
+    "gate_schema_version": "oxidize-pdf-omnidocbench-gate/v2",
+    "population_version": "native-text-v1",
+    "serialization": "rust-split-whitespace-v1",
+    "dataset_revision": "f5f559bddf50e36f7f9899d842d0006f13ce8afc",
+    "evaluator_revision": "337cc26965893db3ef53ddc119a6d6bb5bde096f",
+    "ocr_enabled": false,
+    "submitted_pages": 981,
+    "scored_pages": 921,
+    "scored_pages_sha256": "ab0cf0c4fbd220b09338dc45fb07e1cf22299abc313b755fa7d5e474673cfa35"
+  },
+  "margins": {
+    "fail_above_baseline": 0.01,
+    "warn_above_baseline": 0.003,
+    "rationale": "Margin decision 2026-12-23 (maintainer): the #957 regression moved global text by +0.032 and would have been cut; runs on the same toolchain reproduce sealed values exactly (0.000), so +0.003 flags drift while +0.01 gates releases; zero-margin would couple the gate to runner toolchain changes."
+  },
+  "metrics": {
+    "text_global": {
+      "gated": true,
+      "baseline": 0.47573329706206785,
+      "pages": 921,
+      "source": "summary.metrics.official_global_text_edit_distance",
+      "description": "Official text block Edit_dist, evaluator per-page mean over the 921 scored pages (lower is better)."
+    },
+    "text_en": {
+      "gated": true,
+      "baseline": 0.21965401135049312,
+      "pages": 275,
+      "source": "per-page text scores joined to dataset page_attribute.language=english",
+      "description": "Official text block Edit_dist, English-bucket per-page mean."
+    },
+    "text_zh": {
+      "gated": true,
+      "baseline": 0.5429933633660353,
+      "pages": 568,
+      "source": "per-page text scores joined to dataset page_attribute.language=simplified_chinese",
+      "description": "Official text block Edit_dist, Simplified-Chinese-bucket per-page mean."
+    },
+    "order_global": {
+      "gated": true,
+      "baseline": 0.29606391762852785,
+      "pages": 921,
+      "source": "per-page reading-order scores, fsum mean over the 921 scored pages",
+      "description": "Official reading order Edit_dist, per-page mean (lower is better)."
+    },
+    "text_mixed": {
+      "gated": false,
+      "baseline": 0.8887856805239855,
+      "pages": 78,
+      "description": "Text Edit_dist, en_ch_mixed bucket. Reference only: 78 pages make this bucket noisy."
+    },
+    "order_en": {
+      "gated": false,
+      "baseline": 0.076446617106044,
+      "pages": 275,
+      "description": "Reading-order Edit_dist, English bucket. Reference split retained from the record."
+    },
+    "order_zh": {
+      "gated": false,
+      "baseline": 0.32423135927478114,
+      "pages": 568,
+      "description": "Reading-order Edit_dist, Simplified-Chinese bucket. Reference split retained from the record."
+    },
+    "order_mixed": {
+      "gated": false,
+      "baseline": 0.8652389277389277,
+      "pages": 78,
+      "description": "Reading-order Edit_dist, en_ch_mixed bucket. Reference only."
+    },
+    "native_text_diagnostic": {
+      "gated": false,
+      "baseline": 0.3811292325343247,
+      "pages": 780,
+      "source": "summary.metrics.native_text_edit_distance",
+      "description": "Gate-internal native-text population diagnostic (not an official OmniDocBench figure). Reference only."
+    }
+  },
+  "update_policy": "Regenerate only from a sealed docs/benchmarks/extraction-<version>/ record after a maintainer-approved re-baseline (same ritual as the records: run, publish record PR, then point this file at it). Never edit baseline values to turn a failing gate green."
+}
