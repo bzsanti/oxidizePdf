@@ -28,14 +28,26 @@ evaluator. Commands and prerequisites: `docs/benchmarks/extraction-5.9.1/README.
 
 - #957's suspects (#899 band-leaf order, #910 `/Rotate 180`, #911 `preserve_run_geometry`) are
   **excluded as the release-window cause**: the sealed per-page scores at v5.8.0 and v5.9.0 are
-  identical to the published 5.7.0 file on all 921 pages.
+  identical to the published 5.7.0 file on all 921 pages, text and order.
 - The regression enters entirely within `v5.9.0..v5.9.1`. Eleven commits in that range touch
-  `oxidize-pdf-core/src`; five change extraction behavior by construction: `f6add6f7`,
-  `680a2452`, `a7517f0d` (#899 follow-ups, landing **after** the v5.9.0 tag) and `fd850f54`,
-  `8fd78b97` (#935 lexer encoding-char recovery). The rest are comments, rustfmt and doc strings.
-- Between v5.9.0 and v5.9.1: 112 pages worse, 90 better, 719 identical (text); 79 pages worse on
-  reading order. `regressed-pages-v5.9.0-to-v5.9.1.json` lists the regressed population with both
-  scores per page, sorted by delta.
+  `oxidize-pdf-core/src`; the behavioral one is `f6add6f7` ("fix(text): band-ordered leaves
+  recover visual order for shuffled streams (#899)", merged after the v5.9.0 tag). Evidence:
+  a 202-page subset export (the 112 regressed + 90 improved pages) run at `f6add6f7` produces
+  the **5.9.1 bytes on 202/202 pages** and differs from v5.9.0 on all of them; `a7517f0d`
+  (latest #899 follow-up) is byte-equal to `f6add6f7`, so the refactors changed nothing; and
+  the #935 lexer rewrite (`fd850f54`, `8fd78b97`) contributed no byte change to this population.
+- Mechanism: `PlainTextConfig::preserve_layout()` enables `with_reading_order`
+  (`plaintext/extractor.rs:166`), so the sealed protocol does run the flat band-ordered leaf.
+  All 112 regressed pages are byte-permutations of their v5.9.0 predictions (character multiset
+  identical) — pure reordering, no content change.
+- Cause buckets over the 539 reordering leaves of the 112 regressed pages: 54.9% row-pair bands
+  with a stream that already follows the visual stack (banding relocates headers/footers and
+  block starts), 24.9% mega-bands (a single band merges ≥40% of the leaf), 18.0% other,
+  2.2% genuinely high-violation streams. The 90 improved pages show the same shape distribution
+  (leaf-violation-rate median 0.034 vs 0.029 regressed): **geometry alone does not separate
+  harmful from beneficial banding on this corpus**; the tradeoff is decided by ground truth.
+- `regressed-pages-v5.9.0-to-v5.9.1.json` lists the regressed population with both scores per
+  page, sorted by delta.
 
 ## Files
 
