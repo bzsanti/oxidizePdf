@@ -9,7 +9,8 @@
 //! The OCR system uses a trait-based approach that allows for multiple OCR providers:
 //!
 //! - **OcrProvider trait**: Generic interface for OCR engines
-//! - **Pluggable implementations**: Support for local (Tesseract) and cloud (Azure, AWS) providers
+//! - **Pluggable implementations**: Support for local (Tesseract) processing
+//!   and, for any other engine, the caller-supplied `OcrProvider` seam (#903)
 //! - **Result standardization**: Consistent output format regardless of provider
 //! - **Error handling**: Comprehensive error types for OCR operations
 //!
@@ -940,18 +941,17 @@ impl OcrProcessingResult {
 }
 
 /// Supported OCR engines
+///
+/// Only engines the compiled build actually implements are listed: the cloud
+/// variants (`Azure`, `Aws`, `GoogleCloud`) advertised capability that never
+/// existed in any published build and were retired per the #903 decision
+/// (recognition is caller-supplied through [`OcrProvider`]; #931).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OcrEngine {
     /// Mock OCR provider for testing
     Mock,
     /// Tesseract OCR (local processing)
     Tesseract,
-    /// Azure Computer Vision OCR
-    Azure,
-    /// AWS Textract
-    Aws,
-    /// Google Cloud Vision OCR
-    GoogleCloud,
 }
 
 impl OcrEngine {
@@ -960,9 +960,6 @@ impl OcrEngine {
         match self {
             OcrEngine::Mock => "Mock OCR",
             OcrEngine::Tesseract => "Tesseract",
-            OcrEngine::Azure => "Azure Computer Vision",
-            OcrEngine::Aws => "AWS Textract",
-            OcrEngine::GoogleCloud => "Google Cloud Vision",
         }
     }
 
@@ -974,9 +971,6 @@ impl OcrEngine {
                 format,
                 ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Tiff
             ),
-            OcrEngine::Azure => matches!(format, ImageFormat::Jpeg | ImageFormat::Png),
-            OcrEngine::Aws => matches!(format, ImageFormat::Jpeg | ImageFormat::Png),
-            OcrEngine::GoogleCloud => matches!(format, ImageFormat::Jpeg | ImageFormat::Png),
         }
     }
 }

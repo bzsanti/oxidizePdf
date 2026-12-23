@@ -20,6 +20,27 @@ exclude = [
     "tests/fixtures/*.sh",
 ]
 
+# cargo-semver-checks: bounded, individually-justified exceptions for the #931
+# honesty retires shipped in 5.10.0 (remove this whole table to re-arm the gate
+# once 5.10.0 is released — see #931 acceptance). Each entry is a removal of an
+# API that advertised capability the library never had:
+#   - enum_variant_missing : OcrEngine::{Azure, Aws, GoogleCloud} had no
+#     implementation in any published build; recognition is caller-supplied via
+#     OcrProvider (#903 decision, #931 final step, moved 5.11 -> 5.10).
+#   - function_missing : generate_compliance_report(&IsoMatrix) fabricated every
+#     status from a definition matrix that carries no verification state.
+#   - inherent_method_missing : the seven IsoMatrix accessors that returned
+#     hardcoded NotImplemented / verified:false.
+# "warn" keeps the removals visible in the CI log while releasing the minor
+# gate; verified locally: `cargo semver-checks --release-type minor` exits
+# clean with exactly three major-level warnings. Removing them is still a
+# breaking change, so the gate is told explicitly rather than left to fail
+# every PR until re-armed.
+[package.metadata.cargo-semver-checks.lints]
+enum_variant_missing = "warn"
+function_missing = "warn"
+inherent_method_missing = "warn"
+
 [dependencies]
 fax = { version = "0.3.0", default-features = false }
 # Error handling

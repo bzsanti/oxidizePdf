@@ -74,6 +74,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CI corpus population: `t3-stress-reading-order` improved 0.2255 → 0.1227
   and the committed ratchet now enforces the improved rates.
 
+### Removed
+
+Breaking API removals shipped as a minor under the bounded, individually
+justified `cargo-semver-checks` exceptions in `oxidize-pdf-core/Cargo.toml`
+(remove that table after the release to re-arm the gate — #931). Each symbol
+advertised capability the library never actually had; none was reachable with
+correct behaviour in a published build.
+
+- `OcrEngine::{Azure, Aws, GoogleCloud}` (#931, closing the #903 decision): no
+  implementation existed in any branch — the variants only appeared in
+  `name()`/`supports_format()`, advertising engines the crate does not ship.
+  Recognition is caller-supplied through the `OcrProvider` seam; any of these
+  engines can be wired as an `OcrProvider` without a library release.
+- `generate_compliance_report(&IsoMatrix)` (#931 honesty sweep): the ISO
+  definition matrix carries no verification state, so the report fabricated
+  every status it printed (all requirements defaulted to
+  `VerificationLevel::NotImplemented` with `verified: false`, and the external
+  validation block was hardcoded to zero rates). The report types,
+  `format_report_markdown` and `generate_pdf_report` remain for rendering a
+  report you populate from `ComplianceSystem` (the real status source).
+- The seven deprecated `IsoMatrix` status accessors
+  (`get_all_requirements`, `get_section_requirements`, `get_requirement`,
+  `calculate_compliance_stats`, `get_unimplemented_requirements`,
+  `get_partially_implemented_requirements`, `get_compliant_requirements`)
+  (#931): same fabricated-status defect, already marked `#[deprecated]` with
+  the `ComplianceSystem` equivalents. Use `ComplianceSystem` methods for real
+  verification state.
+
 ## [5.9.0] - 2026-12-18
 
 ### Added

@@ -7,11 +7,9 @@
 //! 4. Creating compliance reports
 
 use oxidize_pdf::verification::{
-    compliance_report::{format_report_markdown, generate_compliance_report},
-    iso_matrix::load_compliance_system,
-    parser::parse_pdf,
-    validators::check_available_validators,
-    verify_iso_requirement, IsoRequirement, VerificationLevel,
+    compliance_report::format_report_markdown, iso_matrix::load_compliance_system,
+    parser::parse_pdf, validators::check_available_validators, verify_iso_requirement,
+    IsoRequirement, VerificationLevel,
 };
 use oxidize_pdf::{Document, Font, Page, Result as PdfResult};
 
@@ -165,36 +163,47 @@ fn test_compliance_matrix_loading() {
 }
 
 #[test]
-fn test_compliance_report_generation() {
-    println!("🔍 Testing Compliance Report Generation");
+fn test_compliance_report_rendering_contract() {
+    // #931: the former `generate_compliance_report(&IsoMatrix)` fabricated
+    // every status (matrix entries carry no verification state) and was
+    // retired. The report types and formatters remain; a report is built
+    // from data the caller actually has.
+    println!("🔍 Testing Compliance Report Rendering");
 
-    // Create a minimal test matrix for report generation
-    let test_matrix = create_test_compliance_matrix();
+    let report = oxidize_pdf::verification::compliance_report::ComplianceReport {
+        generated_at: chrono::Utc::now(),
+        matrix_version: "test".to_string(),
+        overall_stats: oxidize_pdf::verification::iso_matrix::ComplianceStats {
+            total_requirements: 2,
+            implemented_requirements: 1,
+            average_compliance_percentage: 50.0,
+            level_0_count: 1,
+            level_1_count: 0,
+            level_2_count: 0,
+            level_3_count: 1,
+            level_4_count: 0,
+        },
+        section_reports: Vec::new(),
+        verification_results: std::collections::HashMap::new(),
+        external_validation_summary:
+            oxidize_pdf::verification::compliance_report::ExternalValidationSummary {
+                total_pdfs_tested: 0,
+                qpdf_success_rate: 0.0,
+                verapdf_success_rate: 0.0,
+                adobe_preflight_success_rate: 0.0,
+                common_failures: Vec::new(),
+                tools_available: Vec::new(),
+            },
+        recommendations: Vec::new(),
+        detailed_findings: Vec::new(),
+    };
 
-    let report = generate_compliance_report(&test_matrix);
-
-    println!("✓ Generated compliance report");
-    println!("  - Sections: {}", report.section_reports.len());
-    println!("  - Recommendations: {}", report.recommendations.len());
-    println!("  - Findings: {}", report.detailed_findings.len());
-
-    // Test markdown formatting
     let markdown = format_report_markdown(&report);
     assert!(markdown.contains("# ISO 32000-1:2008 Compliance Report"));
     assert!(markdown.contains("Overall Compliance"));
-    assert!(markdown.len() > 500); // Should be a substantial report
 
     println!("✓ Markdown report formatting working");
     println!("  - Report length: {} characters", markdown.len());
-
-    // Print a sample of the report
-    let lines: Vec<&str> = markdown.lines().take(20).collect();
-    println!("📋 Sample report content:");
-    for line in lines {
-        if !line.trim().is_empty() {
-            println!("   {}", line);
-        }
-    }
 }
 
 #[test]
