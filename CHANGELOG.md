@@ -2,6 +2,20 @@
 
 ### Added
 
+- OmniDocBench **v1.6** measurement in the sealed gate (#947):
+  `omnidocbench_gate.py --benchmark v1.6` plus the `v16-subset` rule (v1.6
+  publishes images only; the measurable population is the 981 PDF-available
+  pages — exactly the v1.0 population under v1.6 re-annotation — re-derived
+  and byte-verified at export time against the pinned annotation and
+  `--pdf-root`). Foundational v1.6 baseline sealed as
+  `docs/benchmarks/extraction-5.10.0-v1.6/`: text `Edit_dist`
+  0.4919018598454114 (921 scored pages), reading order
+  0.38107815361642217 (973 scored pages — v1.6's own denominator),
+  native-text diagnostic 0.40018597588908456 (780 pages). v1.6 is the public
+  headline from the next release; the v1.0 non-regression gate migrates to it
+  on the release after the switch (AC4). The v1.0/v1.6 columns are separate
+  pinned measurements, not a regression signal (446/981 shared pages carry
+  re-annotated ground truth).
 - OmniDocBench v1.0 non-regression gate (#947 AC4):
   `docs/benchmarks/extraction-non-regression.json` seals the per-metric release
   baseline (text global/EN/ZH, reading order) from the published-version record
