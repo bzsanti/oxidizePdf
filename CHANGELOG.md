@@ -1,11 +1,3 @@
-# Changelog
-
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-<!-- next-header -->
 ## [Unreleased]
 
 ### Added
@@ -33,26 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   selection is available through the `TextExtractor` builder.
 
 
-### Changed
-
-- Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
-  `audit.toml` policy; bumped `rustls`, `serde_json`, `url` clearing seven
-  vulnerability-class advisories (#906). One tracked, individually justified
-  exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
-  ed25519-dalek) with re-check condition.
 
 ### Fixed
 
-- **Lexer stack overflow on adversarial streams (#935).** `next_token`
-  recovered from problematic encoding bytes, stray semicolons and
-  lenient-unexpected bytes by recursing once per byte; long runs (reachable
-  by default via `lenient_encoding: true`) exhausted the thread stack and
-  aborted the process. Recovery is now an in-place bounded loop: O(1) stack
-  per skipped byte, malformed input degrades to warnings or `ParseError`
-  and never to SIGABRT. `ParseWarning::InvalidEncoding` is now coalesced to
-  one entry per skipped run (`replacement_count` = run length; single-byte
-  runs keep the previous text shape). Tokens and skipped-byte behavior for
-  every non-crashing input are unchanged.
 - Leaf ordering of the flat-path reading-order primitive is a caller decision
   (#957). `PlainTextConfig::preserve_layout` had bundled the #899 band-ordered
   leaf into the layout flag with no way out, and on the sealed OmniDocBench
@@ -67,27 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differential order gate was re-recorded for the restored default
   (`t3-stress-reading-order` 0.130577 → 0.133607, the intentional cost of
   leaving already-correct streams alone).
-- `TextExtractor::with_reading_order(true)` recovers visual top-to-bottom
-  order for a single-column content stream emitted shuffled when the gap
-  between consecutive line groups exceeds the band tolerance (0.2 times the
-  smaller joining height; a bottom-edge pitch above 1.2x box height for
-  equal-size groups) (#899): a leaf the scale-relative XY-cut cannot split is
-  grouped into horizontal bands (interval-overlap join widened by that
-  tolerance, the same factor the positioned path's line grouping uses but a
-  different comparison shape: a one-sided overlap against a growing band top,
-  not head-anchored baseline distance) and the bands are emitted
-  top-to-bottom, with content-stream order preserved inside each band. This
-  changes the output of an already-shipped opt-in flag: releases through
-  5.9.0 read such leaves in stream order. Streams already emitted in visual
-  order keep the byte-identical identity result (§5.2); degenerate leaves
-  (non-finite or inverted Y) degrade to stream order; column interleave the
-  cut could not split shares bands and stays in stream order, while side
-  heads or footers at separated heights do re-sequence. `PlainTextExtractor`
-  inherits the band ordering through its `preserve_layout`. The #448 unit
-  guards that pinned "stream order stands" for a stacked leaf are replaced
-  by the band contract. The differential order gate was re-recorded on the
-  CI corpus population: `t3-stress-reading-order` improved 0.2255 → 0.1227
-  and the committed ratchet now enforces the improved rates.
 
 ### Removed
 
@@ -116,6 +70,60 @@ correct behaviour in a published build.
   (#931): same fabricated-status defect, already marked `#[deprecated]` with
   the `ComplianceSystem` equivalents. Use `ComplianceSystem` methods for real
   verification state.
+
+## [5.9.1] - 2026-12-22
+
+### Changed
+
+- Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
+  `audit.toml` policy; bumped `rustls`, `serde_json`, `url` clearing seven
+  vulnerability-class advisories (#906). One tracked, individually justified
+  exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
+  ed25519-dalek) with re-check condition.
+
+### Fixed
+
+- **Lexer stack overflow on adversarial streams (#935).** `next_token`
+  recovered from problematic encoding bytes, stray semicolons and
+  lenient-unexpected bytes by recursing once per byte; long runs (reachable
+  by default via `lenient_encoding: true`) exhausted the thread stack and
+  aborted the process. Recovery is now an in-place bounded loop: O(1) stack
+  per skipped byte, malformed input degrades to warnings or `ParseError`
+  and never to SIGABRT. `ParseWarning::InvalidEncoding` is now coalesced to
+  one entry per skipped run (`replacement_count` = run length; single-byte
+  runs keep the previous text shape). Tokens and skipped-byte behavior for
+  every non-crashing input are unchanged.
+- `TextExtractor::with_reading_order(true)` recovers visual top-to-bottom
+  order for a single-column content stream emitted shuffled when the gap
+  between consecutive line groups exceeds the band tolerance (0.2 times the
+  smaller joining height; a bottom-edge pitch above 1.2x box height for
+  equal-size groups) (#899): a leaf the scale-relative XY-cut cannot split is
+  grouped into horizontal bands (interval-overlap join widened by that
+  tolerance, the same factor the positioned path's line grouping uses but a
+  different comparison shape: a one-sided overlap against a growing band top,
+  not head-anchored baseline distance) and the bands are emitted
+  top-to-bottom, with content-stream order preserved inside each band. This
+  changes the output of an already-shipped opt-in flag: releases through
+  5.9.0 read such leaves in stream order. Streams already emitted in visual
+  order keep the byte-identical identity result (§5.2); degenerate leaves
+  (non-finite or inverted Y) degrade to stream order; column interleave the
+  cut could not split shares bands and stays in stream order, while side
+  heads or footers at separated heights do re-sequence. `PlainTextExtractor`
+  inherits the band ordering through its `preserve_layout`. The #448 unit
+  guards that pinned "stream order stands" for a stacked leaf are replaced
+  by the band contract. The differential order gate was re-recorded on the
+  CI corpus population: `t3-stress-reading-order` improved 0.2255 → 0.1227.
+  The ratchet was recorded again (#954) against the pinned 1,983-file T3
+  population of #956 — the 1,054-file figure predates both the pin and the
+  collision-safe collection, which together, not #935, explain the shift.
+
+### Added
+
+- Benchmarks: `tools/benchmarks/fetch_omnidocbench.sh` materializes the
+  pinned OmniDocBench v1.0/v1.6 corpus populations with per-file SHA-256
+  verification for the #947 extraction baselines (#951), with resume-safe
+  retry hardening (#952) and a fix for the empty-oid field shift that made
+  every non-LFS entry fail permanently (#953).
 
 ## [5.9.0] - 2026-12-18
 
