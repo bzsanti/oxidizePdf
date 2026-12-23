@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
+### Added
+
+- T7 enterprise corpora tier (#948, AC2): `test-corpus/t7-enterprise/` with
+  per-dataset `download.sh` + committed `manifest.json` pinning Hugging Face
+  repo, revision and per-file integrity (LFS sha256 / git blob id) for CORD v2,
+  `bsmock/FinTabNet.c`, the PubTables-1M TEST-split structure subset and CUAD;
+  corpus bytes are never tracked, absent corpora skip gracefully
+  (`tests/t7_enterprise.rs`), license terms are recorded in
+  `docs/benchmarks/enterprise-corpora-licenses-2026-12-23.md`. SROIE and
+  InvoiceCI are deliberately un-pinned pending maintainer scope decisions.
+
 ### Changed
 
 - Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
