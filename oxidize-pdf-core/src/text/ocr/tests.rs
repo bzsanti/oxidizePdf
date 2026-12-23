@@ -29,7 +29,6 @@ mod tests {
     fn test_ocr_engine_name() {
         assert_eq!(OcrEngine::Mock.name(), "Mock OCR");
         assert_eq!(OcrEngine::Tesseract.name(), "Tesseract");
-        assert_eq!(OcrEngine::Azure.name(), "Azure Computer Vision");
     }
 
     #[test]
@@ -41,10 +40,6 @@ mod tests {
         assert!(OcrEngine::Tesseract.supports_format(ImageFormat::Jpeg));
         assert!(OcrEngine::Tesseract.supports_format(ImageFormat::Png));
         assert!(OcrEngine::Tesseract.supports_format(ImageFormat::Tiff));
-
-        assert!(OcrEngine::Azure.supports_format(ImageFormat::Jpeg));
-        assert!(OcrEngine::Azure.supports_format(ImageFormat::Png));
-        assert!(!OcrEngine::Azure.supports_format(ImageFormat::Tiff));
     }
 
     #[test]
@@ -1004,9 +999,6 @@ mod tests {
         fn test_ocr_engine_display() {
             assert_eq!(format!("{}", OcrEngine::Mock), "Mock OCR");
             assert_eq!(format!("{}", OcrEngine::Tesseract), "Tesseract");
-            assert_eq!(format!("{}", OcrEngine::Azure), "Azure Computer Vision");
-            assert_eq!(format!("{}", OcrEngine::Aws), "AWS Textract");
-            assert_eq!(format!("{}", OcrEngine::GoogleCloud), "Google Cloud Vision");
         }
 
         #[test]
@@ -1015,7 +1007,7 @@ mod tests {
             assert_ne!(OcrEngine::Mock, OcrEngine::Tesseract);
 
             // Test Copy trait
-            let engine1 = OcrEngine::Azure;
+            let engine1 = OcrEngine::Tesseract;
             let engine2 = engine1;
             assert_eq!(engine1, engine2);
         }
@@ -1023,13 +1015,7 @@ mod tests {
         #[test]
         fn test_ocr_engine_format_support_matrix() {
             // Test complete format support matrix
-            let _engines = [
-                OcrEngine::Mock,
-                OcrEngine::Tesseract,
-                OcrEngine::Azure,
-                OcrEngine::Aws,
-                OcrEngine::GoogleCloud,
-            ];
+            let _engines = [OcrEngine::Mock, OcrEngine::Tesseract];
 
             let formats = [ImageFormat::Jpeg, ImageFormat::Png, ImageFormat::Tiff];
 
@@ -1037,9 +1023,6 @@ mod tests {
             let expected = vec![
                 (OcrEngine::Mock, vec![true, true, true]),
                 (OcrEngine::Tesseract, vec![true, true, true]),
-                (OcrEngine::Azure, vec![true, true, false]),
-                (OcrEngine::Aws, vec![true, true, false]),
-                (OcrEngine::GoogleCloud, vec![true, true, false]),
             ];
 
             for (engine, expected_support) in expected {

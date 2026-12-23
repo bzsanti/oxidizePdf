@@ -1,12 +1,77 @@
-# Changelog
-
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-<!-- next-header -->
 ## [Unreleased]
+
+## [5.10.0] - 2026-12-23
+
+### Added
+
+- T7 enterprise corpora tier (#948, AC2): `test-corpus/t7-enterprise/` with
+  per-dataset `download.sh` + committed `manifest.json` pinning Hugging Face
+  repo, revision and per-file integrity (LFS sha256 / git blob id) for CORD v2,
+  `bsmock/FinTabNet.c`, the PubTables-1M TEST-split structure subset, CUAD and
+  SROIE (maintainer decisions 2026-12-23: SROIE pinned via the third-party HF
+  mirror with its source-attribution provenance recorded in the manifest;
+  InvoiceCI excluded, replacement deferred to the harness design);
+  corpus bytes are never tracked, absent corpora skip gracefully
+  (`tests/t7_enterprise.rs`), license terms are recorded in
+  `docs/benchmarks/enterprise-corpora-licenses-2026-12-23.md`. The tier README
+  separates native-extraction corpora (CUAD, FinTabNet PDFs) from
+  image-container corpora (SROIE, CORD, PubTables) whose numbers belong to the
+  caller-supplied OCR seam (#903).
+
+- `LeafOrder` (`oxidize_pdf::text`) and `TextExtractor::with_leaf_order`:
+  explicit choice of how the flat-path reading-order primitive orders leaves it
+  cannot split, replacing the implicit bundling that shipped in 5.9.1 (#957;
+  see Fixed). The `PlainTextConfig` facade does not gain a field — adding any
+  field to that exhaustively constructible struct is major-only under the
+  semver gate (same rule #911 recorded) — so the facade pins `Stream` and band
+  selection is available through the `TextExtractor` builder.
+
+
+
+### Fixed
+
+- Leaf ordering of the flat-path reading-order primitive is a caller decision
+  (#957). `PlainTextConfig::preserve_layout` had bundled the #899 band-ordered
+  leaf into the layout flag with no way out, and on the sealed OmniDocBench
+  v1.0 baseline that bundle reordered 112 pages whose content-stream order was
+  already the reading order while improving 90 — a ground-truth-dependent
+  trade with no signal that separates the populations
+  (`docs/benchmarks/bracketing-5.9.1/README.md`). The shipped default is now
+  `LeafOrder::Stream` (the contract through 5.9.0); `LeafOrder::Bands` (the
+  #899 recovery) remains available on
+  `TextExtractor::with_leaf_order`, and `PlainTextConfig::preserve_layout`
+  pins `Stream` while exposing it. The
+  differential order gate was re-recorded for the restored default
+  (`t3-stress-reading-order` 0.130577 → 0.133607, the intentional cost of
+  leaving already-correct streams alone).
+
+### Removed
+
+Breaking API removals shipped as a minor under the bounded, individually
+justified `cargo-semver-checks` exceptions in `oxidize-pdf-core/Cargo.toml`
+(remove that table after the release to re-arm the gate — #931). Each symbol
+advertised capability the library never actually had; none was reachable with
+correct behaviour in a published build.
+
+- `OcrEngine::{Azure, Aws, GoogleCloud}` (#931, closing the #903 decision): no
+  implementation existed in any branch — the variants only appeared in
+  `name()`/`supports_format()`, advertising engines the crate does not ship.
+  Recognition is caller-supplied through the `OcrProvider` seam; any of these
+  engines can be wired as an `OcrProvider` without a library release.
+- `generate_compliance_report(&IsoMatrix)` (#931 honesty sweep): the ISO
+  definition matrix carries no verification state, so the report fabricated
+  every status it printed (all requirements defaulted to
+  `VerificationLevel::NotImplemented` with `verified: false`, and the external
+  validation block was hardcoded to zero rates). The report types,
+  `format_report_markdown` and `generate_pdf_report` remain for rendering a
+  report you populate from `ComplianceSystem` (the real status source).
+- The seven deprecated `IsoMatrix` status accessors
+  (`get_all_requirements`, `get_section_requirements`, `get_requirement`,
+  `calculate_compliance_stats`, `get_unimplemented_requirements`,
+  `get_partially_implemented_requirements`, `get_compliant_requirements`)
+  (#931): same fabricated-status defect, already marked `#[deprecated]` with
+  the `ComplianceSystem` equivalents. Use `ComplianceSystem` methods for real
+  verification state.
 
 ## [5.9.1] - 2026-12-22
 

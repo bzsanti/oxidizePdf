@@ -9,12 +9,12 @@
     "rate": 0.15723884725403434
   },
   "t3-stress-reading-order": {
-    "compared": 1150,
-    "content_coverage": 0.9810894089390758,
-    "denominator": 1249087,
-    "numerator": 163102,
-    "our_alpha_chars": 10037253,
-    "pop_alpha_chars": 10230722,
-    "rate": 0.130576973421387
+    "compared": 1178,
+    "content_coverage": 0.9807326268304419,
+    "denominator": 1250734,
+    "numerator": 167107,
+    "our_alpha_chars": 10045863,
+    "pop_alpha_chars": 10243223,
+    "rate": 0.13360714588393696
   }
 }

@@ -205,12 +205,11 @@ mod tests {
 
         assert_eq!(OcrEngine::Mock.name(), "Mock OCR");
         assert_eq!(OcrEngine::Tesseract.name(), "Tesseract");
-        assert_eq!(OcrEngine::Azure.name(), "Azure Computer Vision");
 
         // Test format support
         assert!(OcrEngine::Mock.supports_format(crate::graphics::ImageFormat::Jpeg));
         assert!(OcrEngine::Tesseract.supports_format(crate::graphics::ImageFormat::Tiff));
-        assert!(!OcrEngine::Azure.supports_format(crate::graphics::ImageFormat::Tiff));
+        assert!(!OcrEngine::Tesseract.supports_format(crate::graphics::ImageFormat::Raw));
     }
 
     #[test]

@@ -6,7 +6,7 @@
 use super::types::{LineBreakMode, PlainTextConfig, PlainTextResult};
 use crate::parser::document::PdfDocument;
 use crate::parser::ParseResult;
-use crate::text::{ExtractionOptions, TextExtractor};
+use crate::text::{ExtractionOptions, LeafOrder, TextExtractor};
 use std::io::{Read, Seek};
 
 /// Plain text extractor with simplified API
@@ -162,8 +162,13 @@ impl PlainTextExtractor {
             ),
             ..Default::default()
         };
+        // #957: the preserve_layout facade reorders regions the XY-cut can
+        // split but reads unsplittable leaves in content-stream order (the
+        // contract through 5.9.0). Band reordering is not bundled here; it is
+        // an explicit `TextExtractor::with_leaf_order(LeafOrder::Bands)`.
         let extracted = TextExtractor::with_options(options)
             .with_reading_order(self.config.preserve_layout)
+            .with_leaf_order(LeafOrder::Stream)
             .with_backward_line_wraps(self.config.preserve_layout)
             .extract_from_page(document, page_index)?;
         Ok(PlainTextResult::new(
