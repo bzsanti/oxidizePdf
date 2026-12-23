@@ -3,6 +3,8 @@
 //! This module defines the configuration and result types used by the plain text
 //! extraction system.
 
+use crate::text::extraction::LeafOrder;
+
 /// Configuration for plain text extraction
 ///
 /// Controls how text is extracted and formatted when position information
@@ -85,6 +87,19 @@ pub struct PlainTextConfig {
     /// - Maximum performance (less processing)
     pub preserve_layout: bool,
 
+    /// Leaf policy of the reading-order reordering used when
+    /// `preserve_layout` is `true` (issue #957).
+    ///
+    /// [`LeafOrder::Stream`] (default) orders unsplittable line-group regions
+    /// by content-stream order — the behaviour of every release through
+    /// 5.9.0 and of 5.10.0 onward. [`LeafOrder::Bands`] orders them in
+    /// horizontal bands top-to-bottom (the 5.9.1 behaviour, issue #899): it
+    /// recovers visual order on single-column streams emitted bottom-to-top
+    /// but reorders streams that were already correct. Neither is universally
+    /// right; see [`LeafOrder`] and `docs/benchmarks/bracketing-5.9.1/`.
+    /// Inert while `preserve_layout` is `false`.
+    pub leaf_order: LeafOrder,
+
     /// Line break handling mode
     ///
     /// Controls how line breaks in the PDF are interpreted and processed.
@@ -99,6 +114,7 @@ impl Default for PlainTextConfig {
             tj_space_threshold: crate::text::ExtractionOptions::default().tj_space_threshold,
             newline_threshold: 10.0,
             preserve_layout: false,
+            leaf_order: crate::text::extraction::LeafOrder::Stream,
             line_break_mode: LineBreakMode::Auto,
         }
     }
@@ -137,6 +153,7 @@ impl PlainTextConfig {
             tj_space_threshold: 0.1,
             newline_threshold: 8.0,
             preserve_layout: false,
+            leaf_order: crate::text::extraction::LeafOrder::Stream,
             line_break_mode: LineBreakMode::Auto,
         }
     }
@@ -160,6 +177,7 @@ impl PlainTextConfig {
             tj_space_threshold: 0.25,
             newline_threshold: 15.0,
             preserve_layout: false,
+            leaf_order: crate::text::extraction::LeafOrder::Stream,
             line_break_mode: LineBreakMode::Auto,
         }
     }
@@ -169,13 +187,18 @@ impl PlainTextConfig {
     /// Useful for documents with tabular data, code, or formatted text
     /// where whitespace is semantically important.
     ///
+    /// Leaf ordering of the reading-order pass defaults to
+    /// [`LeafOrder::Stream`] (#957); set `leaf_order` on the returned config
+    /// for the #899 band behaviour.
+    ///
     /// # Examples
     ///
     /// ```
-    /// use oxidize_pdf::text::plaintext::PlainTextConfig;
+    /// use oxidize_pdf::text::plaintext::{PlainTextConfig, LeafOrder};
     ///
     /// let config = PlainTextConfig::preserve_layout();
     /// assert!(config.preserve_layout);
+    /// assert_eq!(config.leaf_order, LeafOrder::Stream);
     /// ```
     pub fn preserve_layout() -> Self {
         Self {

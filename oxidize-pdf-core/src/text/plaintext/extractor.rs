@@ -164,6 +164,7 @@ impl PlainTextExtractor {
         };
         let extracted = TextExtractor::with_options(options)
             .with_reading_order(self.config.preserve_layout)
+            .with_leaf_order(self.config.leaf_order)
             .with_backward_line_wraps(self.config.preserve_layout)
             .extract_from_page(document, page_index)?;
         Ok(PlainTextResult::new(

@@ -5,7 +5,7 @@ mod serialization;
 use serialization::Serialization;
 
 use oxidize_pdf::parser::{PdfDocument, PdfReader};
-use oxidize_pdf::text::plaintext::{PlainTextConfig, PlainTextExtractor};
+use oxidize_pdf::text::plaintext::{LeafOrder, PlainTextConfig, PlainTextExtractor};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::env;
@@ -36,6 +36,7 @@ struct Failure {
 struct ExtractionConfig {
     api: &'static str,
     preserve_layout: bool,
+    leaf_order: &'static str,
     line_break_mode: &'static str,
     space_threshold: f64,
     tj_space_threshold: f64,
@@ -65,6 +66,11 @@ fn extraction_config() -> ExtractionConfig {
     ExtractionConfig {
         api: "PlainTextExtractor::preserve_layout",
         preserve_layout: config.preserve_layout,
+        // #957: the sealed protocol records which leaf policy produced it.
+        leaf_order: match config.leaf_order {
+            LeafOrder::Stream => "stream",
+            LeafOrder::Bands => "bands",
+        },
         line_break_mode: "PreserveAll",
         space_threshold: config.space_threshold,
         tj_space_threshold: config.tj_space_threshold,

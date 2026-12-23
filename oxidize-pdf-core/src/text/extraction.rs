@@ -748,6 +748,45 @@ fn is_line_wrap_geometry(prev: &TextFragment, next: &TextFragment, newline_thres
     (prev.y - next.y).abs() > newline_threshold
 }
 
+/// Leaf policy for the flat-path reading-order primitive (issue #957).
+///
+/// `TextExtractor::with_reading_order(true)` permutes line groups with a
+/// scale-relative XY-cut. When the cut can no longer split a region (a leaf),
+/// the two policies order it differently, and **neither is universally
+/// correct**: PDF content-stream order is authoring order, and different
+/// producers emit the same visual page in different sequences.
+///
+/// - [`LeafOrder::Stream`] (default): the leaf is emitted in content-stream
+///   order — the shipped behaviour of every release through 5.9.0 and of
+///   5.10.0 onward. Streams whose emission already is the reading order (the
+///   bulk of born-digital text-layer PDFs) come out correct untouched; a
+///   genuinely bottom-to-top shuffled single-column stream stays shuffled.
+/// - [`LeafOrder::Bands`]: the leaf's boxes are clustered into horizontal
+///   bands (vertical-interval overlap widened by the band tolerance) emitted
+///   top-to-bottom, content-stream order preserved within a band — the
+///   behaviour issue #899 shipped in 5.9.1. It recovers visual order for
+///   shuffled single-column streams but reorders streams that were already
+///   correct.
+///
+/// The limit, measured on the sealed OmniDocBench v1.0 baseline
+/// (`docs/benchmarks/bracketing-5.9.1/README.md`): banding improved 90 pages
+/// and regressed 112, and the two populations' geometric signatures overlap
+/// (leaf-violation-rate medians 0.034 vs 0.029) — no ground-truth-free signal
+/// separates them, so the choice is caller policy, not a library default. The
+/// enum carries no `Auto` variant for exactly that reason: an automatic pick
+/// would advertise a discrimination the primitive does not have (same honesty
+/// policy as the #903 engine-selector retirement).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LeafOrder {
+    /// Read an unsplittable leaf in content-stream order (behaviour through
+    /// 5.9.0; the default since #957).
+    #[default]
+    Stream,
+    /// Read an unsplittable leaf in horizontal bands, top-to-bottom, stream
+    /// order inside each band (the 5.9.1 behaviour, issue #899).
+    Bands,
+}
+
 /// Text extractor for PDF pages with CMap support
 pub struct TextExtractor {
     recovery: Option<recovery::RecoveryContext>,
@@ -771,6 +810,12 @@ pub struct TextExtractor {
     /// not on the public [`ExtractionOptions`], so enabling it is a
     /// non-breaking method addition rather than a breaking struct-field addition.
     reading_order: bool,
+    /// How the reading-order primitive orders leaves it cannot cut (#957).
+    /// [`LeafOrder::Stream`] by default, restoring the pre-5.9.1 contract for
+    /// callers of [`Self::with_reading_order`]; set
+    /// [`Self::with_leaf_order(LeafOrder::Bands)`] for the #899 band recovery.
+    /// Same non-bundling rationale as `reading_order` above.
+    leaf_order: LeafOrder,
     /// #911: keep source run geometry in positioned results. Held here rather
     /// than in [`ExtractionOptions`] so the surface grows without changing that
     /// exhaustively constructible struct (minor-release SemVer gate).
@@ -808,6 +853,7 @@ impl TextExtractor {
             include_link_annotations: false,
             include_annotation_appearances: false,
             reading_order: false,
+            leaf_order: LeafOrder::default(),
             preserve_run_geometry: false,
             visual_line_order: false,
             infer_backward_line_wraps: true,
@@ -830,6 +876,7 @@ impl TextExtractor {
             include_link_annotations: false,
             include_annotation_appearances: false,
             reading_order: false,
+            leaf_order: LeafOrder::default(),
             preserve_run_geometry: false,
             visual_line_order: false,
             infer_backward_line_wraps: true,
@@ -858,22 +905,22 @@ impl TextExtractor {
         self
     }
 
-    /// Enable (or disable) flat-path reading-order reordering (issues #448, #899).
+    /// Enable (or disable) flat-path reading-order reordering (issues #448, #899, #957).
     ///
     /// Off by default. When on, the flat `.text` path permutes its line groups
     /// into reading order (left column before right, top block before bottom)
-    /// using the scale-relative XY-cut primitive. A region the cut cannot
-    /// split is read in bands: vertically stacked groups come out
-    /// top-to-bottom even when the stream emitted them shuffled, provided
-    /// the vertical gap between consecutive groups exceeds the configured
-    /// band tolerance of the smaller joining height (bottom-edge pitch
-    /// above 1.2x box height for equal-size groups at the shipped default);
-    /// groups with smaller spacing chain into one band, and groups sharing a
-    /// band always keep content-stream order. The text inside each group is
+    /// using the scale-relative XY-cut primitive. How the cut orders a region
+    /// it cannot split is [`LeafOrder`]: the default `Stream` keeps
+    /// content-stream order for such leaves (behaviour through 5.9.0);
+    /// `with_leaf_order(LeafOrder::Bands)` (5.9.1 behaviour, #899) reads them
+    /// in horizontal bands top-to-bottom, recovering visual order for
+    /// bottom-to-top shuffled streams at the cost of reordering streams that
+    /// were already the reading order (#957). The text inside each group is
     /// untouched, and the result is byte-identical whenever the stream order
     /// is already the reading order. Only affects the flat path
     /// (`ExtractionOptions::preserve_layout = false`, no `reorder_columns`);
-    /// `PlainTextExtractor` inherits it through its `preserve_layout`.
+    /// `PlainTextExtractor` inherits it through its `preserve_layout`, whose
+    /// leaf policy is its own field (#957).
     ///
     /// Consuming builder, so it chains after the constructors:
     /// `TextExtractor::with_options(opts).with_reading_order(true)`.
@@ -884,6 +931,22 @@ impl TextExtractor {
     /// page space.
     pub fn with_reading_order(mut self, enable: bool) -> Self {
         self.reading_order = enable;
+        self
+    }
+
+    /// Choose how the reading-order primitive orders leaves it cannot split
+    /// (issue #957). Only meaningful together with
+    /// [`Self::with_reading_order(true)`].
+    ///
+    /// [`LeafOrder::Stream`] (default) keeps the content-stream emission of a
+    /// leaf, the behaviour of every release through 5.9.0.
+    /// [`LeafOrder::Bands`] reads the leaf in horizontal bands top-to-bottom,
+    /// recovering visual order for bottom-to-top shuffled single-column
+    /// streams (issue #899) at the cost of reordering streams that were
+    /// already correct. See [`LeafOrder`] for why the library does not pick
+    /// for the caller.
+    pub fn with_leaf_order(mut self, leaf_order: LeafOrder) -> Self {
+        self.leaf_order = leaf_order;
         self
     }
 
@@ -1800,7 +1863,10 @@ impl TextExtractor {
                             font_size: g.font_size,
                         })
                         .collect();
-                    let order = flat_reading_order::reading_order(&boxes, &READING_ORDER_CFG);
+                    let order = flat_reading_order::reading_order(
+                        &boxes,
+                        &reading_order_cfg(self.leaf_order),
+                    );
                     let mut rebuilt = String::with_capacity(extracted_text.len());
                     for (n, &i) in order.iter().enumerate() {
                         if n > 0 {
@@ -4648,22 +4714,29 @@ const SAME_LINE_EPS: f64 = 1e-6;
 /// `vertical_k`.
 ///
 /// Validated against the opt-in differential order gate on the full `t3-stress`
-/// corpus (`t3-stress-reading-order` baseline): with the option on, the
+/// corpus (`t3-stress-reading-order` baseline). The recorded rates are
+/// per-leaf-mode: with `LeafOrder::Bands` (5.9.1 behaviour) the
 /// misplaced-word rate drops 0.1538 → 0.1227 (−20.2%) versus the default flat
 /// path, at identical alignment coverage — the gain is reordering, not dropped
-/// text. (Original #448 calibration on the pre-#899 corpus state was
-/// 0.2486 → 0.2255; the baseline was re-recorded after the band-ordered leaves
-/// shipped, CI run 50556106777.) That clears the design probe's ceiling
-/// estimate (~0.2375 on the then-current corpus), so these values are kept
+/// text; with the default `LeafOrder::Stream` (#957 restored it as the
+/// shipped default) the original #448 calibration applies, 0.2486 → 0.2255 on
+/// the then-current corpus. The gate's committed baseline tracks the shipped
+/// default and is re-recorded when that default moves (#899 re-record:
+/// CI run 50556106777; #957 re-record accompanies this change). That clears
+/// the design probe's ceiling estimate (~0.2375 on the then-current corpus),
+/// so these values are kept
 /// rather than sweeping for a marginal further gain. (An
 /// earlier, geometrically wrong build that fed the cut un-CTM-scaled boxes
 /// scored a hair better here, 0.2226, purely because the corpus is
 /// identity-CTM-dominated; the correct page-space geometry is kept.)
-const READING_ORDER_CFG: flat_reading_order::CutConfig = flat_reading_order::CutConfig {
-    horizontal_k: 1.0,
-    vertical_k: 1.5,
-    band_k: flat_reading_order::BAND_TOLERANCE_FACTOR,
-};
+fn reading_order_cfg(leaf: LeafOrder) -> flat_reading_order::CutConfig {
+    flat_reading_order::CutConfig {
+        horizontal_k: 1.0,
+        vertical_k: 1.5,
+        band_k: flat_reading_order::BAND_TOLERANCE_FACTOR,
+        leaf,
+    }
+}
 
 /// Fallback forward pen jump, in em, when font space metrics are unavailable.
 /// Known font metrics take precedence (#869). Historical calibration follows.
