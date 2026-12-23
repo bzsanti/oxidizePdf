@@ -15,16 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vulnerability-class advisories (#906). One tracked, individually justified
   exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
   ed25519-dalek) with re-check condition.
-ted the thread stack and
+
+### Fixed
+
+- **Lexer stack overflow on adversarial streams (#935).** `next_token`
+  recovered from problematic encoding bytes, stray semicolons and
+  lenient-unexpected bytes by recursing once per byte; long runs (reachable
+  by default via `lenient_encoding: true`) exhausted the thread stack and
   aborted the process. Recovery is now an in-place bounded loop: O(1) stack
   per skipped byte, malformed input degrades to warnings or `ParseError`
   and never to SIGABRT. `ParseWarning::InvalidEncoding` is now coalesced to
   one entry per skipped run (`replacement_count` = run length; single-byte
   runs keep the previous text shape). Tokens and skipped-byte behavior for
   every non-crashing input are unchanged.
-
-### Fixed
-
 - `TextExtractor::with_reading_order(true)` recovers visual top-to-bottom
   order for a single-column content stream emitted shuffled when the gap
   between consecutive line groups exceeds the band tolerance (0.2 times the
@@ -46,6 +49,34 @@ ted the thread stack and
   by the band contract. The differential order gate was re-recorded on the
   CI corpus population: `t3-stress-reading-order` improved 0.2255 → 0.1227
   and the committed ratchet now enforces the improved rates.
+
+### Removed
+
+Breaking API removals shipped as a minor under the bounded, individually
+justified `cargo-semver-checks` exceptions in `oxidize-pdf-core/Cargo.toml`
+(remove that table after the release to re-arm the gate — #931). Each symbol
+advertised capability the library never actually had; none was reachable with
+correct behaviour in a published build.
+
+- `OcrEngine::{Azure, Aws, GoogleCloud}` (#931, closing the #903 decision): no
+  implementation existed in any branch — the variants only appeared in
+  `name()`/`supports_format()`, advertising engines the crate does not ship.
+  Recognition is caller-supplied through the `OcrProvider` seam; any of these
+  engines can be wired as an `OcrProvider` without a library release.
+- `generate_compliance_report(&IsoMatrix)` (#931 honesty sweep): the ISO
+  definition matrix carries no verification state, so the report fabricated
+  every status it printed (all requirements defaulted to
+  `VerificationLevel::NotImplemented` with `verified: false`, and the external
+  validation block was hardcoded to zero rates). The report types,
+  `format_report_markdown` and `generate_pdf_report` remain for rendering a
+  report you populate from `ComplianceSystem` (the real status source).
+- The seven deprecated `IsoMatrix` status accessors
+  (`get_all_requirements`, `get_section_requirements`, `get_requirement`,
+  `calculate_compliance_stats`, `get_unimplemented_requirements`,
+  `get_partially_implemented_requirements`, `get_compliant_requirements`)
+  (#931): same fabricated-status defect, already marked `#[deprecated]` with
+  the `ComplianceSystem` equivalents. Use `ComplianceSystem` methods for real
+  verification state.
 
 ## [5.9.0] - 2026-12-18
 

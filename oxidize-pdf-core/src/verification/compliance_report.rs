@@ -1,12 +1,13 @@
-//! ISO Compliance Reporting
+//! ISO Compliance Report rendering
 //!
-//! This module generates comprehensive reports about ISO 32000-1:2008 compliance
-//! status, including verification results, statistics, and actionable recommendations.
+//! Report data types and formatters. The former `generate_compliance_report`
+//! pipeline was retired (#931 scope): it derived "compliance" findings from the
+//! definition matrix alone, whose entries carry no verification status, so
+//! every status it reported was fabricated (`IsoMatrix` levels are hardcoded
+//! `NotImplemented`). Build reports from the real status of
+//! [`crate::verification::iso_matrix::ComplianceSystem`] instead.
 
-#![allow(deprecated)]
-
-use crate::verification::iso_matrix::{ComplianceStats, IsoMatrix};
-use crate::verification::VerificationLevel;
+use crate::verification::iso_matrix::ComplianceStats;
 use crate::{Color, Document, Font, Page, Result as PdfResult};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -102,254 +103,6 @@ pub enum FindingSeverity {
     Major,
     Minor,
     Info,
-}
-
-/// Generate comprehensive compliance report
-pub fn generate_compliance_report(matrix: &IsoMatrix) -> ComplianceReport {
-    let generated_at = Utc::now();
-    let overall_stats = matrix.calculate_compliance_stats();
-
-    let section_reports = generate_section_reports(matrix);
-    let recommendations = generate_recommendations(matrix, &overall_stats);
-    let detailed_findings = generate_detailed_findings(matrix);
-
-    ComplianceReport {
-        generated_at,
-        matrix_version: matrix.metadata.version.clone(),
-        overall_stats,
-        section_reports,
-        verification_results: HashMap::new(), // Would be populated with actual test results
-        external_validation_summary: ExternalValidationSummary {
-            total_pdfs_tested: 0,
-            qpdf_success_rate: 0.0,
-            verapdf_success_rate: 0.0,
-            adobe_preflight_success_rate: 0.0,
-            common_failures: Vec::new(),
-            tools_available: matrix.validation_tools.external_validators.clone(),
-        },
-        recommendations,
-        detailed_findings,
-    }
-}
-
-/// Generate section-specific reports
-fn generate_section_reports(matrix: &IsoMatrix) -> Vec<SectionReport> {
-    let mut reports = Vec::new();
-
-    for (section_id, section) in &matrix.sections {
-        let requirements = matrix
-            .get_section_requirements(section_id)
-            .unwrap_or_default();
-        let implemented_count = requirements
-            .iter()
-            .filter(|req| req.level as u8 > 0)
-            .count() as u32;
-
-        let total_percentage: f64 = requirements
-            .iter()
-            .map(|req| req.level.as_percentage())
-            .sum();
-
-        let average_level = if !requirements.is_empty() {
-            total_percentage / requirements.len() as f64
-        } else {
-            0.0
-        };
-
-        // Identify priority requirements (high impact, not implemented)
-        let priority_requirements: Vec<String> = requirements
-            .iter()
-            .filter(|req| req.level == VerificationLevel::NotImplemented)
-            .filter(|req| is_high_priority_requirement(&req.id))
-            .map(|req| req.id.clone())
-            .collect();
-
-        reports.push(SectionReport {
-            section_id: section_id.clone(),
-            section_name: section.name.clone(),
-            iso_reference: section.iso_section.clone(),
-            total_requirements: requirements.len() as u32,
-            implemented_count,
-            average_level,
-            compliance_percentage: average_level,
-            priority_requirements,
-        });
-    }
-
-    reports
-}
-
-/// Generate actionable recommendations
-fn generate_recommendations(matrix: &IsoMatrix, stats: &ComplianceStats) -> Vec<Recommendation> {
-    let mut recommendations = Vec::new();
-
-    // Critical: If too many level 0 (not implemented)
-    if stats.level_0_count > stats.total_requirements / 2 {
-        recommendations.push(Recommendation {
-            priority: RecommendationPriority::Critical,
-            title: "Implement Core PDF Features".to_string(),
-            description: format!(
-                "Over 50% of ISO requirements ({}/{}) are not implemented. Focus on basic document structure and graphics features first.",
-                stats.level_0_count, stats.total_requirements
-            ),
-            affected_requirements: matrix.get_unimplemented_requirements()
-                .into_iter()
-                .take(10)
-                .map(|req| req.id)
-                .collect(),
-            estimated_effort: EffortEstimate::ExtraLarge,
-            impact: "Essential for basic PDF compatibility".to_string(),
-        });
-    }
-
-    // High: Upgrade level 1 (code exists) to level 2 (generates PDF)
-    if stats.level_1_count > 10 {
-        recommendations.push(Recommendation {
-            priority: RecommendationPriority::High,
-            title: "Verify API Implementations Generate Valid PDFs".to_string(),
-            description: format!(
-                "{} features have APIs but don't generate proper PDF output. Add verification tests.",
-                stats.level_1_count
-            ),
-            affected_requirements: matrix.get_partially_implemented_requirements()
-                .into_iter()
-                .filter(|req| req.level == VerificationLevel::CodeExists)
-                .map(|req| req.id)
-                .collect(),
-            estimated_effort: EffortEstimate::Large,
-            impact: "Ensures APIs actually work in practice".to_string(),
-        });
-    }
-
-    // Medium: Add external validation for level 2/3 features
-    if stats.level_2_count + stats.level_3_count > 5 {
-        recommendations.push(Recommendation {
-            priority: RecommendationPriority::Medium,
-            title: "Add External Validation Tests".to_string(),
-            description: "Upgrade content-verified features to full ISO compliance with qpdf/veraPDF validation.".to_string(),
-            affected_requirements: matrix.get_partially_implemented_requirements()
-                .into_iter()
-                .filter(|req| matches!(req.level, VerificationLevel::GeneratesPdf | VerificationLevel::ContentVerified))
-                .map(|req| req.id)
-                .collect(),
-            estimated_effort: EffortEstimate::Medium,
-            impact: "Validates against industry-standard PDF tools".to_string(),
-        });
-    }
-
-    // Section-specific recommendations
-    for (section_id, section) in &matrix.sections {
-        if section.summary.compliance_percentage < 25.0 {
-            recommendations.push(Recommendation {
-                priority: RecommendationPriority::High,
-                title: format!("Prioritize {} Implementation", section.name),
-                description: format!(
-                    "Section {} has {:.1}% compliance. This is a core PDF area that needs attention.",
-                    section.iso_section, section.summary.compliance_percentage
-                ),
-                affected_requirements: matrix.get_section_requirements(section_id)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|req| req.level == VerificationLevel::NotImplemented)
-                    .map(|req| req.id)
-                    .collect(),
-                estimated_effort: EffortEstimate::Large,
-                impact: format!("Essential for {} functionality", section.name),
-            });
-        }
-    }
-
-    recommendations.sort_by_key(|r| r.priority.clone());
-    recommendations
-}
-
-/// Generate detailed findings from verification
-fn generate_detailed_findings(matrix: &IsoMatrix) -> Vec<DetailedFinding> {
-    let mut findings = Vec::new();
-
-    for requirement in matrix.get_all_requirements() {
-        match requirement.level {
-            VerificationLevel::NotImplemented => {
-                findings.push(DetailedFinding {
-                    requirement_id: requirement.id.clone(),
-                    finding_type: FindingType::NotImplemented,
-                    severity: if is_critical_requirement(&requirement.id) {
-                        FindingSeverity::Critical
-                    } else {
-                        FindingSeverity::Major
-                    },
-                    description: format!(
-                        "Requirement {} ({}) is not implemented",
-                        requirement.id, requirement.name
-                    ),
-                    evidence: vec![format!(
-                        "Implementation field: {}",
-                        requirement.implementation.unwrap_or("None".to_string())
-                    )],
-                    suggested_fix: Some(format!(
-                        "Implement {} according to ISO reference {}",
-                        requirement.name, requirement.iso_reference
-                    )),
-                });
-            }
-            VerificationLevel::CodeExists => {
-                findings.push(DetailedFinding {
-                    requirement_id: requirement.id.clone(),
-                    finding_type: FindingType::PartialImplementation,
-                    severity: FindingSeverity::Major,
-                    description: format!(
-                        "Requirement {} has API but doesn't generate valid PDF output",
-                        requirement.id
-                    ),
-                    evidence: vec![format!(
-                        "Implementation exists: {}",
-                        requirement.implementation.unwrap_or("Unknown".to_string())
-                    )],
-                    suggested_fix: Some("Add integration tests that verify PDF output".to_string()),
-                });
-            }
-            VerificationLevel::GeneratesPdf => {
-                findings.push(DetailedFinding {
-                    requirement_id: requirement.id.clone(),
-                    finding_type: FindingType::TestingGap,
-                    severity: FindingSeverity::Minor,
-                    description: format!(
-                        "Requirement {} generates PDF but content not verified",
-                        requirement.id
-                    ),
-                    evidence: vec![
-                        "PDF generation works but content structure not validated".to_string()
-                    ],
-                    suggested_fix: Some("Add content parsing verification tests".to_string()),
-                });
-            }
-            _ => {} // Level 3 and 4 are good
-        }
-    }
-
-    findings.sort_by_key(|f| f.severity.clone());
-    findings
-}
-
-/// Check if a requirement is high priority for implementation
-fn is_high_priority_requirement(requirement_id: &str) -> bool {
-    // Core document structure and basic graphics are high priority
-    let high_priority_prefixes = ["7.5", "8.4", "8.6", "9.7"];
-    high_priority_prefixes
-        .iter()
-        .any(|prefix| requirement_id.starts_with(prefix))
-}
-
-/// Check if a requirement is critical for basic PDF functionality
-fn is_critical_requirement(requirement_id: &str) -> bool {
-    // Document catalog, page tree, and basic color spaces are critical
-    let critical_requirements = [
-        "7.5.2.1", // Document catalog
-        "7.5.3.1", // Page tree root
-        "8.6.3.1", // DeviceRGB
-        "9.7.1.1", // Standard 14 fonts
-    ];
-    critical_requirements.contains(&requirement_id)
 }
 
 /// Format compliance report as markdown
@@ -971,100 +724,44 @@ fn generate_findings_page(doc: &mut Document, report: &ComplianceReport) -> PdfR
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::verification::iso_matrix::IsoMatrix;
+    use crate::verification::iso_matrix::ComplianceStats;
 
-    fn create_test_matrix() -> IsoMatrix {
-        let toml_content = r#"
-[metadata]
-version = "2025-08-21"
-total_features = 4
-specification = "ISO 32000-1:2008"
-methodology = "docs/ISO_TESTING_METHODOLOGY.md"
-
-[section_7_5]
-name = "Document Structure"
-iso_section = "7.5"
-total_requirements = 2
-
-[section_7_5.summary]
-implemented = 1
-average_level = 1.5
-compliance_percentage = 37.5
-
-[[section_7_5.requirements]]
-id = "7.5.2.1"
-name = "Catalog Type Entry"
-description = "Document catalog must have /Type /Catalog"
-iso_reference = "7.5.2, Table 3.25"
-requirement_type = "mandatory"
-page = 45
-original_text = "The document catalog dictionary's Type entry shall have the value Catalog."
-
-[[section_7_5.requirements]]
-id = "7.5.2.2"
-name = "Catalog Version Entry"
-description = "Optional /Version entry in catalog"
-iso_reference = "7.5.2, Table 3.25"
-requirement_type = "optional"
-page = 45
-original_text = "The Version entry may be present to override the PDF version from the header."
-
-[overall_summary]
-total_sections = 1
-total_requirements = 2
-total_implemented = 1
-average_level = 1.5
-real_compliance_percentage = 37.5
-level_0_count = 1
-level_1_count = 0
-level_2_count = 0
-level_3_count = 1
-level_4_count = 0
-
-[validation_tools]
-external_validators = ["qpdf"]
-internal_parser = true
-reference_pdfs = false
-automated_testing = false
-"#;
-        toml::from_str(toml_content).unwrap()
+    // #931: `generate_compliance_report(&IsoMatrix)` was retired — it derived
+    // statuses the definition matrix does not carry. The formatters remain and
+    // are tested against a report built from explicit data.
+    fn manual_report() -> ComplianceReport {
+        ComplianceReport {
+            generated_at: chrono::Utc::now(),
+            matrix_version: "test".to_string(),
+            overall_stats: ComplianceStats {
+                total_requirements: 2,
+                implemented_requirements: 1,
+                average_compliance_percentage: 50.0,
+                level_0_count: 1,
+                level_1_count: 0,
+                level_2_count: 0,
+                level_3_count: 1,
+                level_4_count: 0,
+            },
+            section_reports: Vec::new(),
+            verification_results: HashMap::new(),
+            external_validation_summary: ExternalValidationSummary {
+                total_pdfs_tested: 0,
+                qpdf_success_rate: 0.0,
+                verapdf_success_rate: 0.0,
+                adobe_preflight_success_rate: 0.0,
+                common_failures: Vec::new(),
+                tools_available: Vec::new(),
+            },
+            recommendations: Vec::new(),
+            detailed_findings: Vec::new(),
+        }
     }
 
     #[test]
-    fn test_generate_compliance_report() {
-        let matrix = create_test_matrix();
-        let report = generate_compliance_report(&matrix);
-
-        assert_eq!(report.overall_stats.total_requirements, 2);
-        assert_eq!(report.overall_stats.implemented_requirements, 0); // New system: all start at level 0
-        assert_eq!(report.section_reports.len(), 1);
-        assert!(!report.recommendations.is_empty());
-        assert!(!report.detailed_findings.is_empty());
-    }
-
-    #[test]
-    fn test_format_report_markdown() {
-        let matrix = create_test_matrix();
-        let report = generate_compliance_report(&matrix);
-        let markdown = format_report_markdown(&report);
-
+    fn format_report_markdown_renders_explicit_data() {
+        let markdown = format_report_markdown(&manual_report());
         assert!(markdown.contains("# ISO 32000-1:2008 Compliance Report"));
         assert!(markdown.contains("Total Requirements"));
-        assert!(markdown.contains("Document Structure"));
-        assert!(markdown.contains("Recommendations"));
-    }
-
-    #[test]
-    fn test_is_high_priority_requirement() {
-        assert!(is_high_priority_requirement("7.5.2.1"));
-        assert!(is_high_priority_requirement("8.4.1.1"));
-        assert!(!is_high_priority_requirement("13.2.1.1"));
-    }
-
-    #[test]
-    fn test_is_critical_requirement() {
-        assert!(is_critical_requirement("7.5.2.1"));
-        assert!(is_critical_requirement("8.6.3.1"));
-        assert!(!is_critical_requirement("7.5.2.2"));
     }
 }
