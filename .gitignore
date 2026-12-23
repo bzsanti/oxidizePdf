@@ -82,6 +82,7 @@ test-corpus/t7-enterprise/cord/files/
 test-corpus/t7-enterprise/fintabnet-c/files/
 test-corpus/t7-enterprise/pubtables-1m/files/
 test-corpus/t7-enterprise/cuad/files/
+test-corpus/t7-enterprise/sroie/files/
 test-corpus/t4-ai-target/papers/
 test-corpus/t4-ai-target/ground-truth/
 test-corpus/t5-quality/omnidocbench/

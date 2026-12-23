@@ -18,7 +18,7 @@ mod corpus_support;
 use corpus_support::corpus_root;
 
 const T7_SUBDIR: &str = "t7-enterprise";
-const DATASETS: [&str; 4] = ["cord", "fintabnet-c", "pubtables-1m", "cuad"];
+const DATASETS: [&str; 5] = ["cord", "fintabnet-c", "pubtables-1m", "cuad", "sroie"];
 
 fn manifest_path(dataset: &str) -> PathBuf {
     corpus_root()

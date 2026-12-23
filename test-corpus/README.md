@@ -29,7 +29,7 @@ cargo test --test t0_regression --test t1_spec --test t2_realworld \
 | T4 | 500 | Weekly | PubMed Central OA | AI/RAG accuracy |
 | T5 | ~900 | Weekly | OmniDocBench | Quality benchmarking |
 | T6 | 200 | Weekly | Qiqqa + SafeDocs | Adversarial safety |
-| T7 | 4 corpora | Manual/nightly when pinned | Pinned HF revisions (#948) | Enterprise document types |
+| T7 | 5 corpora | Manual/nightly when pinned | Pinned HF revisions (#948) | Enterprise document types |
 
 ## Setup
 

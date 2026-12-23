@@ -14,7 +14,7 @@ secondary attestation, that is stated. HF pins were re-verified against the HF A
 | **FinTabNet** | financial tables | CDLA-Permissive (original, per author card) | no — original host defunct | yes | only via HF derivatives | **substitute**: pin `bsmock/FinTabNet.c` |
 | **PubTables-1M** | financial tables | CDLA-Permissive-2.0 | yes (HF, ungated) | yes | yes | **integrable** (~117 GB) |
 | **CUAD** | contracts | CC BY 4.0 | yes (HF and GitHub raw, ungated) | yes | yes, with attribution | **integrable** |
-| **InvoiceCI** | invoices | — | — | — | — | **exclude**: artifact not verifiable to exist |
+| **InvoiceCI** | invoices | — | — | — | — | **excluded** (decision below); replacement open for AC3 |
 
 Pinnable integrity: HF-hosted corpora pin `dataset@revision` plus per-file SHA-256 from
 `GET https://huggingface.co/api/datasets/<id>/tree/<sha>` (`lfs.oid`). Verified live this session:
@@ -22,6 +22,19 @@ CORD v2 `7f0115a4b758a71d6473b8d085751692da2fef98`, FinTabNet.c `e5673a90b98d02c
 PubTables-1M `35b1c097807e0b07ec5313879b85956b7b3890db`, CUAD `a3c393f5d103fd0c516374e4fdff676c8176dcb1`,
 SROIE mirror `bffe40c26759f3376ec2b3ae9031dbba54cd587c`. All five: `gated: false`. No host
 publishes a standalone checksum file; the tree API is the integrity source.
+
+## Maintainer decisions (2026-12-23)
+
+- **SROIE: accepted via the third-party HF mirror**, on the condition that the
+  source is named: manifests and published artifacts cite the mirror revision
+  AND the ICDAR competition origin, and record that the mirror is a
+  corrected/extended snapshot, not the byte-original.
+- **InvoiceCI: excluded** from the tier (artifact not verifiable to exist).
+  Choosing a replacement (DocILE / FATURA / VRDU candidates) is deferred to the
+  AC3 harness design.
+- Scope note recorded with both decisions: SROIE/CORD/PubTables payloads are
+  images, so their numbers belong to the OCR-seam layer, not to native
+  extraction claims (see `test-corpus/t7-enterprise/README.md`).
 
 ## Per-dataset terms
 
