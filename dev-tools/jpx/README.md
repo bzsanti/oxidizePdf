@@ -30,15 +30,31 @@ repo spelling (verified against `openjpeg-data` `VERSION.txt`).
 
 ## P1 acceptance set
 
-Per Table C.6 (Class 1, Profile-0), the **bit-exact** codestreams
-(Peak = 0, MSE = 0 for every component) — this is what the P1 decoder must
-reproduce byte-for-byte after stripping the PGX header line:
+Table C.6 (Class 1, Profile-0) marks 13 codestreams bit-exact
+(Peak = 0, MSE = 0 for every component). Feature analysis with `opj_dump`
+(2026-12-23, re-verified field by field 2026-12-24 against T.800 Tables
+A.13–A.28) showed those 13 collectively demand progression orders beyond
+RLCP, up to 256 tiles, 257 components and the EBCOT options
+SBYS/RESET/VSC/BTNS — beyond the "single tile, full EBCOT" P1 scope agreed
+in #950. The maintainer decision (2026-12-23, revised 2026-12-24) therefore
+gates **P1** on the five committee streams that exercise the agreed scope —
+single tile, lossless 5/3 (no-quantization reversible steps), LRCP/RLCP,
+1–3 layers, one RCT case, plus the bounded EBCOT/packet options they carry
+(SOP/EPH markers, TERM, SEGSYM, explicit precinct sizes, the `NL=0`
+no-DWT path):
 
-`p0_01, p0_02, p0_03, p0_07, p0_08, p0_09, p0_10, p0_11, p0_12, p0_13, p0_14, p0_15, p0_16` (13 streams)
+`p0_01, p0_11, p0_12, p0_14, p0_16`
 
-`p0_04`, `p0_05`, `p0_06` carry nonzero Cclass-1 tolerances (lossy 5/3
-quantization / RROI content) — out of P1, inputs to the P2 boundary decision.
-`p1_*` are irreversible 9/7: P2 territory.
+Re-verification corrections to the original record: `p0_09` left the gate —
+it carries the irreversible 9/7 transform (`qmfbid=0`) and expounded
+quantization, so it is P2 territory regardless of its bit-exact tolerance;
+`p0_01`/`p0_16` are RLCP (not LRCP), `p0_11` is PRT+EPH with `SEGSYM` and
+`NL=0` (not SOP/FPF), `p0_12` is SOP with code-block `TERM` (not EPH).
+
+The other eight bit-exact streams (each one's blocking feature is listed in
+`deferred_p2_features` in `manifest.json`) join P2 acceptance. `p0_04`,
+`p0_05`, `p0_06` carry nonzero Cclass-1 tolerances (lossy 5/3 quantization /
+RROI content) and `p1_*` are irreversible 9/7: all P2 territory regardless.
 
 ## OpenJPEG binary (Tier 1 adjudicator)
 

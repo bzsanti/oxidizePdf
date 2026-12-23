@@ -475,6 +475,16 @@
       "p0_15",
       "p0_16"
     ],
+    "deferred_p2_features": {
+      "p0_02": "SBYS raw-bypass + TERM + EPH + BTNS, 6 layers",
+      "p0_03": "PCRL progression, 2x2 tiles, 8 layers",
+      "p0_07": "256 tiles (16x16), 8 layers",
+      "p0_08": "RPCL progression, 30 layers",
+      "p0_09": "9/7 irreversible DWT (qmfbid=0) + expounded quantization (Sqcd style 2)",
+      "p0_10": "MCT + 2x2 tiles, 2 layers",
+      "p0_13": "257 components + MCT",
+      "p0_15": "RPCL progression, 2x2 tiles, 8 layers"
+    },
     "document": "T-REC-T.803-202402-I!!PDF-E",
     "document_sha256": "e02dc9b739a0ec0d7bc61d5420f7ef0ad61251ef4d8a9309188d5931948a243e",
     "lossy_or_partial": [
@@ -483,6 +493,14 @@
       "p0_06"
     ],
     "note": "P1 acceptance = byte-exact match of every listed bitexact codestream's components against the baseline PGX references. p0_04/05/06 carry nonzero Cclass-1 tolerances (lossy 5/3 quantization, RROI) and belong to the P2 boundary discussion.",
+    "p1_boundary_decision": "2026-12-23 maintainer call after feature analysis (opj_dump of all 13 bit-exact streams), revised 2026-12-24 after field-by-field re-verification (opj_dump + own marker walk + ITU-T T.800 Tables A.13-A.28): full bit-exact coverage would require all four progression orders, up to 256 tiles, 257 components, MCT/RCT and the EBCOT options SBYS/BYPASS/RESET/VSC/TERM/SEGSYM/PTERM. P1 gates on the five committee streams that exercise the agreed scope - single tile, lossless 5/3 with reversible no-quantization steps, LRCP/RLCP, 1-3 layers, one RCT case, plus the bounded EBCOT/packet options the streams carry (SOP/EPH markers, TERM, SEGSYM, explicit precinct sizes, NL=0 no-DWT path); the remaining eight bit-exact streams move to P2 alongside irreversible 9/7, consistent with the #950 phasing where multi-tile and the remaining progression orders are P2. Re-verification corrections to the 2026-12-23 record: p0_09 carries the irreversible 9/7 DWT and expounded quantization (it was mislabeled 5/3), and p0_01/p0_16 use RLCP (not LRCP), p0_11 Scod=0x05 is PRT+EPH (not SOP/FPF), p0_12 Scod=0x02 is SOP with cblksty TERM.",
+    "p1_gate_subset": [
+      "p0_01",
+      "p0_11",
+      "p0_12",
+      "p0_14",
+      "p0_16"
+    ],
     "table": "C.6 (Class 1 Profile-0)"
   }
 }
