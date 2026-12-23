@@ -71,8 +71,11 @@ pub struct PlainTextConfig {
     /// three position-dependent behaviours on the underlying `TextExtractor`:
     /// reading-order reordering (`with_reading_order`, issues #448/#899),
     /// baseline sorting (`sort_by_position`), and backward line-wrap handling
-    /// (`with_backward_line_wraps`), so vertically separated bands of text may
-    /// be emitted top-to-bottom regardless of content-stream order.
+    /// (`with_backward_line_wraps`), so regions the XY-cut can split are
+    /// emitted left-before-right and top-before-bottom regardless of content-
+    /// stream order. Unsplittable leaves stay in content-stream order: this
+    /// facade pins `LeafOrder::Stream` (#957); the #899 band reordering is
+    /// available only through `TextExtractor::with_leaf_order(LeafOrder::Bands)`.
     ///
     /// **Use `true` for**:
     /// - Documents with tabular data
@@ -169,10 +172,15 @@ impl PlainTextConfig {
     /// Useful for documents with tabular data, code, or formatted text
     /// where whitespace is semantically important.
     ///
+    /// The reading-order pass runs with [`LeafOrder::Stream`] leaves (#957):
+    /// this facade does not band-reorder streams that were already correct.
+    /// Callers whose corpora need the #899 band recovery set it explicitly on
+    /// [`crate::text::TextExtractor::with_leaf_order`].
+    ///
     /// # Examples
     ///
     /// ```
-    /// use oxidize_pdf::text::plaintext::PlainTextConfig;
+    /// use oxidize_pdf::text::plaintext::{PlainTextConfig, LeafOrder};
     ///
     /// let config = PlainTextConfig::preserve_layout();
     /// assert!(config.preserve_layout);
