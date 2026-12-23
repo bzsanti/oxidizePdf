@@ -36,6 +36,7 @@ struct Failure {
 struct ExtractionConfig {
     api: &'static str,
     preserve_layout: bool,
+    leaf_order: &'static str,
     line_break_mode: &'static str,
     space_threshold: f64,
     tj_space_threshold: f64,
@@ -65,6 +66,9 @@ fn extraction_config() -> ExtractionConfig {
     ExtractionConfig {
         api: "PlainTextExtractor::preserve_layout",
         preserve_layout: config.preserve_layout,
+        // #957: the facade pins stream-ordered leaves; the sealed protocol
+        // records it so bands-mode runs can never be silently compared.
+        leaf_order: "stream",
         line_break_mode: "PreserveAll",
         space_threshold: config.space_threshold,
         tj_space_threshold: config.tj_space_threshold,

@@ -3,6 +3,7 @@
 //! is unambiguous and the orderer is exercised as the pure function it is.
 
 use super::flat_reading_order::{reading_order, CutConfig, OrderBox};
+use crate::text::extraction::LeafOrder;
 
 /// A single-line box `font_size` tall at the given left/bottom corner.
 fn line(min_x: f64, bottom_y: f64, width: f64, font_size: f64) -> OrderBox {
@@ -20,7 +21,42 @@ fn cfg() -> CutConfig {
         horizontal_k: 1.0,
         vertical_k: 1.5,
         band_k: super::flat_reading_order::BAND_TOLERANCE_FACTOR,
+        leaf: LeafOrder::Bands,
     }
+}
+
+/// #957: the shipped default leaf order restores the through-5.9.0 contract.
+/// The same stacked-leaf input that [`cfg`] reorders top-to-bottom must come
+/// back strictly in content-stream order under `LeafOrder::Stream`, as a
+/// valid permutation with an identical multiset (reordering, never corruption).
+#[test]
+fn stream_leaf_keeps_content_stream_order_and_only_permutes() {
+    // A stacked single column the cut cannot split: consecutive bottom-edge
+    // pitch 13pt is under vertical_k (1.5x10=15) so no section break fires,
+    // yet it exceeds the 1.2x-height band join threshold, so #899 banding
+    // would reorder it. Stream order here is bottom-to-top emission.
+    let boxes = vec![
+        line(50.0, 100.0, 200.0, 10.0), // stream 0, lowest
+        line(50.0, 113.0, 200.0, 10.0), // stream 1
+        line(50.0, 126.0, 200.0, 10.0), // stream 2
+        line(50.0, 139.0, 200.0, 10.0), // stream 3, highest
+    ];
+    let stream_cfg = CutConfig {
+        leaf: LeafOrder::Stream,
+        ..cfg()
+    };
+    assert_eq!(
+        reading_order(&boxes, &stream_cfg),
+        vec![0, 1, 2, 3],
+        "Stream leaf must not move a stacked region the cut cannot split"
+    );
+    let banded = reading_order(&boxes, &cfg());
+    assert_eq!(banded.len(), boxes.len(), "both modes emit a permutation");
+    assert_eq!(
+        banded,
+        vec![3, 2, 1, 0],
+        "Bands still reorders this leaf top-to-bottom"
+    );
 }
 
 /// §5.5 guard 4: two columns whose lines are drawn right-column-first must come

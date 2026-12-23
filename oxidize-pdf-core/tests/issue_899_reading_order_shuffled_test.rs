@@ -80,7 +80,12 @@ fn default_extraction_documents_stream_emission_order() {
 
 #[test]
 fn reading_order_mode_recovers_visual_top_to_bottom() {
-    let lines = extract(TextExtractor::new().with_reading_order(true));
+    // #957: banding is opt-in; the default leaf (Stream) keeps emission order.
+    let lines = extract(
+        TextExtractor::new()
+            .with_reading_order(true)
+            .with_leaf_order(oxidize_pdf::text::LeafOrder::Bands),
+    );
     assert_eq!(
         lines,
         TARGET_ORDER

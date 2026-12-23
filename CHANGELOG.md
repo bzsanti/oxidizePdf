@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
   ed25519-dalek) with re-check condition.
 
+### Added
+
+- `LeafOrder` (`oxidize_pdf::text`) and `TextExtractor::with_leaf_order`:
+  explicit choice of how the flat-path reading-order primitive orders leaves it
+  cannot split, replacing the implicit bundling that shipped in 5.9.1 (#957;
+  see Fixed). The `PlainTextConfig` facade does not gain a field — adding any
+  field to that exhaustively constructible struct is major-only under the
+  semver gate (same rule #911 recorded) — so the facade pins `Stream` and band
+  selection is available through the `TextExtractor` builder.
+
 ### Fixed
 
 - **Lexer stack overflow on adversarial streams (#935).** `next_token`
@@ -28,6 +38,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one entry per skipped run (`replacement_count` = run length; single-byte
   runs keep the previous text shape). Tokens and skipped-byte behavior for
   every non-crashing input are unchanged.
+- Leaf ordering of the flat-path reading-order primitive is a caller decision
+  (#957). `PlainTextConfig::preserve_layout` had bundled the #899 band-ordered
+  leaf into the layout flag with no way out, and on the sealed OmniDocBench
+  v1.0 baseline that bundle reordered 112 pages whose content-stream order was
+  already the reading order while improving 90 — a ground-truth-dependent
+  trade with no signal that separates the populations
+  (`docs/benchmarks/bracketing-5.9.1/README.md`). The shipped default is now
+  `LeafOrder::Stream` (the contract through 5.9.0); `LeafOrder::Bands` (the
+  #899 recovery) remains available on
+  `TextExtractor::with_leaf_order`, and `PlainTextConfig::preserve_layout`
+  pins `Stream` while exposing it. The
+  differential order gate was re-recorded for the restored default
+  (`t3-stress-reading-order` 0.130577 → 0.133607, the intentional cost of
+  leaving already-correct streams alone).
 - `TextExtractor::with_reading_order(true)` recovers visual top-to-bottom
   order for a single-column content stream emitted shuffled when the gap
   between consecutive line groups exceeds the band tolerance (0.2 times the
