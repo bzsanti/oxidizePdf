@@ -27,6 +27,7 @@ pub mod halftone_region;
 pub mod huffman;
 mod huffman_bounded;
 pub mod jbig2;
+pub(crate) mod jpx;
 pub mod mq_coder;
 pub mod page_buffer;
 mod refinement_bounded;
