@@ -1,8 +1,8 @@
 # Test Corpus — oxidize-pdf (7K PDFs)
 
-Comprehensive test corpus organized into 7 tiers (T0–T6) covering regression,
+Comprehensive test corpus organized into 8 tiers (T0–T7) covering regression,
 spec compliance, real-world diversity, stress testing, AI/RAG accuracy,
-quality benchmarking, and adversarial safety.
+quality benchmarking, adversarial safety, and enterprise document types.
 
 ## Quick Start
 
@@ -29,6 +29,7 @@ cargo test --test t0_regression --test t1_spec --test t2_realworld \
 | T4 | 500 | Weekly | PubMed Central OA | AI/RAG accuracy |
 | T5 | ~900 | Weekly | OmniDocBench | Quality benchmarking |
 | T6 | 200 | Weekly | Qiqqa + SafeDocs | Adversarial safety |
+| T7 | 5 corpora | Manual/nightly when pinned | Pinned HF revisions (#948) | Enterprise document types |
 
 ## Setup
 
@@ -44,6 +45,11 @@ Each tier has a `download.sh` script. Some corpora require manual curation.
 - **T4**: Manual selection from PubMed Central
 - **T5**: `bash test-corpus/t5-quality/download.sh` (auto)
 - **T6**: Manual curation
+- **T7**: `bash test-corpus/t7-enterprise/<dataset>/download.sh` (auto, pinned by
+  the per-dataset `manifest.json` — HF revision + per-file integrity; `--verify`
+  checks a tree without fetching. Terms and scope:
+  `test-corpus/t7-enterprise/README.md` and
+  `docs/benchmarks/enterprise-corpora-licenses-2026-12-23.md`)
 
 ## Tests gracefully skip when corpus is absent
 

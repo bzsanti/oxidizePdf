@@ -1,0 +1,32 @@
+{
+ "download_base": "https://huggingface.co/datasets/bsmock/pubtables-1m/resolve/35b1c097807e0b07ec5313879b85956b7b3890db",
+ "file_count": 5,
+ "files": {
+  "PubTables-1M-Structure_Annotations_Test.tar.gz": {
+   "sha256": "be13440e09f9ecc2b502dc87898420080bf572986a2ae74e0b8713d5cebaa384",
+   "size": 29925736
+  },
+  "PubTables-1M-Structure_Filelists.tar.gz": {
+   "sha256": "7d9d609b063c080209bc7c12625ccacb8e038b297cf02bdee83b89c1b5596273",
+   "size": 9665473
+  },
+  "PubTables-1M-Structure_Images_Test.tar.gz": {
+   "sha256": "6f711dc11d7198169f35184a103b1f34efab5cb41c4acc90501845a01e23f568",
+   "size": 2690139551
+  },
+  "README.md": {
+   "blob": "9627bf8bdfa425aa966a29a5c7239fdfb3be82a4",
+   "size": 3018
+  },
+  "extract_structure_dataset.sh": {
+   "blob": "5565355053b3dddb1a89ee0c962c5bf02a4e8a41",
+   "size": 1982
+  }
+ },
+ "kind": "huggingface",
+ "license_terms_record": "docs/benchmarks/enterprise-corpora-licenses-2026-12-23.md",
+ "repo": "bsmock/pubtables-1m",
+ "revision": "35b1c097807e0b07ec5313879b85956b7b3890db",
+ "schema": "oxidize-pdf-t7-manifest/v1",
+ "total_bytes": 2729735760
+}

@@ -1,0 +1,33 @@
+{
+ "download_base": "https://huggingface.co/datasets/jsdnrs/ICDAR2019-SROIE/resolve/bffe40c26759f3376ec2b3ae9031dbba54cd587c",
+ "file_count": 5,
+ "files": {
+  "LICENSE": {
+   "blob": "da6ab6cc8f333d7e89a99812866df8f24374d47c",
+   "size": 18657
+  },
+  "NOTICE": {
+   "blob": "ee359c2e2e1767915af844efc3dca7d1d1e286de",
+   "size": 2462
+  },
+  "README.md": {
+   "blob": "c115f79cea1b7da0482b911e4b1c335b0ad4ec9b",
+   "size": 14273
+  },
+  "data/test-00000-of-00001.parquet": {
+   "sha256": "04f8f31b45944cc6e6459a7a95c851a721fc93ffec0a5c29ece9ded734a684c2",
+   "size": 191045976
+  },
+  "data/train-00000-of-00001.parquet": {
+   "sha256": "b18c16b4d8481e5e4537a1700e4616907fe4acd92d6362a7e430b0e866213887",
+   "size": 318620215
+  }
+ },
+ "kind": "huggingface",
+ "license_terms_record": "docs/benchmarks/enterprise-corpora-licenses-2026-12-23.md",
+ "provenance": "Third-party HF mirror of the ICDAR2019 SROIE corpus, not the byte-original RRC release (adds 14 corrected task-3 test labels, strips EXIF, xyxy bboxes). The CC BY 4.0 claim is recorded in LICENSE/NOTICE inside the snapshot; the official portal (rrc.cvc.uab.es/?ch=13) requires registration and states no publicly quotable license. Published benchmark artifacts must cite both the mirror and the competition source.",
+ "repo": "jsdnrs/ICDAR2019-SROIE",
+ "revision": "bffe40c26759f3376ec2b3ae9031dbba54cd587c",
+ "schema": "oxidize-pdf-t7-manifest/v1",
+ "total_bytes": 509701583
+}

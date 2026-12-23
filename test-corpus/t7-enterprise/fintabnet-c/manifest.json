@@ -1,0 +1,28 @@
+{
+ "download_base": "https://huggingface.co/datasets/bsmock/FinTabNet.c/resolve/e5673a90b98d02c4832f9e836d72762f0e8933a0",
+ "file_count": 4,
+ "files": {
+  "FinTabNet.c-PDF_Annotations.tar.gz": {
+   "sha256": "bc32348eb1e73a6a8207f41267eb1b5a81e6ef5b0ff79d656f53d5f2e36ce60f",
+   "size": 255009483
+  },
+  "FinTabNet.c-Structure.tar.gz": {
+   "sha256": "bde6a9443e08f6c94f8cf65fcd439d516131ede49c59ed2279959a8be3d0fbf6",
+   "size": 3173052423
+  },
+  "README.md": {
+   "blob": "00b8e99b1adaf59b60a34f39e2a341a78835190e",
+   "size": 1712
+  },
+  "extract_fintabnet.sh": {
+   "blob": "728e273c151e4ee702fb134c033727df39824493",
+   "size": 179
+  }
+ },
+ "kind": "huggingface",
+ "license_terms_record": "docs/benchmarks/enterprise-corpora-licenses-2026-12-23.md",
+ "repo": "bsmock/FinTabNet.c",
+ "revision": "e5673a90b98d02c4832f9e836d72762f0e8933a0",
+ "schema": "oxidize-pdf-t7-manifest/v1",
+ "total_bytes": 3428063797
+}

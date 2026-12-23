@@ -78,6 +78,11 @@ test-corpus/t1-spec/pdfjs/
 test-corpus/t2-realworld/govdocs-subset0/
 test-corpus/t2-realworld/govdocs-subset1/
 test-corpus/t3-stress/issue-tracker/
+test-corpus/t7-enterprise/cord/files/
+test-corpus/t7-enterprise/fintabnet-c/files/
+test-corpus/t7-enterprise/pubtables-1m/files/
+test-corpus/t7-enterprise/cuad/files/
+test-corpus/t7-enterprise/sroie/files/
 test-corpus/t4-ai-target/papers/
 test-corpus/t4-ai-target/ground-truth/
 test-corpus/t5-quality/omnidocbench/

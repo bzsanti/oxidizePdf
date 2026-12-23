@@ -8,15 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!-- next-header -->
 ## [Unreleased]
 
-### Changed
-
-- Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
-  `audit.toml` policy; bumped `rustls`, `serde_json`, `url` clearing seven
-  vulnerability-class advisories (#906). One tracked, individually justified
-  exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
-  ed25519-dalek) with re-check condition.
-
 ### Added
+
+- T7 enterprise corpora tier (#948, AC2): `test-corpus/t7-enterprise/` with
+  per-dataset `download.sh` + committed `manifest.json` pinning Hugging Face
+  repo, revision and per-file integrity (LFS sha256 / git blob id) for CORD v2,
+  `bsmock/FinTabNet.c`, the PubTables-1M TEST-split structure subset, CUAD and
+  SROIE (maintainer decisions 2026-12-23: SROIE pinned via the third-party HF
+  mirror with its source-attribution provenance recorded in the manifest;
+  InvoiceCI excluded, replacement deferred to the harness design);
+  corpus bytes are never tracked, absent corpora skip gracefully
+  (`tests/t7_enterprise.rs`), license terms are recorded in
+  `docs/benchmarks/enterprise-corpora-licenses-2026-12-23.md`. The tier README
+  separates native-extraction corpora (CUAD, FinTabNet PDFs) from
+  image-container corpora (SROIE, CORD, PubTables) whose numbers belong to the
+  caller-supplied OCR seam (#903).
 
 - `LeafOrder` (`oxidize_pdf::text`) and `TextExtractor::with_leaf_order`:
   explicit choice of how the flat-path reading-order primitive orders leaves it
@@ -25,6 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   field to that exhaustively constructible struct is major-only under the
   semver gate (same rule #911 recorded) — so the facade pins `Stream` and band
   selection is available through the `TextExtractor` builder.
+
+
+### Changed
+
+- Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
+  `audit.toml` policy; bumped `rustls`, `serde_json`, `url` clearing seven
+  vulnerability-class advisories (#906). One tracked, individually justified
+  exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
+  ed25519-dalek) with re-check condition.
 
 ### Fixed
 

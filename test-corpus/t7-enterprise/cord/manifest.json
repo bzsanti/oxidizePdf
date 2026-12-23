@@ -1,0 +1,44 @@
+{
+ "download_base": "https://huggingface.co/datasets/naver-clova-ix/cord-v2/resolve/7f0115a4b758a71d6473b8d085751692da2fef98",
+ "file_count": 8,
+ "files": {
+  "README.md": {
+   "blob": "b187bb7e7d837a367ccd0862441947ad412c77f7",
+   "size": 27
+  },
+  "data/test-00000-of-00001-9c204eb3f4e11791.parquet": {
+   "sha256": "51c65f1788faff392abe2a0b55b023eb23e9be551c509138eaa3a832514224e7",
+   "size": 234202795
+  },
+  "data/train-00000-of-00004-b4aaeceff1d90ecb.parquet": {
+   "sha256": "da3994eee1bf9bd3c57f0d53a72c3a6812c8696c5ba26245987949ddf73483cc",
+   "size": 490224630
+  },
+  "data/train-00001-of-00004-7dbbe248962764c5.parquet": {
+   "sha256": "cce4def16a0d6a6c75f80be712f7494c56c318a8829b712f5c62650155c9e58e",
+   "size": 441418432
+  },
+  "data/train-00002-of-00004-688fe1305a55e5cc.parquet": {
+   "sha256": "591e2db8fe8b1d364b054f46e8c375b7f00e72578914ba46a573b6858162cab2",
+   "size": 443802181
+  },
+  "data/train-00003-of-00004-2d0cd200555ed7fd.parquet": {
+   "sha256": "1ffd9de8d6fbcee7630fd4cdfedff05b9b7fabc0fae4fc17557c5fe7cf178748",
+   "size": 455555434
+  },
+  "data/validation-00000-of-00001-cc3c5779fe22e8ca.parquet": {
+   "sha256": "0d0f6dac11fdcc549de2746aa9f53136a3bc22a2a1aff2b0b847f7622ad60c15",
+   "size": 242080800
+  },
+  "dataset_infos.json": {
+   "blob": "b7d7e2e9aca5de87b301342d2708bf55f40eebb1",
+   "size": 1048
+  }
+ },
+ "kind": "huggingface",
+ "license_terms_record": "docs/benchmarks/enterprise-corpora-licenses-2026-12-23.md",
+ "repo": "naver-clova-ix/cord-v2",
+ "revision": "7f0115a4b758a71d6473b8d085751692da2fef98",
+ "schema": "oxidize-pdf-t7-manifest/v1",
+ "total_bytes": 2307285347
+}
