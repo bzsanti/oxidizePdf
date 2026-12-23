@@ -108,5 +108,6 @@
 mod extractor;
 mod types;
 
+pub use crate::text::extraction::LeafOrder;
 pub use extractor::PlainTextExtractor;
 pub use types::{LineBreakMode, PlainTextConfig, PlainTextResult};

@@ -15,23 +15,24 @@
 //!   a section break only when it exceeds a multiple of the region's median
 //!   glyph size, never an absolute point threshold. The absolute `min_gap` of
 //!   the existing cut is the exact bug family that motivated #448.
-//! - **Band-ordered leaf** (§5.4, amended by #899). A region the cut cannot
-//!   split is divided into horizontal bands (boxes whose vertical intervals
-//!   overlap within tolerance) ordered top-to-bottom, with content-stream
-//!   order preserved within each band. A stream already emitted line-by-line
-//!   comes back unchanged (the identity case that keeps the permutation
-//!   byte-preserving for the caller, §5.2). A shuffled single-column stream
-//!   recovers visual order only when consecutive groups are separated by a
-//!   vertical gap past [`CutConfig::band_k`] times the smaller of the joining
-//!   heights; for equal-size groups that is a bottom-edge pitch above 1.2x
-//!   the box height at the 0.2 default, and text at leading below it chains
-//!   into a single band with stream order standing (#899). The probe on the
-//!   then-current corpus measured the stream leaf better than a fully
+//! - **Configurable leaf** (§5.4, issues #899/#957). A region the cut cannot
+//!   split is ordered per [`CutConfig::leaf`] ([`LeafOrder`]): `Stream` emits
+//!   it in content-stream order (behaviour through 5.9.0, the shipped default
+//!   since #957); `Bands` divides it into horizontal bands (boxes whose
+//!   vertical intervals overlap within tolerance) ordered top-to-bottom, with
+//!   content-stream order preserved within each band — the #899 recovery of a
+//!   shuffled single-column stream. The two orders are equally *plausible* on
+//!   real corpora and no ground-truth-free signal picks between them: on the
+//!   sealed OmniDocBench v1.0 run banding improved 90 pages and regressed 112,
+//!   with overlapping violation-rate signatures (`docs/benchmarks/
+//!   bracketing-5.9.1/README.md`). That measurement is why the default is
+//!   `Stream` and why there is no `Auto`.
+//!   `Bands` diverges from the stream only between vertically stacked bands,
+//!   never inside a shared band, and the #899 probe preferred it to a fully
 //!   geometric leaf (−17% vs −13% misplaced rate; figures recorded in
-//!   `research/issue-899-reading-order` at `b6df72e7`); band ordering only
-//!   diverges from the stream between vertically stacked bands, never inside
-//!   a shared band, so column interleave the cut could not split and that
-//!   shares bands stays untouched.
+//!   `research/issue-899-reading-order` at `b6df72e7`).
+
+use crate::text::extraction::LeafOrder;
 
 /// A box the flat-path orderer permutes: one per line group (§5.1).
 ///
@@ -79,13 +80,19 @@ pub(crate) struct CutConfig {
     /// Band join tolerance, in multiples of the smaller box height (the leaf
     /// rule of §5.4, #899). Same calibration-deferral policy as the two cut
     /// thresholds; [`BAND_TOLERANCE_FACTOR`] is the calibrated default.
+    /// Ignored under [`LeafOrder::Stream`].
     pub band_k: f64,
+    /// How an unsplittable leaf is ordered (issue #957): stream order, or the
+    /// #899 top-to-bottom band reading. See [`LeafOrder`].
+    pub leaf: LeafOrder,
 }
 
 /// Order line-group boxes and return a permutation of `0..boxes.len()`.
 ///
 /// The recursion cuts on whichever axis carries the widest scale-relative gap;
-/// a region with no significant gap is a leaf and is emitted band-by-band,
+/// a region with no significant gap is a leaf, ordered per `cfg.leaf` (see
+/// [`LeafOrder`]). With [`LeafOrder::Stream`] a leaf comes back in
+/// content-stream order; with [`LeafOrder::Bands`] it is emitted band-by-band,
 /// top-to-bottom, with stream order inside each band. A stream already emitted
 /// in visual, line-by-line order therefore returns the identity permutation.
 pub(crate) fn reading_order(boxes: &[OrderBox], cfg: &CutConfig) -> Vec<usize> {
@@ -218,11 +225,20 @@ fn leaf_bands(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig) -> Option<
     Some(bands)
 }
 
-/// A leaf region: no significant cut. Boxes are grouped into horizontal bands
-/// (see [`leaf_bands`]) and the bands are emitted top-to-bottom. Within a band,
-/// content-stream order stands. Degenerate leaves (a non-finite or inverted Y
-/// interval) fall back to pure stream order so the guards of §5.5 keep holding.
+/// A leaf region: no significant cut. Under [`LeafOrder::Stream`] the boxes
+/// come back in content-stream order (§5.4, the contract through 5.9.0,
+/// restored as the default by #957). Under [`LeafOrder::Bands`] they are
+/// grouped into horizontal bands (see [`leaf_bands`]) and the bands are
+/// emitted top-to-bottom, stream order within each band; degenerate leaves
+/// (a non-finite or inverted Y interval) fall back to pure stream order so
+/// the guards of §5.5 keep holding.
 fn emit_leaf(boxes: &[OrderBox], indices: &[usize], cfg: &CutConfig, order: &mut Vec<usize>) {
+    if matches!(cfg.leaf, LeafOrder::Stream) {
+        let mut leaf = indices.to_vec();
+        leaf.sort_unstable();
+        order.extend(leaf);
+        return;
+    }
     let Some(bands) = leaf_bands(boxes, indices, cfg) else {
         let mut leaf = indices.to_vec();
         leaf.sort_unstable();
