@@ -2,8 +2,9 @@
 
 Sealed gate re-run of the OmniDocBench v1.0 protocol (schema
 `oxidize-pdf-omnidocbench-gate/v2`, dataset `f5f559bddf50e36f7f9899d842d0006f13ce8afc`, evaluator
-`337cc26965893db3ef53ddc119a6d6bb5bde096f`, OCR disabled) against fix commit `f47a0399`
-("fix(text): make leaf ordering caller policy, default Stream"). Same protocol, corpus and
+`337cc26965893db3ef53ddc119a6d6bb5bde096f`, OCR disabled) against the K3 fix
+(`provenance.git_sha` `f47a0399`, tree-identical to branch commit `6cfa9270`; see Scope below).
+Same protocol, corpus and
 commands as `docs/benchmarks/extraction-5.9.1/`; the recorded extraction identity now includes
 `"leaf_order": "stream"` (`export-manifest.json` here with `summary.json`,
 `official-text-per-page.json`, `official-order-per-page.json`; manifest path fields
@@ -28,9 +29,12 @@ callers whose corpora show bottom-to-top shuffled single-column emission.
 
 ## Scope of this record
 
-- Crate source: untagged fix commit `f47a0399` on `fix/issue-957-extraction-regression`, clean
-  worktree, rustc 1.96.0. It is the confirmation input for the 5.10.0 release gate, not a
-  published-version record; the release record will be cut against the tag per #947.
+- Crate source: untagged fix commit `f47a0399` (recorded in `provenance.git_sha`),
+  clean worktree, rustc 1.96.0. The branch history was rewritten afterwards for the
+  publication path normalization (`extraction-5.9.1/README.md`); the tree-identical
+  commit on the current branch is `6cfa9270`. This is the confirmation input for the
+  5.10.0 release gate, not a published-version record; the release record will be
+  cut against the tag per #947.
 - Differential order gate re-recorded for the restored default: `t3-stress-reading-order`
   0.130577 → 0.133607 (`oxidize-pdf-core/tests/baselines/differential_order_baseline.json`);
   that cost is the deliberate consequence of not reordering already-correct streams.
