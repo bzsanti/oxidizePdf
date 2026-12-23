@@ -51,9 +51,12 @@ evaluator. Commands and prerequisites: `docs/benchmarks/extraction-5.9.1/README.
 
 ## Files
 
+Gate manifests were normalized for publication (`/home/<user>/` → `$HOME/`,
+path fields only; hashes in the records are pointer-independent).
+
 | Path | Origin |
 | --- | --- |
-| `v5.8.0/v10-export-manifest.json`, `v5.8.0/v10-summary.json` | gate `export`/`summarize` artifacts, byte-for-byte |
+| `v5.8.0/v10-export-manifest.json`, `v5.8.0/v10-summary.json` | gate `export`/`summarize` artifacts; manifest path fields normalized |
 | `v5.8.0/official-{text,order}-per-page.json` | evaluator per-page files, byte-for-byte (renamed) |
 | `v5.9.0/…` | same, for the v5.9.0 run |
 | `regressed-pages-v5.9.0-to-v5.9.1.json` | derived regression population (v5.9.0 file vs `extraction-5.9.1` official file) |

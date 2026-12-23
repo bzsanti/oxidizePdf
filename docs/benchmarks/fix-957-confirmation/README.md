@@ -5,8 +5,9 @@ Sealed gate re-run of the OmniDocBench v1.0 protocol (schema
 `337cc26965893db3ef53ddc119a6d6bb5bde096f`, OCR disabled) against fix commit `f47a0399`
 ("fix(text): make leaf ordering caller policy, default Stream"). Same protocol, corpus and
 commands as `docs/benchmarks/extraction-5.9.1/`; the recorded extraction identity now includes
-`"leaf_order": "stream"` (`export-manifest.json`, byte-for-byte here with `summary.json`,
-`official-text-per-page.json`, `official-order-per-page.json`).
+`"leaf_order": "stream"` (`export-manifest.json` here with `summary.json`,
+`official-text-per-page.json`, `official-order-per-page.json`; manifest path fields
+normalized as in the other records).
 
 ## Result: full recovery of the published baseline
 
@@ -35,6 +36,10 @@ callers whose corpora show bottom-to-top shuffled single-column emission.
   that cost is the deliberate consequence of not reordering already-correct streams.
 
 ## Audit
+
+`export-manifest.json` is published with local path fields normalized
+(`/home/<user>/` → `$HOME/`, values only); all sealed hashes are
+path-independent.
 
 ```sh
 sha256sum -c docs/benchmarks/fix-957-confirmation/SHA256SUMS

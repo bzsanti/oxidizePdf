@@ -123,13 +123,25 @@ python3 docs/benchmarks/extraction-5.9.1/verify.py
 averages the committed per-page official scores, verifies the evaluator group aggregates, and
 recomputes the gate's canonical seals binding summary, manifest and evaluation run.
 
+## Public-record normalization
+
+The gate seals runs on this machine, and its manifests record absolute local
+paths. Before publication every `/home/<user>/` prefix in the committed JSON
+was replaced with `$HOME/`; no other byte was altered. This binds one
+path-dependent hash pair out of the audit chain: `evaluation-run.json`'s
+`export_manifest_sha256` refers to the pre-normalization manifest bytes and
+cannot be recomputed from the committed copy. Every other seal
+(`dataset_sha256`, `predictions_sha256`, `scores_sha256`, the canonical
+population and summary hashes, the identity cross-binds) is
+path-independent and is recomputed by `verify.py`.
+
 ## File map
 
 | File | Origin |
 | --- | --- |
-| `export-manifest.json` | gate `export` sealed manifest (identity, provenance, per-page prediction hashes), copied byte-for-byte |
-| `summary.json` | gate `summarize` output, copied byte-for-byte |
-| `evaluation-run.json` | gate `evaluate` run binding, copied byte-for-byte |
+| `export-manifest.json` | gate `export` sealed manifest (identity, provenance, per-page prediction hashes); path fields normalized (see above) |
+| `summary.json` | gate `summarize` output, copied without byte change |
+| `evaluation-run.json` | gate `evaluate` run binding; path fields normalized (see above) |
 | `official-metrics.json` | evaluator `predictions_quick_match_metric_result.json`, byte-for-byte |
 | `official-text-per-page.json` | evaluator `predictions_quick_match_text_block_per_page_edit.json`, byte-for-byte (renamed) |
 | `official-order-per-page.json` | evaluator `predictions_quick_match_reading_order_per_page_edit.json`, byte-for-byte (renamed) |
