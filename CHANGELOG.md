@@ -24,16 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image-container corpora (SROIE, CORD, PubTables) whose numbers belong to the
   caller-supplied OCR seam (#903).
 
-### Changed
-
-- Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
-  `audit.toml` policy; bumped `rustls`, `serde_json`, `url` clearing seven
-  vulnerability-class advisories (#906). One tracked, individually justified
-  exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
-  ed25519-dalek) with re-check condition.
-
-### Added
-
 - `LeafOrder` (`oxidize_pdf::text`) and `TextExtractor::with_leaf_order`:
   explicit choice of how the flat-path reading-order primitive orders leaves it
   cannot split, replacing the implicit bundling that shipped in 5.9.1 (#957;
@@ -41,6 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   field to that exhaustively constructible struct is major-only under the
   semver gate (same rule #911 recorded) — so the facade pins `Stream` and band
   selection is available through the `TextExtractor` builder.
+
+
+### Changed
+
+- Security: `cargo audit` gate in CI (PR/push/weekly, full lockfile) with
+  `audit.toml` policy; bumped `rustls`, `serde_json`, `url` clearing seven
+  vulnerability-class advisories (#906). One tracked, individually justified
+  exception (`RUSTSEC-2026-0620`, signature-stack major pinned by
+  ed25519-dalek) with re-check condition.
 
 ### Fixed
 
