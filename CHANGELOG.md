@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [5.10.0] - 2026-12-23
+
 ### Added
 
 - T7 enterprise corpora tier (#948, AC2): `test-corpus/t7-enterprise/` with
