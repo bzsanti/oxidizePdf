@@ -89,6 +89,15 @@ The benchmarks generate JSON files with detailed results:
 - Real performance likely **comparable** to other Rust libraries
 - "Extreme performance" claims were **exaggerated**
 
+## 🧪 Extraction quality gates (#947)
+
+- `omnidocbench_gate.py` exports/evaluates/summarizes the pinned OmniDocBench v1.0
+  extraction run; sealed outputs live in `docs/benchmarks/extraction-<version>/`.
+- `non_regression_gate.py` (`non_regression_gate_test.py`) checks a full run against
+  `docs/benchmarks/extraction-non-regression.json` — the release baseline of #947 AC4
+  (gated: text global/EN/ZH and reading order; fail at +0.01 above baseline, warn at
+  +0.003). CI runs it per release tag via `.github/workflows/extraction-non-regression.yml`.
+
 ## 🎖️ Philosophy
 
 **Honesty over hype. Data over claims. Reliability over marketing.**
