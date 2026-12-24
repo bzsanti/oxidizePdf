@@ -106,6 +106,8 @@ pub(crate) enum JpxError {
     TrailingData { at: usize },
     #[error("Psot of the tile-part at offset {at} does not match the marker layout")]
     PsotMismatch { at: usize },
+    #[error("packet walk left {left} unconsumed bytes of tile-part data at offset {at}")]
+    PacketBytesRemain { at: usize, left: usize },
     #[error("outside P1 scope ({0}); planned for P2 of #950")]
     Unsupported(&'static str),
 }
@@ -200,9 +202,9 @@ impl Band {
 pub(crate) struct ComponentCoding {
     /// Decomposition levels NL, 0..=32; resolution levels = NL + 1.
     pub nl: u32,
-    /// Code-block width exponent offset: width = 2^(xcb + 2) (Table A.18).
+    /// Code-block width exponent (Table A.18 value + 2): width = 2^xcb.
     pub xcb: u32,
-    /// Code-block height exponent offset: height = 2^(ycb + 2).
+    /// Code-block height exponent: height = 2^ycb.
     pub ycb: u32,
     /// Code-block style flags, Table A.19 (already validated).
     pub cblksty: u8,
@@ -310,7 +312,7 @@ pub(crate) struct Codestream {
 }
 
 /// Ceil(a / 2^b) over signed a (the oracle's `opj_int_ceildivpow2`).
-fn ceil_div(a: i64, b: u32) -> i64 {
+pub(crate) fn ceil_div(a: i64, b: u32) -> i64 {
     match 1i64.checked_shl(b) {
         Some(d) => a.div_euclid(d) + i64::from(a.rem_euclid(d) != 0),
         // Shift beyond the domain: |a| < 2^b, so ceil is 0 or 1.
@@ -319,7 +321,7 @@ fn ceil_div(a: i64, b: u32) -> i64 {
 }
 
 /// Floor(a / 2^b) over signed a.
-fn floor_div(a: i64, b: u32) -> i64 {
+pub(crate) fn floor_div(a: i64, b: u32) -> i64 {
     match 1i64.checked_shl(b) {
         Some(d) => a.div_euclid(d),
         None => -i64::from(a < 0),
@@ -998,6 +1000,8 @@ fn read_spcod(
             reason: "Table A.18: each offset 0..=8 and the offsets sum to at most 8",
         });
     }
+    // Store full exponents (OpenJPEG convention): width = 2^xcb.
+    let (xcb, ycb) = (xcb + 2, ycb + 2);
     let cblksty = r.u8("cblksty")?;
     if cblksty & 0xC0 != 0 {
         return Err(JpxError::Unsupported(
@@ -1698,7 +1702,7 @@ mod tests {
             (Progression::Rlcp, 1, 0, false, false)
         );
         let c = &p.coding[0];
-        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (3, 4, 4, 0x00));
+        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (3, 6, 6, 0x00));
         assert_eq!(c.precincts, vec![(15, 15); 4]);
         let q = &p.quant[0];
         assert_eq!((q.style, q.guard), (QuantStyle::Reversible, 2));
@@ -1719,7 +1723,7 @@ mod tests {
             (Progression::Lrcp, 1, 0, false, true)
         );
         let c = &p.coding[0];
-        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (0, 4, 4, 0x20));
+        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (0, 6, 6, 0x20));
         assert!(c.segsym() && !c.termall());
         assert_eq!(c.precincts, vec![(7, 1)]);
         let q = &p.quant[0];
@@ -1736,14 +1740,14 @@ mod tests {
             (Progression::Lrcp, 1, 0, true, false)
         );
         let c = &p.coding[0];
-        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (3, 3, 3, 0x04));
+        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (3, 5, 5, 0x04));
         assert!(c.termall() && !c.segsym());
         assert_eq!(c.precincts, vec![(15, 15); 4]);
         let q = &p.quant[0];
         assert_eq!((q.style, q.guard), (QuantStyle::Reversible, 3));
         assert_eq!(q.exponents, vec![8, 9, 9, 10, 9, 9, 10, 9, 9, 10]);
         // 32x32 blocks bound by precincts: B-17 min(3, 15-1) = 3.
-        assert_eq!(c.cb_bits(3, true), 3);
+        assert_eq!(c.cb_bits(3, true), 5);
         assert_eq!(cs.tile_parts[0].end, b12.len() - 2);
 
         let cs = parse(&b14).expect("p0_14 must parse");
@@ -1752,7 +1756,7 @@ mod tests {
         let p = &cs.tile_parts[0].params;
         assert_eq!((p.progression, p.layers, p.mct), (Progression::Lrcp, 1, 1)); // RCT
         let c = &p.coding[0];
-        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (5, 4, 4, 0x00));
+        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (5, 6, 6, 0x00));
         assert_eq!(c.precincts, vec![(15, 15); 6]);
         let q = &p.quant[0];
         assert_eq!((q.style, q.guard), (QuantStyle::Reversible, 1));
@@ -1769,7 +1773,7 @@ mod tests {
         // accepts RLCP; the 2026-12-23 record wrongly said LRCP).
         assert_eq!((p.progression, p.layers, p.mct), (Progression::Rlcp, 3, 0));
         let c = &p.coding[0];
-        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (3, 4, 4, 0x00));
+        assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (3, 6, 6, 0x00));
         let q = &p.quant[0];
         assert_eq!((q.style, q.guard), (QuantStyle::Reversible, 2));
         assert_eq!(q.exponents, vec![8, 9, 9, 10, 9, 9, 10, 9, 9, 10]);
