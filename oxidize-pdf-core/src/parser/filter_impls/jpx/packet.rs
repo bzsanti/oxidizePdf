@@ -42,10 +42,6 @@ pub(crate) struct Contribution<'a> {
     pub band: usize,
     /// Code-block raster index within the (band, precinct) grid.
     pub codeblock: u64,
-    /// Grid width of that (band, precinct) so M4 can recover (x, y).
-    pub cw: u64,
-    /// Coding passes this packet adds to the code-block.
-    pub passes: u32,
     /// B.10.5 zero bit-plane tag-tree value, present only in the packet
     /// that first includes the code-block (opj: `numbps = Mb + 1 - i`).
     pub zero_planes: Option<u32>,
@@ -56,12 +52,17 @@ pub(crate) struct Contribution<'a> {
 /// One packet of the progression walk.
 #[derive(Debug, Clone)]
 pub(crate) struct Packet<'a> {
+    // layer/empty are asserted by the walk-contract tests below (exact
+    // progression order per B.12.1); the decoder consumes packets purely
+    // in walk order.
+    #[allow(dead_code)]
     pub layer: u32,
     pub resolution: u32,
     pub component: usize,
     /// Precinct index in raster order over the resolution level grid (B.6).
     pub precinct: u64,
     /// true when the header's first bit marked the packet empty (B.10.3).
+    #[allow(dead_code)]
     pub empty: bool,
     pub contributions: Vec<Contribution<'a>>,
 }
@@ -79,7 +80,6 @@ struct CblkState {
 
 /// Per (band, precinct) state: the two tag trees plus code-block states.
 struct PrcState {
-    cw: u64,
     incl: TagTree,
     imsb: TagTree,
     cblks: Vec<CblkState>,
@@ -591,8 +591,8 @@ fn read_packet<'a>(
     }
 
     let cblksty = params.coding[component].cblksty;
-    // (band, codeblock, passes, [segment lengths]) triples in B.9 order.
-    let mut recorded: Vec<(usize, u64, u32, Vec<(u32, u32)>, Option<u32>)> = Vec::new();
+    // (band, codeblock, [segment (passes, len)]s, zero planes) in B.9 order.
+    let mut recorded: Vec<(usize, u64, Vec<(u32, u32)>, Option<u32>)> = Vec::new();
 
     for bi in 0..geom.bands.len() {
         let grid = &geom.bands[bi].grid;
@@ -704,7 +704,7 @@ fn read_packet<'a>(
                 lens.push((take, len));
                 n -= take;
             }
-            recorded.push((bi, cblkno as u64, passes, lens, cb.zero_planes));
+            recorded.push((bi, cblkno as u64, lens, cb.zero_planes));
         }
     }
 
@@ -715,7 +715,7 @@ fn read_packet<'a>(
     // Slice the packet body: segments follow the header contiguously in the
     // recorded order (B.9).
     let mut contributions = Vec::with_capacity(recorded.len());
-    for (bi, cblkno, passes, lens, zero_planes) in recorded {
+    for (bi, cblkno, lens, zero_planes) in recorded {
         let mut segments = Vec::with_capacity(lens.len());
         for (take, len) in lens {
             let len = usize::try_from(len).unwrap_or(usize::MAX);
@@ -736,8 +736,6 @@ fn read_packet<'a>(
         contributions.push(Contribution {
             band: bi,
             codeblock: cblkno,
-            cw: geom.bands[bi].grid[precinct as usize].0,
-            passes,
             zero_planes,
             segments,
         });
@@ -799,7 +797,6 @@ fn ensure_state(
             reason: "beyond addressable budget",
         })?;
         *slot = Some(PrcState {
-            cw,
             incl: TagTree::new(cw, ch).ok_or(JpxError::InvalidField {
                 at,
                 field: "tag tree",
@@ -897,7 +894,15 @@ mod tests {
         );
         assert_eq!(p.contributions.len(), 1);
         let c = &p.contributions[0];
-        assert_eq!((c.band, c.codeblock, c.cw, c.passes), (0, 0, 1, 2));
+        assert_eq!(
+            (
+                c.band,
+                c.codeblock,
+                c.segments.iter().map(|s| s.passes).sum::<u32>(),
+                c.segments.len()
+            ),
+            (0, 0, 2, 1),
+        );
         assert_eq!(c.segments.len(), 1);
         assert_eq!(c.segments[0].data, &body[..]);
     }
@@ -911,7 +916,7 @@ mod tests {
         let b = one_packet_stream(0x04, &[0xF1, 0xC0], &body);
         let packets = parse_ok(&b);
         let c = &packets[0].contributions[0];
-        assert_eq!(c.passes, 2);
+        assert_eq!(c.segments.iter().map(|s| s.passes).sum::<u32>(), 2);
         assert_eq!(c.segments.len(), 2, "TERM terminates every pass");
         assert_eq!(c.segments[0].data, &body[..3]);
         assert_eq!(c.segments[1].data, &body[3..]);

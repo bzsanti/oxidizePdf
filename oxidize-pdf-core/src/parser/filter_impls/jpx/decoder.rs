@@ -17,8 +17,8 @@
 use std::collections::HashMap;
 
 use super::codestream::{
-    band_rect, codeblock_span, precinct_count, resolution_rect, Band, Codestream, ComponentQuant,
-    JpxError, QuantStyle, Rect,
+    self, band_rect, codeblock_span, precinct_count, resolution_rect, Band, Codestream,
+    ComponentQuant, JpxError, QuantStyle, Rect,
 };
 use super::dwt::idwt53_line;
 use super::ebcot::decode_codeblock;
@@ -28,9 +28,8 @@ use super::packet::{parse_packets, Segment};
 pub(crate) struct TileComponent {
     pub width: u64,
     pub height: u64,
-    pub precision: u32,
-    pub signed: bool,
-    /// Row-major samples, DC level shifted for the component's sign.
+    /// Row-major samples, DC level shifted for the component's sign
+    /// (precision/sign live in `cs.size.components`, never duplicated).
     pub samples: Vec<i32>,
 }
 
@@ -322,13 +321,10 @@ pub(crate) fn decode_tile(cs: &Codestream, full: &[u8]) -> Result<Vec<TileCompon
     // 5. Inverse RCT (on coefficients), then G.1 DC level shift.
     let ncomp = final_planes.len();
     let mut out: Vec<TileComponent> = Vec::with_capacity(ncomp);
-    for (i, plane) in final_planes.into_iter().enumerate() {
-        let c = &cs.size.components[i];
+    for plane in final_planes {
         out.push(TileComponent {
             width: plane.w as u64,
             height: plane.h as u64,
-            precision: c.precision,
-            signed: c.signed,
             samples: plane.samples,
         });
     }
@@ -351,6 +347,210 @@ pub(crate) fn decode_tile(cs: &Codestream, full: &[u8]) -> Result<Vec<TileCompon
 /// (relative-even) group always has ceil(len/2) members.
 fn group_counts(len: usize) -> (usize, usize) {
     (len.div_ceil(2), len / 2)
+}
+
+/// Resource pre-plan of one P1 codestream (M5 dispatch): what a decode
+/// of this stream will produce and how much it may allocate, derivable
+/// from the headers alone so bounded callers can charge budgets BEFORE
+/// any pixel allocation (the #882 bounded-decode precedent).
+pub(crate) struct JpxPlan {
+    pub(crate) cs: Codestream,
+    /// Shared decoded width (single tile, (1,1) sampling).
+    pub(crate) width: u64,
+    pub(crate) height: u64,
+    /// Uniform per-component sample byte width.
+    pub(crate) sample_bytes: usize,
+    pub(crate) components: usize,
+    /// Row-major, component-interleaved raster bytes the decode returns.
+    pub(crate) raster_bytes: usize,
+    /// Conservative ceiling of internal i32 sample allocations.
+    pub(crate) alloc_bytes: u64,
+}
+
+/// Hard raster ceiling for a single JPX stream, mirroring the bounded
+/// decode default output limit; the bounded PDF path charges the shared
+/// budget on top of this.
+const JPX_MAX_RASTER_BYTES: usize = 256 * 1024 * 1024;
+
+/// PDF `/JPXDecode` streams are JPEG 2000 "wrapped or not" (PDF 32000-1
+/// 7.4.5): peel a JP2 (T.800 Annex I / ISO 15444-6) box container down to
+/// its `jp2c` codestream payload. Strict: a JP2 signature must be present,
+/// every box must declare a consistent length, and a `jp2c` box must exist.
+fn codestream_bytes(data: &[u8]) -> Result<&[u8], JpxError> {
+    // Box: 4-byte length (including header), 4-byte type, payload; a
+    // length of 1 continues with an 8-byte largesize, 0 runs to EOF.
+    if data.len() < 12 || data[..12] != [0, 0, 0, 12, b'j', b'P', b' ', b' ', 13, 10, 0x87, 10] {
+        return Ok(data);
+    }
+    let mut pos = 12usize;
+    while pos + 8 <= data.len() {
+        let declared = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
+        let mut head = 8usize;
+        let mut len = declared as usize;
+        if declared == 1 {
+            if pos + 16 > data.len() {
+                return Err(JpxError::Truncated {
+                    at: pos,
+                    what: "JP2 largesize",
+                });
+            }
+            let big = u64::from_be_bytes(data[pos + 8..pos + 16].try_into().expect("8 bytes"));
+            head = 16;
+            len = usize::try_from(big).map_err(|_| JpxError::InvalidField {
+                at: pos,
+                field: "JP2 box length",
+                value: big,
+                what: "JP2",
+                reason: "box length is not addressable",
+            })?;
+            if len < head {
+                return Err(JpxError::InvalidField {
+                    at: pos,
+                    field: "JP2 box length",
+                    value: len as u64,
+                    what: "JP2",
+                    reason: "I.5.2: the length includes the box header",
+                });
+            }
+        }
+        if declared == 0 {
+            len = data.len() - pos;
+        }
+        if len.checked_add(pos).ok_or(JpxError::InvalidField {
+            at: pos,
+            field: "JP2 box length",
+            value: len as u64,
+            what: "JP2",
+            reason: "box length overflows the file",
+        })? > data.len()
+        {
+            return Err(JpxError::SegmentPastEnd {
+                at: pos,
+                len,
+                what: "JP2 box",
+            });
+        }
+        if data[pos + 4..pos + 8] == *b"jp2c" {
+            return Ok(&data[pos + head..pos + len]);
+        }
+        pos += len;
+    }
+    Err(JpxError::Missing("jp2c"))
+}
+
+/// Parse the headers fully (no pixel allocation) and pin the raster
+/// contract. The P1 boundaries (single tile, (1,1) sampling, lossless)
+/// are enforced upstream at `codestream::parse`; what is checked here is
+/// the PDF interleaved-raster contract: one shared component raster and
+/// one uniform sample byte width.
+pub(crate) fn plan(data: &[u8]) -> Result<JpxPlan, JpxError> {
+    let cs = codestream::parse(codestream_bytes(data)?)?;
+    let size = &cs.size;
+    let tile = cs
+        .tile_rect(u64::from(cs.tile_parts[0].tile))
+        .ok_or(JpxError::Unsupported(
+            "tile does not intersect the image area",
+        ))?;
+    let mut dims: Option<(u64, u64)> = None;
+    let mut sample_bytes: Option<usize> = None;
+    for (i, c) in size.components.iter().enumerate() {
+        let tc = cs
+            .tile_component_rect(&tile, i)
+            .ok_or(JpxError::InvalidField {
+                at: 0,
+                field: "component index",
+                value: i as u64,
+                what: "SIZ",
+                reason: "outside Csiz",
+            })?;
+        let w = (tc.x1 - tc.x0).max(0) as u64;
+        let h = (tc.y1 - tc.y0).max(0) as u64;
+        match dims {
+            None => dims = Some((w, h)),
+            Some(d) if d == (w, h) => {}
+            Some(_) => return Err(JpxError::Unsupported("components differ in decoded size")),
+        }
+        let sb = ((c.precision + 7) / 8) as usize;
+        match sample_bytes {
+            None => sample_bytes = Some(sb),
+            Some(b) if b == sb => {}
+            Some(_) => {
+                return Err(JpxError::Unsupported(
+                    "mixed sample byte widths across components",
+                ))
+            }
+        }
+    }
+    let (w, h) = dims.unwrap_or((0, 0));
+    let sb = sample_bytes.unwrap_or(0);
+    let nc = size.components.len();
+    let pixels = w
+        .checked_mul(h)
+        .ok_or(JpxError::Unsupported("image area overflows"))?;
+    let raster = pixels
+        .checked_mul(nc as u64)
+        .and_then(|n| n.checked_mul(sb as u64))
+        .ok_or(JpxError::Unsupported("image area overflows"))?;
+    let raster_bytes = usize::try_from(raster)
+        .map_err(|_| JpxError::Unsupported("image area exceeds addressable memory"))?;
+    if raster_bytes > JPX_MAX_RASTER_BYTES {
+        return Err(JpxError::Unsupported(
+            "image area exceeds the 256 MiB raster limit",
+        ));
+    }
+    // Band planes bound a 4/3·pixels pyramid (F.3 geometry), the
+    // reconstruction plane and the code-block scratch add one more
+    // pixels-sized i32 set each; 16 B/pixel/component is a safe ceiling.
+    let alloc_bytes = pixels
+        .saturating_mul(nc as u64)
+        .saturating_mul(16)
+        .saturating_add(raster);
+    Ok(JpxPlan {
+        cs,
+        width: w,
+        height: h,
+        sample_bytes: sb,
+        components: nc,
+        raster_bytes,
+        alloc_bytes,
+    })
+}
+
+/// Decode a P1 codestream into PDF raster bytes: row-major pixels,
+/// components in SIZ order interleaved per pixel, each sample
+/// `ceil(precision/8)` bytes big-endian (two's complement for signed
+/// components). Strict: any header or codestream violation returns an
+/// explicit `JpxError`; there is no partial raster.
+pub(crate) fn decode_raster(data: &[u8]) -> Result<Vec<u8>, JpxError> {
+    decode_planned(&plan(data)?, data)
+}
+
+/// Raster decode of a pre-planned stream (see [`plan`]).
+pub(crate) fn decode_planned(plan: &JpxPlan, data: &[u8]) -> Result<Vec<u8>, JpxError> {
+    let comps = decode_tile(&plan.cs, codestream_bytes(data)?)?;
+    let w = plan.width as usize;
+    let h = plan.height as usize;
+    let nc = plan.components;
+    let sb = plan.sample_bytes;
+    for c in &comps {
+        if c.width != plan.width || c.height != plan.height {
+            return Err(JpxError::Unsupported("components differ in decoded size"));
+        }
+    }
+    let mut out = vec![0u8; plan.raster_bytes];
+    for y in 0..h {
+        for x in 0..w {
+            let px = y * w + x;
+            for (i, comp) in comps.iter().enumerate() {
+                let v = comp.samples[px];
+                let base = (px * nc + i) * sb;
+                for (k, byte) in out[base..base + sb].iter_mut().enumerate() {
+                    *byte = (v >> (8 * (sb - 1 - k))) as u8;
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn bands_of(r: u32) -> Vec<Band> {
@@ -518,7 +718,12 @@ mod tests {
         let comps = decode_tile(&cs, &bytes).expect("gate tile must decode");
         let c = &comps[comp];
         assert_eq!((c.width, c.height), (w, h), "p0_{name} comp {comp} size");
-        assert_eq!((c.signed, c.precision), (signed, prec), "p0_{name} meta");
+        let meta = &cs.size.components[comp];
+        assert_eq!(
+            (meta.signed, meta.precision),
+            (signed, prec),
+            "p0_{name} meta (SIZ vs PGX header)"
+        );
         let bad = ref_vals
             .iter()
             .zip(c.samples.iter())
@@ -580,9 +785,79 @@ mod tests {
             .collect()
     }
 
+    fn self_rgb_bytes() -> Vec<u8> {
+        (0..32u32)
+            .flat_map(|y| {
+                (0..32u32).flat_map(move |x| {
+                    [
+                        (x * 11 + y) % 256,
+                        (x * y) % 256,
+                        (128 + x * 3 - y * 2) % 256,
+                    ]
+                })
+            })
+            .map(|v| v as u8)
+            .collect()
+    }
+
     fn decode_fixture(bytes: &[u8]) -> Vec<TileComponent> {
         let cs = codestream::parse(bytes).expect("fixture parses");
         decode_tile(&cs, bytes).expect("fixture decodes")
+    }
+
+    #[test]
+    fn p0_11_raster_bytes_match_reference() {
+        // Single-component stream: the raster filter contract is the
+        // reference PGX payload byte for byte (8-bit samples).
+        let Some(bytes) = gate("11") else { return };
+        let Some((w, h, _, _, vals)) = pgx_reference("11", 0) else {
+            return;
+        };
+        let raster = decode_raster(&bytes).expect("raster decode");
+        assert_eq!(raster.len(), (w * h) as usize, "raster length");
+        let bad = raster
+            .iter()
+            .zip(&vals)
+            .filter(|(b, v)| i32::from(**b) != **v)
+            .count();
+        assert_eq!(bad, 0, "raster bytes vs PGX payload");
+    }
+
+    #[test]
+    fn p0_14_raster_interleaves_three_components() {
+        // The RCT stream must serialize RGB interleaved per pixel.
+        let Some(bytes) = gate("14") else { return };
+        let (r0, r1, r2) = match (
+            pgx_reference("14", 0),
+            pgx_reference("14", 1),
+            pgx_reference("14", 2),
+        ) {
+            (Some(a), Some(b), Some(c)) => (a, b, c),
+            _ => return,
+        };
+        let raster = decode_raster(&bytes).expect("raster decode");
+        let (w, h) = (r0.0, r0.1);
+        assert_eq!(raster.len(), (w * h * 3) as usize, "interleaved length");
+        for n in 0..(w * h) as usize {
+            assert_eq!(raster[n * 3] as i32, r0.4[n], "pixel {n} comp 0");
+            assert_eq!(raster[n * 3 + 1] as i32, r1.4[n], "pixel {n} comp 1");
+            assert_eq!(raster[n * 3 + 2] as i32, r2.4[n], "pixel {n} comp 2");
+        }
+    }
+
+    #[test]
+    fn plan_agrees_with_the_decode() {
+        // The pre-plan must exactly predict the raster contract.
+        for name in ["11", "14", "16"] {
+            let Some(bytes) = gate(name) else { return };
+            let p = plan(&bytes).expect("plan");
+            let raster = decode_planned(&p, &bytes).expect("planned decode");
+            assert_eq!(raster.len(), p.raster_bytes, "p0_{name} raster size");
+            assert!(
+                p.alloc_bytes >= p.raster_bytes as u64,
+                "p0_{name} alloc ceiling"
+            );
+        }
     }
 
     #[test]
@@ -641,5 +916,16 @@ mod tests {
         for (comp, expected) in channels.enumerate() {
             assert_eq!(comps[comp].samples, expected, "component {comp}");
         }
+    }
+
+    #[test]
+    fn fixture_jp2_rct_round_trip() {
+        // JP2 container peel + interleaved RGB raster serialization
+        // through decode_raster (the M5 entry contract).
+        let raster = decode_raster(include_bytes!(
+            "../../../../tests/fixtures/issue950/f5-rct.jp2"
+        ))
+        .expect("fixture decode");
+        assert_eq!(raster, self_rgb_bytes());
     }
 }

@@ -1,8 +1,13 @@
 {
   "issue": "#950",
-  "purpose": "Always-run self-contained lossless round-trip fixtures: 32x32 synthetic sources compressed by OpenJPEG 2.5.0 opj_compress. The dev-tools gate corpus is gitignored (CI coverage skips corpus-gated tests), so these fixtures guarantee the codestream/packet/EBCOT/IDWT/RCT path runs under the coverage job. Expected rasters are the generator's pixel formulas (lossless by construction).",
-  "generation": "opj_compress 2.5.0; gray source px(x,y) = (x*8 + y*5) mod 256; color source RGB(x,y) = ((x*11+y) mod 256, (x*y) mod 256, (128+3x-2y) mod 256)",
+  "purpose": "Self-contained always-run fixtures (f1-f5) for the P1 decode path plus real-world JP2 fixtures for the T6-pattern adversarial tier. The dev-tools gate corpus is gitignored and CI coverage skips it, so the round-trip fixtures guarantee the codestream/packet/EBCOT/IDWT/RCT path always runs. The real-world streams come from the t3-stress corpus PDFs (pinned in test-corpus/t3-stress/manifest.json); all three are OUTSIDE the P1 profile (lossy 9-7; balloon is also RPCL), pinning that the P1 decoder rejects real production data with explicit Unsupported errors, never panics, hangs or partial rasters.",
+  "generation": "f1-f5: OpenJPEG 2.5.0 opj_compress on 32x32 sources, gray px(x,y) = (x*8 + y*5) mod 256, color RGB(x,y) = ((x*11+y) mod 256, (x*y) mod 256, (128+3x-2y) mod 256); expected rasters are those formulas (lossless by construction). Real-world: poppler pdfimages 24.02.0 `-jp2 -q <src.pdf> <out>` (codestream bytes verbatim from the PDF; JP2 container rewrapped by poppler).",
   "generated": "2026-12-25",
+  "sources": {
+    "pdfium/pdfium_123.pdf": "3eef3b2771de6d0e2455a1daa6b8de52333b587fa78c4875915b5c8cce23a678",
+    "pdfium/pdfium_FRC_10_8.2.4_View_C.pdf": "07e654d91b6f295dd054aeb49f51e712f001eb7f3c2ad97a44a81bae9a5f377b",
+    "format-corpus/preserve_balloon_a1b_jp2k.pdf": "7e5f457dbf1ee161e1377a29723c1f03b3c94ba3d2322a7bb972dd1ca0a87b79"
+  },
   "fixtures": {
     "f1-plain.j2k": {
       "sha256": "24e21c9817b30941db750be85f7c39b150ff00ab71e01c4b8d05a2a1e6dcff35",
@@ -22,7 +27,26 @@
     },
     "f5-rct.j2k": {
       "sha256": "87f4ad01e19226cc6b56d228d131eb1edd988cceecf10ebc80d70ec88baa6002",
-      "profile": "3 comps LRCP NL=3 RCT (-M 0 -n 4, color source)"
+      "profile": "3 comps LRCP NL=3 RCT raw codestream (-M 0 -n 4, color source)"
+    },
+    "f5-rct.jp2": {
+      "sha256": "403a263ccbf9a1f2244d9a054383bba64fbcee4fe074fc6c777197c2938a2d85",
+      "profile": "JP2 container of the f5 codestream (peel test, M5)"
+    },
+    "pdfium-123-rlcp-97.jp2": {
+      "sha256": "7905e1a5c74eefe6bf072cab50cd6f40aac2834273fee241926e783b8357d8d6",
+      "from": "pdfium/pdfium_123.pdf image 0",
+      "profile": "3 comps RLCP 9-7 irreversible (qmfbid=0) - P2"
+    },
+    "pdfium-frc-10-view-c-rlcp-97.jp2": {
+      "sha256": "23a531955309c94139341a04cb24caeb42fd8702b88d7ddf2a33004c04b96747",
+      "from": "pdfium/pdfium_FRC_10_8.2.4_View_C.pdf image 0",
+      "profile": "1 comp RLCP 9-7 irreversible (qmfbid=0) - P2"
+    },
+    "preserve-balloon-a1b-rpcl-97.jp2": {
+      "sha256": "26e4b760603907606e2c197dd2211974e7ac4909a1a105dd2b15f4008b47e79a",
+      "from": "format-corpus/preserve_balloon_a1b_jp2k.pdf image /Im0",
+      "profile": "3 comps RPCL 9-7 irreversible (qmfbid=0) - P2 progression and transform"
     }
   }
 }

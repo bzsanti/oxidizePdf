@@ -506,6 +506,9 @@ const QE_TABLE: [QeRow; 94] = [
 ];
 
 /// A fresh EBCOT context: canonical state 0, MPS = 1 (T.800 C.3.4).
+/// Consumer: the M1 MQ unit tests (product layers start contexts through
+/// `ebcot::initial_contexts`, the D.3 table values).
+#[allow(dead_code)]
 pub(crate) const INITIAL_CONTEXT: u8 = 1;
 
 /// MQ decoder over one code-block codeword.

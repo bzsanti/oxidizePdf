@@ -2,6 +2,22 @@
 
 ### Added
 
+- JPEG 2000 (`/JPXDecode`) P1 decoding profile (#950, M2–M5): the in-house
+  pure-Rust decoder (`oxidize-pdf-core/src/parser/filter_impls/jpx/`) covers
+  single-tile, lossless 5/3 Part-1 codestreams — full EBCOT/MQ entropy layer
+  (Tier-1, segmentation, run mode), LRCP/RLCP progressions, 1–3 layers, one
+  RCT case, SOP/EPH markers, explicit precincts and the `NL=0` no-DWT path —
+  and is dispatched from the filter layer: `/JPXDecode` streams (raw J2K or
+  JP2-wrapped, PDF 32000-1 7.4.5) decode to row-major, component-interleaved
+  raster bytes through both the public `decode_stream` and the budgeted PDF
+  pipeline, with the plan charging output/allocation/work budgets before any
+  pixel buffer exists. All five T.803 Class-1 profile-0 gate streams
+  (`p0_01, p0_11, p0_12, p0_14, p0_16`) decode **bit-exact** against the
+  committee references; the OpenJPEG 2.5.0 CLI remains a dev-side adjudicator
+  only (no native dependency). Lossy 9-7, multi-tile, tile-part streaming and
+  the remaining progression orders are explicit `Unsupported` errors and are
+  planned in P2 of #950; the `docs/CLAIMS.md` row stays untouched until the
+  P2 gates close.
 - OmniDocBench **v1.6** measurement in the sealed gate (#947):
   `omnidocbench_gate.py --benchmark v1.6` plus the `v16-subset` rule (v1.6
   publishes images only; the measurable population is the 981 PDF-available
