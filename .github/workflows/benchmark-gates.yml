@@ -19,15 +19,19 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
-      # Pure-unit suites (stdlib only, no cargo, no corpora). Each discover
-      # targets one file: absent patterns run 0 tests and pass, so this
-      # workflow serves every branch of the gate family unchanged. The
-      # cargo-dependent gate tests stay in their own workflows.
-      - name: edit_metrics unit suite
-        run: python3 -m unittest discover -s tools/benchmarks -p 'edit_metrics_test.py'
-      - name: gate_common unit suite
-        run: python3 -m unittest discover -s tools/benchmarks -p 'gate_common_test.py'
-      - name: corpusgen gate unit suite
-        run: python3 -m unittest discover -s tools/benchmarks -p 'corpusgen_gate_test.py'
-      - name: t7 gate unit suite
-        run: python3 -m unittest discover -s tools/benchmarks -p 't7_gate_test.py'
+      # Pure-unit suites (stdlib only, no cargo, no corpora). Each suite runs
+      # only when present on this ref (discover exits 5 on no match), so the
+      # identical workflow serves every branch of the gate family unchanged.
+      # The cargo-dependent gate tests stay in their own workflows.
+      - name: Gate unit suites (present ones)
+        run: |
+          set -e
+          for suite in edit_metrics_test gate_common_test corpusgen_gate_test t7_gate_test; do
+            if [ -f "tools/benchmarks/$suite.py" ]; then
+              echo "::group::$suite"
+              python3 -m unittest discover -s tools/benchmarks -p "$suite.py" -t tools/benchmarks
+              echo "::endgroup::"
+            else
+              echo "$suite not present on this ref; skipping"
+            fi
+          done
