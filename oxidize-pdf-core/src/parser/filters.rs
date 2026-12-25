@@ -137,10 +137,34 @@ fn check_compression_ratio(input_size: usize, output_size: usize) -> Result<(), 
 use super::filter_impls::ccitt::decode_ccitt;
 use super::filter_impls::dct::decode_dct;
 use super::filter_impls::jbig2::decode_jbig2;
+use super::filter_impls::jpx::decoder::{decode_raster as decode_jpx_raster, plan as plan_jpx};
 // Re-export for public use
 pub use super::filter_impls::ccitt::decode_ccitt as decode_ccitt_public;
 pub use super::filter_impls::dct::{parse_jpeg_info, JpegColorSpace, JpegInfo};
 pub use super::filter_impls::jbig2::decode_jbig2 as decode_jbig2_public;
+
+/// JPX error contract: P1 profile boundaries are named as planned work
+/// (#950); every other failure is an explicit strict stream error
+/// (#637/#638), never a partial raster.
+fn jpx_decode_error(error: super::filter_impls::jpx::codestream::JpxError) -> ParseError {
+    use super::filter_impls::jpx::codestream::JpxError;
+    match error {
+        JpxError::Unsupported(feature) => ParseError::StreamDecodeError(format!(
+            "JPXDecode profile not supported yet: {feature} (planned in #950)"
+        )),
+        other => ParseError::StreamDecodeError(format!("JPXDecode: {other}")),
+    }
+}
+
+/// Decode one `/JPXDecode` stream into PDF raster bytes: row-major pixels,
+/// components in SIZ order interleaved per pixel, each sample
+/// `ceil(precision/8)` bytes big-endian. P1 covers single-tile, lossless
+/// (5/3) Part-1 codestreams (JP2-wrapped or not); every other profile is
+/// rejected explicitly, and the shared 256 MiB output ceiling is enforced
+/// in the jpx layer.
+fn decode_jpx(data: &[u8]) -> ParseResult<Vec<u8>> {
+    decode_jpx_raster(data).map_err(jpx_decode_error)
+}
 
 /// Supported PDF filters
 #[derive(Debug, Clone, PartialEq)]
@@ -370,6 +394,19 @@ pub fn decode_stream_with_limit(
                 super::filter_impls::jbig2::bounded::decode_with_budget(
                     input, &globals, max_bytes, &budget,
                 )?
+            }
+            Filter::JPXDecode => {
+                // Charge the exact raster and the worst-case internal
+                // sample allocation BEFORE any pixel buffer exists in the
+                // jpx layer: an adversarial SIZ can claim a huge image
+                // with a few header bytes (the #882 bounded pattern).
+                let plan = plan_jpx(input).map_err(jpx_decode_error)?;
+                budget.reserve(&[
+                    (LimitKind::Output, plan.raster_bytes as u64),
+                    (LimitKind::Allocation, plan.alloc_bytes),
+                    (LimitKind::Work, plan.width.saturating_mul(plan.height)),
+                ])?;
+                decode_jpx(input)?
             }
             other => {
                 return Err(ParseError::StreamDecodeError(format!(
@@ -606,6 +643,7 @@ pub(crate) fn apply_filter(data: &[u8], filter: Filter) -> ParseResult<Vec<u8>> 
         Filter::CCITTFaxDecode => decode_ccitt(data, None),
         Filter::JBIG2Decode => decode_jbig2(data, None),
         Filter::DCTDecode => decode_dct(data),
+        Filter::JPXDecode => decode_jpx(data),
         _ => Err(ParseError::SyntaxError {
             position: 0,
             message: format!("Filter {filter:?} not yet implemented"),
@@ -1150,12 +1188,137 @@ mod tests {
     #[test]
     fn test_apply_filter_unsupported() {
         let data = b"test data";
-        let unsupported_filters = vec![Filter::JPXDecode, Filter::Crypt];
+        let unsupported_filters = vec![Filter::Crypt];
 
         for filter in unsupported_filters {
             let result = apply_filter(data, filter);
             assert!(result.is_err());
         }
+    }
+
+    #[test]
+    fn test_apply_filter_jpx_rejects_non_codestream() {
+        // JPXDecode is wired since #950 M5: garbage is a strict stream
+        // error, not "not yet implemented".
+        let result = apply_filter(b"test data", Filter::JPXDecode);
+        assert!(matches!(&result,
+            Err(ParseError::StreamDecodeError(msg)) if msg.starts_with("JPXDecode")));
+    }
+
+    fn jpx_gate(name: &str) -> Option<Vec<u8>> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("dev-tools/jpx/data/input")
+            .join(format!("p0_{name}.j2k"));
+        std::fs::read(&path).ok()
+    }
+
+    fn jpx_gate_raster(name: &str) -> Option<Vec<u8>> {
+        // The reference PGX payload (8-bit gate streams): 1 byte per sample.
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("dev-tools/jpx/data/baseline")
+            .join(format!("c1p0_{name}_0.pgx"));
+        let raw = std::fs::read(&path).ok()?;
+        let nl = raw.iter().position(|&b| b == b'\n')?;
+        let header = String::from_utf8_lossy(&raw[..nl]);
+        let f: Vec<&str> = header.split_whitespace().collect();
+        let w: usize = f[3].parse().unwrap();
+        let h: usize = f[4].parse().unwrap();
+        assert_eq!(w * h, raw.len() - nl - 1, "PGX payload size");
+        Some(raw[nl + 1..].to_vec())
+    }
+
+    fn jpx_dict() -> PdfDictionary {
+        let mut dict = PdfDictionary::new();
+        dict.insert(
+            "Filter".into(),
+            PdfObject::Name(PdfName("JPXDecode".into())),
+        );
+        dict
+    }
+
+    #[test]
+    fn bounded_jpx_gate_stream_decodes_to_the_reference_raster() {
+        let (Some(bytes), Some(raster)) = (jpx_gate("11"), jpx_gate_raster("11")) else {
+            eprintln!("jpx M5: corpus absent, skipping");
+            return;
+        };
+        let decoded =
+            decode_stream_with_limit(&bytes, &jpx_dict(), &ParseOptions::default(), raster.len())
+                .expect("bounded JPX decode");
+        assert_eq!(decoded, raster);
+    }
+
+    #[test]
+    fn bounded_jpx_fixture_round_trips_without_the_corpus() {
+        // Always-run twin of the corpus gate test: a committed self-contained
+        // RLCP 3-layer stream through the bounded dispatch.
+        let stream = include_bytes!("../../tests/fixtures/issue950/f4-rlcp3.j2k");
+        let gray: Vec<u8> = (0..32u32)
+            .flat_map(|y| (0..32u32).map(move |x| ((x * 8 + y * 5) % 256) as u8))
+            .collect();
+        let decoded =
+            decode_stream_with_limit(stream, &jpx_dict(), &ParseOptions::default(), 1 << 20)
+                .expect("bounded fixture decode");
+        assert_eq!(decoded, gray);
+    }
+
+    #[test]
+    fn bounded_jpx_charges_the_budget_before_allocating() {
+        // A SIZ claiming 8000x8000 with only the gate's real codestream
+        // bytes must be refused by the budget (never allocated).
+        let Some(mut bytes) = jpx_gate("11") else {
+            eprintln!("jpx M5: corpus absent, skipping");
+            return;
+        };
+        // SIZ layout: FF4F FF51 Lsiz(2) Rsiz(2) XOsiz(4) YOsiz(4) Xsiz(4)
+        // Ysiz(4) XTsiz(4) YTsiz(4). Patch the image and tile extents.
+        for offset in [16usize, 20, 24, 28] {
+            bytes[offset..offset + 4].copy_from_slice(&8000u32.to_be_bytes());
+        }
+        let err = decode_stream_with_limit(&bytes, &jpx_dict(), &ParseOptions::default(), 1024)
+            .expect_err("8000x8000 must exceed the budget");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("limit") || msg.contains("JPXDecode"),
+            "unexpected error: {msg}"
+        );
+    }
+
+    #[test]
+    fn jpx_peels_a_jp2_container_to_the_codestream() {
+        // PDF 32000-1 7.4.5: /JPXDecode data is JPEG 2000 wrapped or not;
+        // a JP2 wrapper must decode exactly like the raw codestream.
+        let Some(stream) = jpx_gate("11") else {
+            eprintln!("jpx M5: corpus absent, skipping");
+            return;
+        };
+        let mut wrapped: Vec<u8> = vec![
+            0x00, 0x00, 0x00, 0x0C, b'j', b'P', b' ', b' ', 13, 10, 0x87, 10,
+        ];
+        wrapped.extend_from_slice(&[0, 0, 0, 20, b'f', b't', b'y', b'p', b'j', b'p', b'2', b' ']);
+        wrapped.extend_from_slice(&[0, 0, 0, 4, b'j', b'p', b'2', b' ']);
+        let jp2c_len = (8 + stream.len()) as u32;
+        wrapped.extend_from_slice(&jp2c_len.to_be_bytes());
+        wrapped.extend_from_slice(b"jp2c");
+        wrapped.extend_from_slice(&stream);
+        assert_eq!(
+            crate::parser::filter_impls::jpx::decoder::decode_raster(&wrapped)
+                .expect("JP2-wrapped decode"),
+            crate::parser::filter_impls::jpx::decoder::decode_raster(&stream)
+                .expect("raw codestream decode"),
+        );
+
+        // A signature without a jp2c box is an explicit error.
+        let no_jp2c: Vec<u8> = vec![
+            0x00, 0x00, 0x00, 0x0C, b'j', b'P', b' ', b' ', 13, 10, 0x87, 10, 0x00, 0x00, 0x00,
+            0x08, b'x', b'x', b'y', b' ',
+        ];
+        assert!(matches!(
+            crate::parser::filter_impls::jpx::decoder::decode_raster(&no_jp2c),
+            Err(crate::parser::filter_impls::jpx::codestream::JpxError::Missing(_))
+        ));
     }
 
     #[test]
@@ -2899,6 +3062,7 @@ pub(crate) fn apply_filter_with_params(
         Filter::CCITTFaxDecode => decode_ccitt(data, params)?,
         Filter::JBIG2Decode => decode_jbig2(data, params)?,
         Filter::DCTDecode => decode_dct(data)?,
+        Filter::JPXDecode => decode_jpx(data)?,
         _ => {
             return Err(ParseError::SyntaxError {
                 position: 0,

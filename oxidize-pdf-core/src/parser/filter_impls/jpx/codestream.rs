@@ -53,8 +53,6 @@ mod marker {
     pub(super) const PPT: u16 = 0xFF61;
     pub(super) const COM: u16 = 0xFF64;
     pub(super) const SOT: u16 = 0xFF90;
-    pub(super) const SOP: u16 = 0xFF91;
-    pub(super) const EPH: u16 = 0xFF92;
     pub(super) const SOD: u16 = 0xFF93;
     pub(super) const EOC: u16 = 0xFFD9;
 }
@@ -214,25 +212,6 @@ pub(crate) struct ComponentCoding {
 }
 
 impl ComponentCoding {
-    pub(crate) fn lazy(&self) -> bool {
-        self.cblksty & 0x01 != 0
-    }
-    pub(crate) fn reset(&self) -> bool {
-        self.cblksty & 0x02 != 0
-    }
-    pub(crate) fn termall(&self) -> bool {
-        self.cblksty & 0x04 != 0
-    }
-    pub(crate) fn vsc(&self) -> bool {
-        self.cblksty & 0x08 != 0
-    }
-    pub(crate) fn pterm(&self) -> bool {
-        self.cblksty & 0x10 != 0
-    }
-    pub(crate) fn segsym(&self) -> bool {
-        self.cblksty & 0x20 != 0
-    }
-
     /// Effective code-block exponent at resolution level `res` (B.7 Equations
     /// B-17/B-18: `min(cb, PP - 1)` for r > 0, `min(cb, PP)` for the
     /// coarsest r = 0).
@@ -1385,20 +1364,6 @@ pub(crate) fn precinct_count(tr: &Rect, ppx: u32, ppy: u32) -> (i64, i64) {
     (wide.max(0), high.max(0))
 }
 
-/// The `(kx, ky)`-th precinct rectangle (grid anchored at 0). Index domains
-/// are bounded by [`precinct_count`], so saturation only guards pathological
-/// exponents.
-pub(crate) fn precinct_rect(ppx: u32, ppy: u32, kx: i64, ky: i64) -> Rect {
-    let sx = 1i64.checked_shl(ppx).unwrap_or(i64::MAX);
-    let sy = 1i64.checked_shl(ppy).unwrap_or(i64::MAX);
-    let (x0, y0) = (kx.saturating_mul(sx), ky.saturating_mul(sy));
-    let (x1, y1) = (
-        kx.saturating_add(1).saturating_mul(sx),
-        ky.saturating_add(1).saturating_mul(sy),
-    );
-    Rect { x0, y0, x1, y1 }
-}
-
 /// Code-block index span for the interval `[lo, hi)` of a band/precinct
 /// intersection (B.7, grid anchored at 0). Returns `(first_index, count)`.
 pub(crate) fn codeblock_span(lo: i64, hi: i64, cbits: u32) -> (i64, u64) {
@@ -1724,7 +1689,7 @@ mod tests {
         );
         let c = &p.coding[0];
         assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (0, 6, 6, 0x20));
-        assert!(c.segsym() && !c.termall());
+        assert!(c.cblksty & 0x20 != 0 && c.cblksty & 0x04 == 0);
         assert_eq!(c.precincts, vec![(7, 1)]);
         let q = &p.quant[0];
         assert_eq!((q.style, q.guard), (QuantStyle::Reversible, 3));
@@ -1741,7 +1706,7 @@ mod tests {
         );
         let c = &p.coding[0];
         assert_eq!((c.nl, c.xcb, c.ycb, c.cblksty), (3, 5, 5, 0x04));
-        assert!(c.termall() && !c.segsym());
+        assert!(c.cblksty & 0x04 != 0 && c.cblksty & 0x20 == 0);
         assert_eq!(c.precincts, vec![(15, 15); 4]);
         let q = &p.quant[0];
         assert_eq!((q.style, q.guard), (QuantStyle::Reversible, 3));
