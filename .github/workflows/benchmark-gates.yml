@@ -19,5 +19,15 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
-      - name: Run benchmark gate unit suites (stdlib only)
-        run: python3 -m unittest discover -s tools/benchmarks -p '*_test.py' -v
+      # Pure-unit suites (stdlib only, no cargo, no corpora). Each discover
+      # targets one file: absent patterns run 0 tests and pass, so this
+      # workflow serves every branch of the gate family unchanged. The
+      # cargo-dependent gate tests stay in their own workflows.
+      - name: edit_metrics unit suite
+        run: python3 -m unittest discover -s tools/benchmarks -p 'edit_metrics_test.py'
+      - name: gate_common unit suite
+        run: python3 -m unittest discover -s tools/benchmarks -p 'gate_common_test.py'
+      - name: corpusgen gate unit suite
+        run: python3 -m unittest discover -s tools/benchmarks -p 'corpusgen_gate_test.py'
+      - name: t7 gate unit suite
+        run: python3 -m unittest discover -s tools/benchmarks -p 't7_gate_test.py'
