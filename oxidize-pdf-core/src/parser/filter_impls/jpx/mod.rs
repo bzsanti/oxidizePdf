@@ -7,12 +7,14 @@
 //! validated against the committee conformance vectors pinned under
 //! `dev-tools/jpx/`.
 
-// M2 lands the codestream layer: marker parsing, tile geometry and strict
-// scope rejections. Nothing is wired into `filters.rs` until P1 is complete
-// (M4/M5), so until then the items are intentionally unreferenced. Remove
-// both attributes together with the P1 dispatch merge; `mq` gets its first
-// real consumer in M3, whose packet layer slices code-block codewords for it.
+// M2 landed the codestream layer, M3 the packet layer. Nothing is wired into
+// `filters.rs` until P1 is complete (M4/M5), so until then the items are
+// intentionally unreferenced from the crate root. Remove all three attributes
+// together with the P1 dispatch merge; `mq` gets its first real consumer in
+// M4, whose EBCOT layer decodes the codeword segments this layer slices.
 #[allow(dead_code)]
 pub(crate) mod codestream;
 #[allow(dead_code)]
 pub(crate) mod mq;
+#[allow(dead_code)]
+pub(crate) mod packet;
