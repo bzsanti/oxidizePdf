@@ -2,6 +2,19 @@
 
 ### Added
 
+- T7 enterprise gate (#948 AC3–AC5): `examples/t7_export.rs` (thin over the
+  new shared `examples/export_common.rs` envelope: strict/tolerant profiles,
+  per-page failures recorded as data), `tools/benchmarks/t7_gate.py` with
+  shared `edit_metrics.py`/`gate_common.py` (bidirectional manifest
+  verification, SHA-256 primary pins, schema-asserted exporter handshake,
+  typographic folding contract, suffix-automaton clause coverage with a
+  per-document shuffle control), and the sealed CUAD baseline in
+  `docs/benchmarks/t7-enterprise-2026-12/` (196 contracts; coverage 0.9957,
+  precision proxy 0.9995, F1 0.9976; AC5 floors sealed at 0.99/0.99/0.99).
+  The tier README is corrected: `fintabnet-c`'s PDF_Annotations pin carries
+  no PDF container, so native tables (like native invoices) are deferred to
+  instrument-synthetic cells.
+
 - JPEG 2000 (`/JPXDecode`) P1 decoding profile (#950, M2–M5): the in-house
   pure-Rust decoder (`oxidize-pdf-core/src/parser/filter_impls/jpx/`) covers
   single-tile, lossless 5/3 Part-1 codestreams — full EBCOT/MQ entropy layer

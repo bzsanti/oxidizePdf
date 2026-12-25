@@ -36,7 +36,7 @@ targets (AC5) may not silently reinterpret them.
 
 | Corpus | Gold artifact | Population for AC4 |
 | --- | --- | --- |
-| CUAD v1 (`theatticusproject/cuad` @ `a3c393f5…`) | `CUAD_v1/CUAD_v1.json` (verified layout): `{version, data: [510]}`; per contract, `paragraphs.qas` — one QA per category (category = id suffix after `__`), `answers: [{text, answer_start}]` with clause snippets into the contract text; the text itself ships as `CUAD_v1/full_contract_txt/**/*.txt`; PDFs under `CUAD_v1/full_contract_pdf/**` (510 EDGAR contracts; PDF and TXT share the filename stem) | every contract whose stem has both a PDF and a JSON entry |
+| CUAD v1 (`theatticusproject/cuad` @ `a3c393f5…`) | `CUAD_v1/CUAD_v1.json` (verified layout): `{version, data: [510]}`; per contract, `paragraphs.qas` — one QA per category (category = id suffix after `__`), `answers: [{text, answer_start}]` with clause snippets into the contract text; the text itself ships as `CUAD_v1/full_contract_txt/**/*.txt`; PDFs under `CUAD_v1/full_contract_pdf/**` (510 EDGAR contracts; PDF and TXT share the filename stem) | every contract whose stem has a PDF, a master TXT and gold clauses (the TXT is required for the precision proxy; excluded counts are published by the gate) |
 | FinTabNet.c (`bsmock/FinTabNet.c` @ `e5673a90…`) | — | **excluded from the native baseline (verified 2026-12-25, see below)** |
 
 **FinTabNet.c finding (2026-12-25, post-download audit).** The tier
@@ -89,7 +89,11 @@ For each gold clause span (category, text):
   intersection / extraction tokens). It is a reference-set check, not a
   full-text gold claim — #948 explicitly states no full-text gold exists
   for CUAD, so `Edit_dist` claims are prohibited for this corpus.
-- Document/category F1 = harmonic mean of recall and the proxy precision.
+- Micro F1 = harmonic mean of the population-level recall and the
+  population-level proxy precision. Categories publish their own recall and
+  clause counts but no per-category F1: the precision proxy is only defined
+  against the whole-document master text, so a per-category precision would
+  not be a measurable quantity here.
   Aggregate population scores are micro-averaged by token counts;
   denominators (gold clauses, gold tokens, categories, documents) are
   published with the record.
@@ -103,27 +107,71 @@ corpusgen-gate `content/stream_edit_dist` pair over the annotated page
 word-stream (`pdf_text_content` joined per table), to be frozen in a design
 amendment before implementation — not assumed here.
 
-## Negative controls (mechanical, every scored pair)
+## Negative controls (mechanical)
 
-Inherited per-pair mutation controls (drop-token / corrupt-char must score
->0; otherwise the run aborts). CUAD additionally runs a **shuffle control**
-per document: the extraction token stream is shuffled and clause coverage
-must drop materially (shuffled stream charges the contiguity term); the
-control value is stored per document.
+Per-pair mutation controls (drop-token / corrupt-char must score >0, else the
+run aborts) are implemented in the **corpusgen** gate, where the content
+metric is a token multiset; they are not what proves the t7 metric alive.
+
+The t7 gate runs a **shuffle control** instead, per document and per
+profile: the extraction token stream is shuffled (fixed seed 948) and the
+credited clause coverage must STRICTLY drop, because coverage depends on
+contiguity, which a shuffle destroys. The control value
+(`controls.shuffle_coverage`) is stored per document next to the unshuffled
+credit.
+
+Two honest limits of the shuffle control, both recorded in the output:
+- a document whose unshuffled credit is already 0 cannot show a strict
+  decrease; it is recorded with `controls.skipped = true` and counted in
+  `summary.<profile>.controls_skipped` rather than silently passing;
+- the control proves the metric is order-sensitive, not that it is
+  accurate; the automaton's exactness is proven separately by
+  differential tests against a brute-force oracle (`t7_gate_test.py`).
+
+The gate also refuses to run on an empty ground-truth document (no gold
+clauses) and on an empty extraction, so a 1.0 or 0.0 cannot come from
+comparing nothing against nothing.
 
 ## Output
 
-- Exporter: `oxidize-pdf-core/examples/t7_export.rs` (same JSON envelope
-  `oxidize-pdf-corpusgen-export/v1`-style, keyed by corpus/document).
-- Gate: `tools/benchmarks/t7_gate.py` (stdlib + its unittest companion
-  `t7_gate_test.py`), schema `oxidize-pdf-t7-gate/v1`, writes `export-raw`
-  (no corpus-derived text — rule 1 of the instrument applies equally to
-  CUAD/FinTabNet content: page texts are stored as SHA-256), `per-doc.json`,
-  `per-category.json`, `summary.json` under
-  `docs/benchmarks/t7-enterprise-2026-12/`.
-- Integrity: `~/datasets/t7-enterprise/<corpus>/` content re-verified via
-  each `test-corpus/t7-enterprise/*/download.sh --verify` before scoring;
-  the gate refuses to run on a mismatched tree.
+- Exporter: `oxidize-pdf-core/examples/t7_export.rs`, a thin `main` over the
+  shared `examples/export_common.rs`, which owns the envelope for BOTH
+  benchmark exporters: `{schema, crate_version, extraction_config, results:
+  [[name, {strict|recovery: {ok, error, page_count, page_errors, pages}}]]}`.
+  Per-page extraction failures are recorded in `page_errors` as
+  `"<index>: <message>"` with an empty slot in `pages` (index alignment), so
+  a page-level regression is visible instead of silently becoming blank.
+  Usage errors exit 2, runtime failures exit 1, for both exporters.
+- Gate: `tools/benchmarks/t7_gate.py` (stdlib + unittest companion
+  `t7_gate_test.py`), schema `oxidize-pdf-t7-gate/v1`. Shared pieces live in
+  `tools/benchmarks/edit_metrics.py` (pure metrics + hashes) and
+  `tools/benchmarks/gate_common.py` (binary discovery, exporter handshake,
+  page digest formula), each with its own unittest companion.
+- Record files under `docs/benchmarks/t7-enterprise-2026-12/`:
+  `export-raw.json`, `per-doc.json`, `summary.json`, `README.md`,
+  `SHA256SUMS`. Category aggregates live inside `summary.json` (no separate
+  `per-category.json`).
+- Rule 1 (no corpus text in git): page texts are never committed. Each
+  document/profile carries `pages_digest = SHA256(concat(SHA256(page_i.utf8)
+  .hexdigest() for i in order))`, pinned as a literal in
+  `gate_common_test.py`.
+- Integrity: the gate verifies the committed
+  `test-corpus/t7-enterprise/cuad/manifest.json` itself, before scoring, and
+  in both directions — every pinned file under the scored prefixes must
+  match its bytes, and every file on disk under those prefixes must be
+  pinned. Manifest paths must be relative and traversal-free and resolve
+  inside `files/`. Pins prefer SHA-256 (primary); git blob ids are retained
+  as informational values. `bash test-corpus/t7-enterprise/<ds>/download.sh
+  --verify` remains the operator-facing check but is not the gate's
+  integrity source.
+- Population accounting: `summary.json` publishes
+  `population_breakdown = {gold_docs, pdf_docs, master_docs, scored}`, so the
+  510/510/200/196 denominators come from the gate, not from prose.
+- Percentiles: nearest-rank (`ceil(q*n)-1`), stated in `summary.json`.
+- Controls: the shuffle control must strictly reduce credited coverage; a
+  document with zero credited coverage cannot exercise it and is recorded
+  with `controls.skipped = true`, counted as `controls_skipped` in
+  `summary.json`, never silently passed.
 
 ## Attribution obligations
 
