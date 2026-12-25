@@ -1,4 +1,8 @@
 {
+  "schema": "oxidize-pdf-corpusgen-gate/v1",
+  "cells_total": 19,
+  "fold_typography": false,
+  "exporter_binary_sha256": "a70467fd6e59cc69a7a8c52d1d83db0ad852e585e9b1310f9df0118a31dbf04b",
   "C1": {
     "cells": 8,
     "profiles": {

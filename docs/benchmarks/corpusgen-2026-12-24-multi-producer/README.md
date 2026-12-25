@@ -18,11 +18,10 @@ output. Claims are phrased only against the cells that carry them (C1/C2/C3,
 
 | Input | Identity |
 | --- | --- |
-| Product crate | `oxidize-pdf` 5.10.0 workspace sources at develop tip `02f3dcc2` (post #976/#977/#978; the harness commit adds only the example and gate, no library code) |
+| Product crate | `oxidize-pdf` 5.10.0 workspace sources at this PR's tip (library identical to develop `02f3dcc2`; the PR adds examples + tools + docs only) |
 | Toolchain | rustc 1.96.0, Python 3.12.3 (standard library only) |
-| Exporter source | `oxidize-pdf-core/examples/corpusgen_export.rs` sha256 `c0a2366452f99ec9…` |
-| Gate source | `tools/benchmarks/corpusgen_gate.py` sha256 `d3d02666de26d96b…` |
-| Sealed artifacts | every `document.pdf` and `pagespec.json` re-hashed against its `manifest/v1` (`sha256` pin) before scoring; a mismatch aborts the gate |
+| Exporter binary | SHA-256 `a70467fd6e59…` (recorded by the gate in `summary.json`; envelope schema asserted) |
+| Sealed artifacts | every `document.pdf` and `pagespec.json` re-hashed against its `manifest/v1` before scoring; cells with a manifest but no artifact (or the reverse) ABORT the gate — discovery cannot silently drop population |
 | Corpus seal | instrument repo `docs/reports/2026-12-24-multi-producer-validation.md` |
 
 ## Protocol
@@ -39,31 +38,34 @@ output. Claims are phrased only against the cells that carry them (C1/C2/C3,
   Ground truth = pagespec block `text` plus table cell text parsed from the
   block `html` (tables are rendered as real PDF structure); figures and
   equations are image crops and carry no expected text by construction.
+  **No typographic folding** in this contract (`fold_typography=false`,
+  recorded in the summary): the corpus is machine-authored and glyph exactness
+  is part of what is graded. The t7 gate's contract folds typography; the
+  two records' numbers are therefore not comparable without this note.
 - Secondary metric `stream_edit_dist`: positional, after whitespace folding —
   it additionally charges reading order and line segmentation, so it is a
   conservative upper bound.
-- **Sensitivity controls (mechanical, every scored pair):** the gate mutates
-  the extraction — drop one token, corrupt one character — and requires the
-  content distance to go strictly positive; a mutation scoring 0.0 aborts the
-  whole run as a dead comparison. Recorded per pair in `per-cell.json`
-  (`profiles.*.controls`); the minimum control value in this run is 0.00035.
-  Cells whose ground truth carries no expected text are **unscored, never a
-  vacuous 0.0**.
+- **Sensitivity controls (mechanical, every scored pair):** drop one token or
+  corrupt one character of the extraction must raise the content distance,
+  and swapping two adjacent tokens must move the (perfect-match) stream
+  distance off zero — a mutation scoring no worse aborts the run. Recorded
+  per pair in `per-cell.json` (`profiles.*.controls`). Cells whose ground
+  truth carries no expected text are **unscored, never a vacuous 0.0**.
 - `Edit_dist`: lower is better, 0 is exact. Unscored cells are failures to
   open under that profile (recorded with their explicit error), never zeros.
 
 ## Results
 
-| Claim | Cells | Profile | Scored | Unscored | mean content | mean stream |
-| --- | ---: | --- | ---: | ---: | ---: | ---: |
-| C1 writer round-trip | 8 | strict | 8 | 0 | **0.0** | 0.03810183581572567 |
-| C2 producer robustness | 2 | strict | 2 | 0 | **0.0** | 0.024939383443020435 |
-| C3 recovery, structural defects | 9 | strict | 2 | 7 | 0.0 (the two `missing-eof` cells) | 0.0 |
-| C3 recovery, structural defects | 9 | recovery | 7 | 2 | **0.0** | 0.007125538126577268 |
+| Claim | Cells | Profile | Scored | Unscored | mean content | max content | mean stream |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| C1 writer round-trip | 8 | strict | 8 | 0 | **0.0** | 0.0 | 0.0381 |
+| C2 producer robustness | 2 | strict | 2 | 0 | **0.0** | 0.0 | 0.0249 |
+| C3 recovery, structural defects | 9 | strict | 2 | 7 | 0.0 (the two `missing-eof` cells) | 0.0 | 0.0 |
+| C3 recovery, structural defects | 9 | recovery | 7 | 2 | **0.0** | 0.0 | 0.0071 |
 
-Per cell: `per-cell.json`; exporter record (errors verbatim, page texts as
-SHA-256 only — instrument rule 1 keeps derived content out of git, and the
-gate leaves no full-text working files behind): `export-raw.json`.
+Per cell: `per-cell.json` (incl. `page_errors` and one `pages_digest` per
+profile — formula pinned in `gate_common.pages_digest`); exporter record
+(errors verbatim, no page texts — instrument rule 1): `export-raw.json`.
 
 Reading: every cell that opened under a profile recovered **100% of the
 expected content** (content distance 0.0 on all 29 scored pairs, each with
@@ -75,6 +77,20 @@ design: with the first bytes gone the product declines rather than guessing a
 version. The non-zero stream means are reading order and line segmentation
 (pagespec `order` is layout order; extraction follows the content stream), not
 lost content — verified token-set-equal on both pages.
+
+## AC5: next numeric targets (floors sealed from this baseline)
+
+Future releases must not regress below (same 19 cells, same metric contract,
+fold_typography=false):
+
+- C1 strict: 8/8 scored, mean content ≤ **0.005**
+- C2 strict: 2/2 scored, mean content ≤ **0.005**
+- C3 recovery: ≥ **7/9** scored, mean content ≤ **0.01**
+- every scored pair shows strictly positive mutation controls (a degenerate
+  comparison aborts the gate, so any published record satisfies this by
+  construction)
+- unscored cells may never be counted as 0.0 (structural, restated as a
+  floor)
 
 ## What the 0.0 does and does not establish
 
@@ -109,10 +125,9 @@ is order-invariant; order evidence is the OmniDocBench gate line).
 ## Reproduce
 
 ```sh
-cargo build -p oxidize-pdf --example corpusgen_export
+cargo build --release -p oxidize-pdf --example corpusgen_export
 python3 -m unittest discover -s tools/benchmarks -p 'corpusgen_gate_test.py'
-CORPUSGEN_EXPORT_BIN=target/debug/examples/corpusgen_export \
-  python3 tools/benchmarks/corpusgen_gate.py \
+python3 tools/benchmarks/corpusgen_gate.py \
   ~/datasets/corpusgen-runs/2026-12-24-multi-producer \
   --out docs/benchmarks/corpusgen-2026-12-24-multi-producer
 sha256sum -c docs/benchmarks/corpusgen-2026-12-24-multi-producer/SHA256SUMS

@@ -91,6 +91,10 @@ The benchmarks generate JSON files with detailed results:
 
 ## 🧪 Extraction quality gates (#947)
 
+- `corpusgen_gate.py` (`corpusgen_gate_test.py`) scores sealed
+  `oxidize-pdf-corpusgen` runs for the enterprise-corpus claim (#948 AC3/AC4),
+  sharing `edit_metrics.py`/`gate_common.py`; sealed outputs live in
+  `docs/benchmarks/corpusgen-<run>/`.
 - `omnidocbench_gate.py` exports/evaluates/summarizes the pinned OmniDocBench v1.0
   extraction run; sealed outputs live in `docs/benchmarks/extraction-<version>/`.
 - `non_regression_gate.py` (`non_regression_gate_test.py`) checks a full run against
