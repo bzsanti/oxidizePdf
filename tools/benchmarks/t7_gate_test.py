@@ -102,15 +102,23 @@ class ManifestTest(unittest.TestCase):
                 gate.verify_manifest(root / "manifest.json", root, ["CUAD_v1/"]), 1
             )
 
-    def test_blob_entry_passes(self):
+    def test_blob_key_entry_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             data = b"short txt"
-            entries = self._write(root, "CUAD_v1/y.txt", data, "sha256", em.git_blob_id(data))
+            entries = self._write(root, "CUAD_v1/y.txt", data, "blob", em.git_blob_id(data))
             (root / "manifest.json").write_text(json.dumps(entries))
             self.assertEqual(
                 gate.verify_manifest(root / "manifest.json", root, ["CUAD_v1/"]), 1
             )
+
+    def test_pin_without_known_key_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            entries = self._write(root, "CUAD_v1/z.pdf", b"d", "md5", "0" * 32)
+            (root / "manifest.json").write_text(json.dumps(entries))
+            with self.assertRaises(ValueError):
+                gate.verify_manifest(root / "manifest.json", root, ["CUAD_v1/"])
 
     def test_load_gold_paragraphs_list_layout(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -137,6 +145,18 @@ class ManifestTest(unittest.TestCase):
             (root / "CUAD_v1/CUAD_v1.json").write_text(json.dumps(payload))
             gold = gate.load_gold(root)
             self.assertEqual(gold, {"DOCX_1": {"Governing Law": ["laws of Illinois"]}})
+
+    def test_wrapped_manifest_files_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = b"%PDF contract"
+            entries = self._write(root, "CUAD_v1/x.pdf", data, "sha256", em.sha256_bytes(data))
+            (root / "manifest.json").write_text(
+                json.dumps({"schema": "x", "repo": "r", "files": entries})
+            )
+            self.assertEqual(
+                gate.verify_manifest(root / "manifest.json", root, ["CUAD_v1/"]), 1
+            )
 
     def test_empty_blob_constant(self):
         self.assertEqual(em.git_blob_id(b""), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391")
@@ -168,7 +188,7 @@ class RecordTest(unittest.TestCase):
         slim = gate.export_for_record(export)
         strict = slim["results"][0][1]["strict"]
         self.assertNotIn("pages", strict)
-        self.assertEqual(strict["pages_sha256"], [em.sha256_bytes(b"secret")])
+        self.assertEqual(strict["pages_digest"], gate.pages_digest(["secret"]))
 
     def test_summary_micros(self):
         row = {

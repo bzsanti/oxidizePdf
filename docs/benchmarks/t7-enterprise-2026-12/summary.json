@@ -1,0 +1,433 @@
+{
+  "schema": "oxidize-pdf-t7-gate/v1",
+  "population": 196,
+  "manifest_files_verified": 711,
+  "strict": {
+    "docs_scored": 196,
+    "docs_unscored": 0,
+    "micro_coverage": 0.8671995493743546,
+    "micro_precision_proxy": 0.9880780420825375,
+    "micro_f1": 0.9237009456550432,
+    "categories": {
+      "Affiliate License-Licensee": {
+        "covered_clauses": 28,
+        "clauses": 46,
+        "docs": 23
+      },
+      "Affiliate License-Licensor": {
+        "covered_clauses": 4,
+        "clauses": 14,
+        "docs": 8
+      },
+      "Agreement Date": {
+        "covered_clauses": 145,
+        "clauses": 181,
+        "docs": 179
+      },
+      "Anti-Assignment": {
+        "covered_clauses": 202,
+        "clauses": 245,
+        "docs": 144
+      },
+      "Audit Rights": {
+        "covered_clauses": 169,
+        "clauses": 286,
+        "docs": 85
+      },
+      "Cap On Liability": {
+        "covered_clauses": 178,
+        "clauses": 259,
+        "docs": 105
+      },
+      "Change Of Control": {
+        "covered_clauses": 54,
+        "clauses": 94,
+        "docs": 48
+      },
+      "Competitive Restriction Exception": {
+        "covered_clauses": 37,
+        "clauses": 53,
+        "docs": 30
+      },
+      "Covenant Not To Sue": {
+        "covered_clauses": 47,
+        "clauses": 65,
+        "docs": 39
+      },
+      "Document Name": {
+        "covered_clauses": 194,
+        "clauses": 200,
+        "docs": 196
+      },
+      "Effective Date": {
+        "covered_clauses": 128,
+        "clauses": 169,
+        "docs": 149
+      },
+      "Exclusivity": {
+        "covered_clauses": 101,
+        "clauses": 146,
+        "docs": 65
+      },
+      "Expiration Date": {
+        "covered_clauses": 104,
+        "clauses": 181,
+        "docs": 162
+      },
+      "Governing Law": {
+        "covered_clauses": 170,
+        "clauses": 180,
+        "docs": 170
+      },
+      "Insurance": {
+        "covered_clauses": 172,
+        "clauses": 265,
+        "docs": 67
+      },
+      "Ip Ownership Assignment": {
+        "covered_clauses": 79,
+        "clauses": 132,
+        "docs": 50
+      },
+      "Irrevocable Or Perpetual License": {
+        "covered_clauses": 46,
+        "clauses": 58,
+        "docs": 27
+      },
+      "Joint Ip Ownership": {
+        "covered_clauses": 16,
+        "clauses": 30,
+        "docs": 13
+      },
+      "License Grant": {
+        "covered_clauses": 205,
+        "clauses": 287,
+        "docs": 99
+      },
+      "Liquidated Damages": {
+        "covered_clauses": 37,
+        "clauses": 40,
+        "docs": 21
+      },
+      "Minimum Commitment": {
+        "covered_clauses": 113,
+        "clauses": 148,
+        "docs": 58
+      },
+      "Most Favored Nation": {
+        "covered_clauses": 11,
+        "clauses": 16,
+        "docs": 11
+      },
+      "No-Solicit Of Customers": {
+        "covered_clauses": 19,
+        "clauses": 24,
+        "docs": 15
+      },
+      "No-Solicit Of Employees": {
+        "covered_clauses": 34,
+        "clauses": 41,
+        "docs": 26
+      },
+      "Non-Compete": {
+        "covered_clauses": 85,
+        "clauses": 102,
+        "docs": 45
+      },
+      "Non-Disparagement": {
+        "covered_clauses": 9,
+        "clauses": 14,
+        "docs": 9
+      },
+      "Non-Transferable License": {
+        "covered_clauses": 80,
+        "clauses": 112,
+        "docs": 51
+      },
+      "Notice Period To Terminate Renewal": {
+        "covered_clauses": 34,
+        "clauses": 51,
+        "docs": 49
+      },
+      "Parties": {
+        "covered_clauses": 739,
+        "clauses": 948,
+        "docs": 196
+      },
+      "Post-Termination Services": {
+        "covered_clauses": 140,
+        "clauses": 196,
+        "docs": 73
+      },
+      "Price Restrictions": {
+        "covered_clauses": 10,
+        "clauses": 15,
+        "docs": 6
+      },
+      "Renewal Term": {
+        "covered_clauses": 55,
+        "clauses": 79,
+        "docs": 69
+      },
+      "Revenue/Profit Sharing": {
+        "covered_clauses": 77,
+        "clauses": 111,
+        "docs": 54
+      },
+      "Rofr/Rofo/Rofn": {
+        "covered_clauses": 105,
+        "clauses": 142,
+        "docs": 28
+      },
+      "Source Code Escrow": {
+        "covered_clauses": 28,
+        "clauses": 31,
+        "docs": 7
+      },
+      "Termination For Convenience": {
+        "covered_clauses": 79,
+        "clauses": 105,
+        "docs": 77
+      },
+      "Third Party Beneficiary": {
+        "covered_clauses": 10,
+        "clauses": 10,
+        "docs": 10
+      },
+      "Uncapped Liability": {
+        "covered_clauses": 36,
+        "clauses": 67,
+        "docs": 44
+      },
+      "Unlimited/All-You-Can-Eat-License": {
+        "covered_clauses": 5,
+        "clauses": 6,
+        "docs": 5
+      },
+      "Volume Restriction": {
+        "covered_clauses": 39,
+        "clauses": 60,
+        "docs": 29
+      },
+      "Warranty Duration": {
+        "covered_clauses": 71,
+        "clauses": 96,
+        "docs": 39
+      }
+    }
+  },
+  "recovery": {
+    "docs_scored": 196,
+    "docs_unscored": 0,
+    "micro_coverage": 0.8671995493743546,
+    "micro_precision_proxy": 0.9880780420825375,
+    "micro_f1": 0.9237009456550432,
+    "categories": {
+      "Affiliate License-Licensee": {
+        "covered_clauses": 28,
+        "clauses": 46,
+        "docs": 23
+      },
+      "Affiliate License-Licensor": {
+        "covered_clauses": 4,
+        "clauses": 14,
+        "docs": 8
+      },
+      "Agreement Date": {
+        "covered_clauses": 145,
+        "clauses": 181,
+        "docs": 179
+      },
+      "Anti-Assignment": {
+        "covered_clauses": 202,
+        "clauses": 245,
+        "docs": 144
+      },
+      "Audit Rights": {
+        "covered_clauses": 169,
+        "clauses": 286,
+        "docs": 85
+      },
+      "Cap On Liability": {
+        "covered_clauses": 178,
+        "clauses": 259,
+        "docs": 105
+      },
+      "Change Of Control": {
+        "covered_clauses": 54,
+        "clauses": 94,
+        "docs": 48
+      },
+      "Competitive Restriction Exception": {
+        "covered_clauses": 37,
+        "clauses": 53,
+        "docs": 30
+      },
+      "Covenant Not To Sue": {
+        "covered_clauses": 47,
+        "clauses": 65,
+        "docs": 39
+      },
+      "Document Name": {
+        "covered_clauses": 194,
+        "clauses": 200,
+        "docs": 196
+      },
+      "Effective Date": {
+        "covered_clauses": 128,
+        "clauses": 169,
+        "docs": 149
+      },
+      "Exclusivity": {
+        "covered_clauses": 101,
+        "clauses": 146,
+        "docs": 65
+      },
+      "Expiration Date": {
+        "covered_clauses": 104,
+        "clauses": 181,
+        "docs": 162
+      },
+      "Governing Law": {
+        "covered_clauses": 170,
+        "clauses": 180,
+        "docs": 170
+      },
+      "Insurance": {
+        "covered_clauses": 172,
+        "clauses": 265,
+        "docs": 67
+      },
+      "Ip Ownership Assignment": {
+        "covered_clauses": 79,
+        "clauses": 132,
+        "docs": 50
+      },
+      "Irrevocable Or Perpetual License": {
+        "covered_clauses": 46,
+        "clauses": 58,
+        "docs": 27
+      },
+      "Joint Ip Ownership": {
+        "covered_clauses": 16,
+        "clauses": 30,
+        "docs": 13
+      },
+      "License Grant": {
+        "covered_clauses": 205,
+        "clauses": 287,
+        "docs": 99
+      },
+      "Liquidated Damages": {
+        "covered_clauses": 37,
+        "clauses": 40,
+        "docs": 21
+      },
+      "Minimum Commitment": {
+        "covered_clauses": 113,
+        "clauses": 148,
+        "docs": 58
+      },
+      "Most Favored Nation": {
+        "covered_clauses": 11,
+        "clauses": 16,
+        "docs": 11
+      },
+      "No-Solicit Of Customers": {
+        "covered_clauses": 19,
+        "clauses": 24,
+        "docs": 15
+      },
+      "No-Solicit Of Employees": {
+        "covered_clauses": 34,
+        "clauses": 41,
+        "docs": 26
+      },
+      "Non-Compete": {
+        "covered_clauses": 85,
+        "clauses": 102,
+        "docs": 45
+      },
+      "Non-Disparagement": {
+        "covered_clauses": 9,
+        "clauses": 14,
+        "docs": 9
+      },
+      "Non-Transferable License": {
+        "covered_clauses": 80,
+        "clauses": 112,
+        "docs": 51
+      },
+      "Notice Period To Terminate Renewal": {
+        "covered_clauses": 34,
+        "clauses": 51,
+        "docs": 49
+      },
+      "Parties": {
+        "covered_clauses": 739,
+        "clauses": 948,
+        "docs": 196
+      },
+      "Post-Termination Services": {
+        "covered_clauses": 140,
+        "clauses": 196,
+        "docs": 73
+      },
+      "Price Restrictions": {
+        "covered_clauses": 10,
+        "clauses": 15,
+        "docs": 6
+      },
+      "Renewal Term": {
+        "covered_clauses": 55,
+        "clauses": 79,
+        "docs": 69
+      },
+      "Revenue/Profit Sharing": {
+        "covered_clauses": 77,
+        "clauses": 111,
+        "docs": 54
+      },
+      "Rofr/Rofo/Rofn": {
+        "covered_clauses": 105,
+        "clauses": 142,
+        "docs": 28
+      },
+      "Source Code Escrow": {
+        "covered_clauses": 28,
+        "clauses": 31,
+        "docs": 7
+      },
+      "Termination For Convenience": {
+        "covered_clauses": 79,
+        "clauses": 105,
+        "docs": 77
+      },
+      "Third Party Beneficiary": {
+        "covered_clauses": 10,
+        "clauses": 10,
+        "docs": 10
+      },
+      "Uncapped Liability": {
+        "covered_clauses": 36,
+        "clauses": 67,
+        "docs": 44
+      },
+      "Unlimited/All-You-Can-Eat-License": {
+        "covered_clauses": 5,
+        "clauses": 6,
+        "docs": 5
+      },
+      "Volume Restriction": {
+        "covered_clauses": 39,
+        "clauses": 60,
+        "docs": 29
+      },
+      "Warranty Duration": {
+        "covered_clauses": 71,
+        "clauses": 96,
+        "docs": 39
+      }
+    }
+  }
+}

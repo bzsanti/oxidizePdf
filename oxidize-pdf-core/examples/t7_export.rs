@@ -50,12 +50,10 @@ struct Report {
 
 fn extract_pages(path: &Path, options: ParseOptions) -> ProfileResult {
     let outcome = (|| -> Result<Vec<String>, String> {
-        let reader = PdfReader::open_with_options(path, options)
-            .map_err(|error| error.to_string())?;
+        let reader =
+            PdfReader::open_with_options(path, options).map_err(|error| error.to_string())?;
         let document = PdfDocument::new(reader);
-        let count = document
-            .page_count()
-            .map_err(|error| error.to_string())?;
+        let count = document.page_count().map_err(|error| error.to_string())?;
         let mut extractor = PlainTextExtractor::with_config(PlainTextConfig::preserve_layout());
         let mut pages = Vec::with_capacity(count as usize);
         for index in 0..count {

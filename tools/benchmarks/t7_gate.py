@@ -147,6 +147,8 @@ def verify_manifest(manifest_path: Path, files_root: Path, needed_prefixes: list
     entries = json.loads(manifest_path.read_text())
     if not isinstance(entries, dict):
         raise ValueError(f"unexpected manifest layout in {manifest_path}")
+    # tier manifests wrap the pins: {schema, repo, revision, files: {...}}
+    entries = entries.get("files", entries)
     checked = 0
     for rel, pin in sorted(entries.items()):
         if not any(rel.startswith(prefix) for prefix in needed_prefixes):
@@ -154,16 +156,21 @@ def verify_manifest(manifest_path: Path, files_root: Path, needed_prefixes: list
         path = files_root / rel
         if not path.is_file():
             raise ValueError(f"manifest pins {rel} but the file is absent under {files_root}")
-        digest = pin.get("sha256", "")
         data = path.read_bytes()
-        if len(digest) == 64:
+        if "sha256" in pin:
+            if len(pin["sha256"]) != 64:
+                raise ValueError(f"manifest sha256 pin for {rel} is malformed")
             actual = em.sha256_bytes(data)
-        elif len(digest) == 40:
+            expected = pin["sha256"]
+        elif "blob" in pin:
+            if len(pin["blob"]) != 40:
+                raise ValueError(f"manifest blob pin for {rel} is malformed")
             actual = em.git_blob_id(data)
+            expected = pin["blob"]
         else:
-            raise ValueError(f"manifest pin for {rel} is neither sha256 nor blob id")
-        if actual != digest:
-            raise ValueError(f"integrity mismatch for {rel}: {actual} != {digest}")
+            raise ValueError(f"manifest pin for {rel} has neither sha256 nor blob")
+        if actual != expected:
+            raise ValueError(f"integrity mismatch for {rel}: {actual} != {expected}")
         checked += 1
     if checked == 0:
         raise ValueError(f"no manifest entries matched {needed_prefixes} in {manifest_path}")
@@ -243,6 +250,13 @@ def run_exporter(repo_root: Path, jobs: list[dict], work_dir: Path) -> dict:
 # --------------------------------------------------------------------------
 # scoring
 # --------------------------------------------------------------------------
+def pages_digest(pages: list[str]) -> str:
+    """One compact, deterministic integrity value for the page texts (the
+    per-page SHA-256 list bloated tracked records past the 500 KB cap):
+    sha256 of the concatenated per-page hex digests."""
+    return em.sha256_bytes("".join(em.sha256_bytes(p.encode()) for p in pages).encode())
+
+
 def score_document(gold: dict, master: str, pages: list[str]) -> dict:
     extracted = em.normalize("\n".join(pages))
     extraction_tokens = extracted.split()
@@ -301,7 +315,7 @@ def score_document(gold: dict, master: str, pages: list[str]) -> dict:
         "controls": {
             "shuffle_coverage": shuffle_covered,
         },
-        "pages_sha256": [em.sha256_bytes(p.encode()) for p in pages],
+        "pages_digest": pages_digest(pages),
     }
 
 
@@ -393,7 +407,7 @@ def export_for_record(export: dict) -> dict:
         for profile in PROFILE_KEYS:
             data = dict(result.get(profile, {}))
             pages = data.pop("pages", [])
-            data["pages_sha256"] = [em.sha256_bytes(p.encode()) for p in pages]
+            data["pages_digest"] = pages_digest(pages)
             entry[profile] = data
         results.append([name, entry])
     slim["results"] = results
@@ -411,10 +425,18 @@ def main(argv=None) -> int:
     summary = summarize(report)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "export-raw.json").write_text(
-        json.dumps(export_for_record(report["export"]), indent=2, ensure_ascii=False) + "\n"
+        json.dumps(export_for_record(report["export"]), separators=(",", ":"), ensure_ascii=False) + "\n"
     )
     per_doc = {k: v for k, v in report.items() if k != "export"}
-    (args.out / "per-doc.json").write_text(json.dumps(per_doc, indent=2) + "\n")
+    for row in per_doc["docs"]:
+        # per-category detail lives in summary.json; per-doc keeps headline
+        # metrics so the tracked record stays under the 500 KB artifact cap
+        # (docs/reports/README.md).
+        for profile in PROFILE_KEYS:
+            metrics = row["profiles"][profile].get("metrics")
+            if metrics:
+                metrics.pop("per_category", None)
+    (args.out / "per-doc.json").write_text(json.dumps(per_doc, separators=(",", ":")) + "\n")
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     slim_summary = {k: v for k, v in summary.items() if k not in PROFILE_KEYS}
     for profile in PROFILE_KEYS:
