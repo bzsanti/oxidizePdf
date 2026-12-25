@@ -9,10 +9,11 @@ targets (AC5) may not silently reinterpret them.
 
 ## Scope decisions (2026-12-25)
 
-1. **Native surface = CUAD + FinTabNet.c PDF_Annotations.** Consistent
-   with the tier README: only these pinned corpora carry text-level gold
-   over real PDF containers (EDGAR contracts; annotated financial-table
-   PDFs). CORD/SROIE/PubTables-1M stay in the tier as **seam-layer**
+1. **Native surface = CUAD.** Consistent with the tier README: among the
+   pinned corpora only CUAD carries text-level gold over real PDF
+   containers (EDGAR contracts). (Amended 2026-12-25 after download audit:
+   the FinTabNet.c pin turned out to carry no PDF container — see Corpora.)
+   CORD/SROIE/PubTables-1M stay in the tier as **seam-layer**
    (image-container) evidence and produce no parser-only claim.
 2. **Invoices.** Maintainer decision 2026-12-25: invoice evidence must not
    be dropped. Facts from this session's primary-source verification:
@@ -35,10 +36,19 @@ targets (AC5) may not silently reinterpret them.
 
 | Corpus | Gold artifact | Population for AC4 |
 | --- | --- | --- |
-| CUAD v1 (`theatticusproject/cuad` @ `a3c393f5…`) | `CUAD_v1/CUAD_v1.json`: per-contract full text + 41-category clause spans (character offsets into that text); PDFs under `CUAD_v1/full_contract_pdf/` (510 EDGAR contracts, filename = company_date-exhibit-title) | every PDF whose contract id appears in the master JSON |
-| FinTabNet.c (`bsmock/FinTabNet.c` @ `e5673a90…`) | `FinTabNet.c-PDF_Annotations.tar.gz` (255 MB): per-document PDF + human-labeled word stream (text + bbox per page) | every document in the tarball (subset only with a documented reason in the record) |
+| CUAD v1 (`theatticusproject/cuad` @ `a3c393f5…`) | `CUAD_v1/CUAD_v1.json` (verified layout): `{version, data: [510]}`; per contract, `paragraphs.qas` — one QA per category (category = id suffix after `__`), `answers: [{text, answer_start}]` with clause snippets into the contract text; the text itself ships as `CUAD_v1/full_contract_txt/**/*.txt`; PDFs under `CUAD_v1/full_contract_pdf/**` (510 EDGAR contracts; PDF and TXT share the filename stem) | every contract whose stem has both a PDF and a JSON entry |
+| FinTabNet.c (`bsmock/FinTabNet.c` @ `e5673a90…`) | — | **excluded from the native baseline (verified 2026-12-25, see below)** |
 
-Structure/PubTables image payloads are not consumed by this harness.
+**FinTabNet.c finding (2026-12-25, post-download audit).** The tier
+README's claim that `FinTabNet.c-PDF_Annotations.tar.gz` contains PDF pages
+is false as pinned: the tarball holds 77,437 table-annotation JSONs
+(`cells[]` with `pdf_bbox`/`pdf_text_content`) and **no PDF container**;
+`FinTabNet.c-Structure.tar.gz` carries the image+XML structure split.
+Neither publishes the original PDFs, so no native parser surface can be
+built from this pin. The corpora stay in the tier as table-structure gold
+for seam-layer or instrument-synthetic PDF consumption, and the native
+**financial-tables claim joins invoices as deferred**: it needs table-form
+cells from the corpusgen instrument (same disposition as decision 2 above).
 
 ## Profiles
 
@@ -77,16 +87,14 @@ For each gold clause span (category, text):
   denominators (gold clauses, gold tokens, categories, documents) are
   published with the record.
 
-### FinTabNet.c — word-stream text fidelity (per page)
+### FinTabNet.c — deferred with the native tables surface
 
-- Gold = the human-labeled word stream of the page (text field of each
-  word annotation), joined in label order.
-- `content_edit_dist` (primary): normalized Levenshtein over the sorted
-  token multiset (NFC) — the corpusgen-gate definition, reused verbatim.
-- `stream_edit_dist` (secondary): positional, whitespace-folded.
-- Sensitivity controls, empty-gold refusal and seal verification are
-  inherited from the corpusgen gate unchanged (`tools/benchmarks/
-  corpusgen_gate.py` patterns; shared code is extracted, not forked).
+No metric contract is frozen for this corpus while its pin carries no PDF
+container (see finding above). When table-form PDF cells exist (instrument
+or a future license-cleared source), the intended contract is the
+corpusgen-gate `content/stream_edit_dist` pair over the annotated page
+word-stream (`pdf_text_content` joined per table), to be frozen in a design
+amendment before implementation — not assumed here.
 
 ## Negative controls (mechanical, every scored pair)
 

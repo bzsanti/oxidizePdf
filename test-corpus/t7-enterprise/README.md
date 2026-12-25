@@ -44,8 +44,12 @@ The pinned payloads differ in container, and the AC3 harness must not blur
 them:
 
 - **Native extraction claims (oxidize-pdf parser surface):** `cuad/` (510 real
-  EDGAR PDFs) and the PDF pages inside `fintabnet-c/`'s PDF_Annotations
-  tarball. Ground truth exists against actual PDF text.
+  EDGAR PDFs; `CUAD_v1.json` qas answers + `full_contract_txt` as text gold).
+  ~~the PDF pages inside `fintabnet-c/`'s PDF_Annotations tarball~~ —
+  **corrected 2026-12-25 after downloading the pin: that tarball contains
+  table-annotation JSONs only, no PDFs** (see
+  `docs/benchmarks/t7-enterprise-design-2026-12-25.md`); `fintabnet-c/` is
+  structure/image gold and joins the seam/synthetic layer.
 - **Image-container claims (OCR seam, caller-supplied engines per #903):**
   `sroie/` and `cord/` ship receipt *images* (HF parquet rows: image bytes +
   annotations) and `pubtables-1m/` ships table images. Any published number
