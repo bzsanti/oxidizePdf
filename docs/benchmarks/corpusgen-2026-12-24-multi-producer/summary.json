@@ -1,0 +1,63 @@
+{
+  "schema": "oxidize-pdf-corpusgen-gate/v1",
+  "cells_total": 19,
+  "fold_typography": false,
+  "exporter_binary_sha256": "a70467fd6e59cc69a7a8c52d1d83db0ad852e585e9b1310f9df0118a31dbf04b",
+  "C1": {
+    "cells": 8,
+    "profiles": {
+      "strict": {
+        "scored": 8,
+        "unscored": 0,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.03810183581572567
+      },
+      "recovery": {
+        "scored": 8,
+        "unscored": 0,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.03810183581572567
+      }
+    }
+  },
+  "C2": {
+    "cells": 2,
+    "profiles": {
+      "strict": {
+        "scored": 2,
+        "unscored": 0,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.024939383443020435
+      },
+      "recovery": {
+        "scored": 2,
+        "unscored": 0,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.024939383443020435
+      }
+    }
+  },
+  "C3": {
+    "cells": 9,
+    "profiles": {
+      "strict": {
+        "scored": 2,
+        "unscored": 7,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.0
+      },
+      "recovery": {
+        "scored": 7,
+        "unscored": 2,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.007125538126577268
+      }
+    }
+  }
+}
