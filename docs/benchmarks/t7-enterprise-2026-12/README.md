@@ -8,6 +8,16 @@ real EDGAR contracts with human clause annotations (CUAD v1), graded by
 computed. This record is evidence for **contracts**; invoices and financial
 tables have no native claim here (see Limits).
 
+**Revision 2026-12-25 (pre-merge):** the first sealed run scored without
+typographic folding and published coverage 0.8672 / proxy 0.9881.
+Investigation of the unmatched tail showed it is dominated by CUAD's
+ASCII-normalized masters (`JOHN'S`, `AZUL-ATR`) against the product's
+faithful PDF glyphs (`JOHN’S`, `AZUL–ATR`) - the metric was charging
+typography, not content. The contract now folds quote/dash equivalence
+(design doc, `normalize_typo`); numbers below are the corrected contract.
+Case is not folded. The floors in the first revision (0.86/0.98/0.92)
+sealed measurement noise and are superseded.
+
 ## Provenance
 
 | Input | Identity |
@@ -29,14 +39,14 @@ tables have no native claim here (see Limits).
   `PlainTextExtractor::with_config(preserve_layout())`, leaf order `stream`.
 - **Clause coverage** (primary): for every gold answer snippet, the longest
   contiguous token run also present in the extraction, ÷ snippet tokens
-  (runs < 3 tokens of a longer snippet credit 0). Computed exactly via a
-  suffix automaton over the extraction token stream. Contiguity charges
-  reading order, header/footer interruption and segmentation on purpose —
-  this is not a token-bag score.
+  (runs < 3 tokens of a longer snippet credit 0). NFC + whitespace +
+  typographic folding on both sides. Exact computation via suffix automaton.
+  Contiguity charges reading order, header/footer interruption and
+  segmentation on purpose — this is not a token-bag score.
 - **Precision proxy** (anti-hallucination): share of extracted tokens also
-  occurring in the CUAD master text (token multiset intersection). It is a
-  reference-set check — #948 states CUAD has no full-text gold, so no
-  `Edit_dist` claim is made on it.
+  occurring in the CUAD master text (token multiset intersection, same
+  folding). It is a reference-set check — #948 states CUAD has no full-text
+  gold, so no `Edit_dist` claim is made on it.
 - **F1** = harmonic mean of micro-averaged coverage and proxy.
 - Control: every document additionally scores its **shuffled** extraction;
   the gate aborts if a shuffle does not strictly reduce credited coverage
@@ -46,42 +56,40 @@ tables have no native claim here (see Limits).
 
 | Metric | Value |
 | --- | ---: |
-| Clause coverage | **0.8672** |
-| Precision proxy | **0.9881** |
-| F1 | **0.9237** |
+| Clause coverage | **0.9957** |
+| Precision proxy | **0.9995** |
+| F1 | **0.9976** |
 | Docs scored / unscored | 196 / 0 |
-| Coverage p10 / p50 / p90 | 0.747 / 0.905 / 1.000 |
-| F1 p10 / p50 / p90 | 0.849 / 0.944 / 1.000 |
-| Docs with coverage < 0.7 | 16 (2 below 0.5) |
+| Coverage p10 / p50 / p90 | 0.977 / 0.998 / 1.000 |
+| Docs with coverage < 0.9 | 5 |
+| Docs at full coverage | 52 |
 
 Per-document headline rows (coverage, proxy, F1, token denominators,
 shuffle-control value, `pages_digest`): `per-doc.json`; category
 aggregates: `summary.json`; exporter record (page texts reduced to one
 SHA-256-derived digest per profile): `export-raw.json`.
 
-Weakest categories (fully covered clauses / clauses): Affiliate
-License-Licensor 0.29, Joint Ip Ownership 0.53, Uncapped Liability 0.54,
-Change Of Control 0.57, Expiration Date 0.57, Audit Rights 0.59, Ip
-Ownership Assignment 0.60. Strongest: Third Party Beneficiary 1.00,
-Document Name 0.97, Governing Law 0.94.
+Weakest categories (fully covered clauses / clauses): Agreement Date 0.81,
+Parties 0.84, Effective Date 0.85, Competitive Restriction Exception 0.91,
+Revenue/Profit Sharing 0.91 — short snippets where a page boundary or
+column reflow interrupts the contiguous run: the failure mode contiguity
+is designed to charge.
 
-Reading: extraction faithfully reproduces the contract text (proxy 0.988,
-and the worst-scoring document extracts **exactly** the master's 435
-tokens). Coverage loss is concentrated in short/rare clauses and clauses
-that span page boundaries: headers and reflow interrupt contiguous runs —
-the failure mode contiguity is designed to charge, not lost content.
-Strict equals recovery on every document: these born-digital EDGAR PDFs
-need no tolerant parsing, which is a property of the corpus, not evidence
-about corrupted containers (that side is the corpusgen gate's claim).
+Reading: on born-digital EDGAR contracts the product recovers essentially
+all clause content (coverage 0.9957, 52/196 documents exact) and invents
+nothing (proxy 0.9995: 0.05% of extracted tokens are absent from the
+reference text). Strict equals recovery on every document: this corpus
+exercises the parser, not the recovery side (corrupted-container claims
+belong to the corpusgen gate).
 
 ## AC5: next numeric targets (floors sealed from this baseline)
 
 Future releases must not regress below (strict profile, same 196-document
 population and metric contract):
 
-- micro clause coverage ≥ **0.86**
-- micro precision proxy ≥ **0.98**
-- micro F1 ≥ **0.92**
+- micro clause coverage ≥ **0.99**
+- micro precision proxy ≥ **0.99**
+- micro F1 ≥ **0.99**
 - docs_unscored = **0**
 
 Improvement targets beyond the floors are a product decision; this record
@@ -110,9 +118,6 @@ python3 -m unittest discover -s tools/benchmarks -p 't7_gate_test.py'
 python3 tools/benchmarks/t7_gate.py --out docs/benchmarks/t7-enterprise-2026-12
 sha256sum -c docs/benchmarks/t7-enterprise-2026-12/SHA256SUMS
 ```
-
-Re-run determinism was verified during preparation: two independent runs
-produced identical headline values.
 
 Attribution: CUAD v1 (The Atticus Project), CC BY 4.0, as pinned in the
 2026-12-23 license record. Related: #948 (goal), #947 (metric lineage),

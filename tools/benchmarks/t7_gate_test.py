@@ -33,6 +33,19 @@ class ClauseCoverageTest(unittest.TestCase):
     def setUp(self):
         self.auto, self.intern = gate.build_automaton("alpha beta gamma delta".split())
 
+    def test_typographic_folding_closes_quote_gap(self):
+        # gold (ASCII) vs extraction (PDF curly glyph) must score full coverage
+        metrics = gate.score_document(
+            {"Cat": ["the Club's term here"]}, "the Club's term here", ["the Club’s term here"]
+        )
+        self.assertEqual(metrics["coverage"], 1.0)
+
+    def test_case_is_not_folded(self):
+        metrics = gate.score_document(
+            {"Cat": ["the Club's term here"]}, "the club's term here", ["the club's term here"]
+        )
+        self.assertEqual(metrics["coverage"], 0.0)
+
     def test_full_clause_credits_all_tokens(self):
         self.assertEqual(gate.clause_covered_tokens("beta gamma delta".split(), self.auto, self.intern), 3)
 

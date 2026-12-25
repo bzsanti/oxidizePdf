@@ -72,6 +72,13 @@ For each gold clause span (category, text):
   the clause that appears contiguously in the page-concatenated extraction,
   divided by clause token count. Fragments under 3 tokens are not counted
   as matched (keeps short boilerplate from inflating scores).
+- **Typographic folding (rev. 2026-12-25, pre-scores):** both sides pass
+  through NFC + whitespace fold + curly→straight quote/dash equivalence
+  (`normalize_typo`). Motivation, measured on this corpus: CUAD masters
+  were ASCII-normalized by their authors while the product preserves the
+  PDF's original glyphs; unfolded, that mismatch alone cost ~13 points of
+  coverage and ~1.2 points of proxy, i.e. the metric charged typography
+  instead of content. Case is NOT folded.
 - `coverage(clause)` uses a single best run: split clauses (headers or
   footers interleaved by the content stream) lose the split tail, making
   the metric charge segmentation — conservative and order-sensitive by

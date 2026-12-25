@@ -14,7 +14,10 @@ Protocol (frozen in docs/benchmarks/t7-enterprise-design-2026-12-25.md):
      - clause coverage (primary): for every gold answer snippet of every
        category, the length of the LONGEST CONTIGUOUS token run also present
        in the extraction, divided by the snippet's token count (a run
-       shorter than 3 tokens of a longer snippet does not count). Contiguity
+       shorter than 3 tokens of a longer snippet does not count). Both
+       sides are typography-folded (curly vs straight quotes/dashes are
+       the same content: CUAD masters are ASCII-normalized while the
+       product preserves PDF glyphs). Contiguity
        charges reading order and segmentation on purpose: shuffled or
        re-segmented extraction loses score.
      - precision proxy (anti-hallucination): share of extracted tokens that
@@ -258,7 +261,7 @@ def pages_digest(pages: list[str]) -> str:
 
 
 def score_document(gold: dict, master: str, pages: list[str]) -> dict:
-    extracted = em.normalize("\n".join(pages))
+    extracted = em.normalize_typo("\n".join(pages))
     extraction_tokens = extracted.split()
     if not extraction_tokens:
         return {"scoreable": False, "reason": "empty extraction"}
@@ -270,14 +273,14 @@ def score_document(gold: dict, master: str, pages: list[str]) -> dict:
     for category, clauses in gold.items():
         covered_here = 0
         for clause in clauses:
-            tokens = clause.split()
+            tokens = em.normalize_typo(clause).split()
             credited = clause_covered_tokens(tokens, automaton, interning)
             gold_tokens += len(tokens)
             covered_tokens += credited
             covered_here += 1 if credited == len(tokens) else 0
         per_category[category] = {"covered_clauses": covered_here, "clauses": len(clauses)}
 
-    reference = collections.Counter(em.normalize(master).split())
+    reference = collections.Counter(em.normalize_typo(master).split())
     shared = sum((collections.Counter(extraction_tokens) & reference).values())
     precision = shared / len(extraction_tokens)
     recall = covered_tokens / gold_tokens if gold_tokens else 0.0
@@ -291,7 +294,7 @@ def score_document(gold: dict, master: str, pages: list[str]) -> dict:
     random.Random(948).shuffle(shuffled)
     shuffle_auto, shuffle_intern = build_automaton(shuffled)
     shuffle_covered = sum(
-        clause_covered_tokens(clause.split(), shuffle_auto, shuffle_intern)
+        clause_covered_tokens(em.normalize_typo(clause).split(), shuffle_auto, shuffle_intern)
         for clauses in gold.values()
         for clause in clauses
     )

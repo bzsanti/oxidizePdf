@@ -18,6 +18,23 @@ def normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
+TYPOGRAPHIC_EQUIV = str.maketrans(
+    {
+        "‘": "'", "’": "'", "‚": "'", "‛": "'",  # single quotes
+        "“": '"', "”": '"', "„": '"', "‟": '"',  # double quotes
+        "–": "-", "—": "-", "−": "-",             # dashes
+    }
+)
+
+
+def normalize_typo(text: str) -> str:
+    """normalize() plus typographic equivalence folding: curly quotes/dashes
+    and straight ones are the same CONTENT. Corpora whose gold text was
+    ASCII-normalized (CUAD) must not be scored against glyph choices, or the
+    metric charges typography instead of content loss."""
+    return normalize(text).translate(TYPOGRAPHIC_EQUIV)
+
+
 def edit_distance(a: str, b: str) -> int:
     """Levenshtein distance over code points (two-row DP)."""
     if a == b:
