@@ -5,6 +5,10 @@
 //! are recorded as data (`page_errors`, with the slot kept as an empty page)
 //! instead of either being silently dropped (old t7) or aborting the whole
 //! profile (first corpusgen revision). Usage errors exit with code 2.
+//!
+//! Cargo auto-discovers every file in `examples/` as its own target, so this
+//! module carries a stub main; the real entry points are `t7_export` and
+//! `corpusgen_export`, which `mod export_common;` and call [`run`].
 
 use oxidize_pdf::parser::{ParseOptions, PdfDocument, PdfReader};
 use oxidize_pdf::text::plaintext::{PlainTextConfig, PlainTextExtractor};
@@ -12,6 +16,14 @@ use serde::Serialize;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+#[allow(dead_code)] // used only when cargo builds this file as its own example target
+fn main() {
+    eprintln!(
+        "export_common is a shared module, not an example: run t7_export or corpusgen_export"
+    );
+    std::process::exit(2);
+}
 
 #[derive(serde::Deserialize)]
 pub struct Job {
