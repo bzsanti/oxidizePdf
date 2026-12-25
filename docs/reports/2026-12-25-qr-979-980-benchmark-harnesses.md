@@ -161,3 +161,62 @@ verification), 5 (SHA-1 pins), 6 (path containment), 13 (text-residue window),
 - **Agreement (supporting evidence, not proof)**: both reviewers independently flagged per-page error divergence (1), build-order inversion (4), and duplication debt (16-19).
 - **Kept visible unresolved**: findings 2/5/6 (integrity hardening before these gates actually release-gate), 7 (contract drift), 14/15 (CI/CHANGELOG/index wiring). No claim that anything outside these two PRs is current; omnidocbench_gate.py (815 l) was only read for convention evidence.
 - Tree state after QR: on `bench/issue-948-t7-harness` @ `c7df2eff`, clean; probe dirs remain under `oxidize-pdf-core/target/` (gitignored, disposable); `git checkout` was used twice (to #979 tip and back) to feed Kripteia real files — declared deviation, tree was clean throughout.
+
+## Fix status (applied 2026-12-25, maintainer order "corrige todos los hallazgos")
+
+All 35 findings (34 listed + the AC5-floor asymmetry from the
+maintainability report, added here as 35) fixed across two commits:
+`451e1f52` (bench/issue-948-t7-harness) and `90bbf5b7`
+(bench/issue-948-corpusgen-scoring). The five shared files
+(`edit_metrics.py`, `edit_metrics_test.py`, `gate_common.py`,
+`gate_common_test.py`, `examples/export_common.rs`) are byte-identical
+across both branches (verified), so merges cannot conflict on them.
+
+| # | Fix | Where |
+| --- | --- | --- |
+| 1 | `page_errors`+`page_count` recorded (data, not dropped); claim corrected | export_common.rs (both) |
+| 2 | Bidirectional manifest check (unpinned disk file aborts); test added | t7_gate + tests |
+| 3 | Exporter envelope schema asserted | gate_common |
+| 4 | Single release-first order; binary SHA-256 in both `summary.json` + README provenance | gate_common; records re-sealed |
+| 5 | sha256 primary pin on all 714 cuad entries (blob kept informational); `download.sh --verify` and `t7_enterprise` (21/21) pass | cuad manifest + verifier |
+| 6 | Absolute/`..` manifest keys rejected + resolve-containment; tests | t7_gate |
+| 7 | Design doc now matches code: outputs, digest formula, verifier ownership, population rule, per-category recall implemented, no per-category F1 claimed | design doc |
+| 8 | `population_breakdown {510/510/200/196}` published by the gate; `has_txt` dropped; masters direct-indexed | t7_gate + record |
+| 9 | `controls.skipped` per doc + summary count; zero-credit docs never silently pass; test asserts semantics | t7_gate + tests |
+| 10 | Discovery fail-closed: manifest-without-artifact and artifact-without-manifest abort; 2 tests | corpusgen_gate |
+| 11 | Stream alive-check: adjacent-swap on a perfect match must move; inversion-repair accepted as data; 2 tests | corpusgen_gate |
+| 12 | `verify_seal` raises structured ValueErrors only | corpusgen_gate |
+| 13 | `finally`-cleanup in the shared runner (crash window closed); env override validated | gate_common |
+| 14 | `.github/workflows/benchmark-gates.yml` runs the whole `tools/benchmarks` suite set per PR (identical file on both branches) | both |
+| 15 | CHANGELOG entries (one per PR) + `tools/benchmarks/README.md` index updated on both branches | both |
+| 16 | Inline metric copies deleted: corpusgen imports `edit_metrics` (-55 duplicated lines) | corpusgen_gate |
+| 17 | Fold is an explicit call-site axis (`FOLD_TYPOGRAPHY` per gate, recorded in both summaries; README states the cross-record divergence) | both gates |
+| 18 | One `pages_digest` lineage for both gates; formula + literal pin in `gate_common_test` | both |
+| 19 | `PROFILE_KEYS` single home (python); exporter profiles defined once (Rust) | both |
+| 20 | `run_gate()`/`score()` docstringned, distinct names, uniform args | both |
+| 21 | `dictexport` gone; one `dict(export["results"])` | corpusgen_gate |
+| 22 | Keyed dicts; `fully_covered_clauses` vs `covered_tokens` documented | t7_gate |
+| 23 | `sys.path` mutation replaced by sibling importlib loader | both gates |
+| 24 | Documented test command fixed (`unittest discover` form) | corpusgen docstring |
+| 25 | Implementation-derived expectations replaced by literals (digest pins, `1/3`) | both tests |
+| 26 | Boundary tests added: 2-token clause, unpinned-extra, absolute key, control-skip, order-blind stream, schema mismatch, discovery aborts, blob/sha paths | both suites |
+| 27 | `__future__` annotations, `raise SystemExit`, slim print, compact records aligned across gates | corpusgen_gate |
+| 28 | `export_common.rs` shared; each exporter a thin main (−80 duplicated lines) | both |
+| 29 | MSRV 1.88 static-clean; both examples rebuilt + clippy 0 on this revision | verified |
+| 30 | Handoff count corrected 25→21 | handoff (untracked) |
+| 31 | Percentile method documented (nearest-rank) and published in `summary.json`; 0.977 confirmed | t7 record |
+| 32 | `block_text` preference documented as latent-until-used; note in code | corpusgen_gate |
+| 33 | Struck-through markup removed from test-corpus README (dated prose correction) | tier README |
+| 34 | Style set: clone removed, annotations added, shebang on tests, `normalize_typographic` name, duplicate import gone | both |
+| 35 | corpusgen record publishes its AC5 floors (C1/C2 mean content ≤ 0.005; C3 recovery ≥ 7/9 and ≤ 0.01; controls structural; no-zero-for-unscored restated) | corpusgen README |
+
+Re-sealed evidence after the fixes: corpusgen gate reproduced every headline
+of its prior seal (19 cells, content 0.0 on all 29 scored pairs, streams
+unchanged); t7 gate reproduced 0.9956591517687504 / 0.9994916128535665 /
+0.9975717014469786-digit-identical values plus new structural fields. Full
+suites: 104 OK (`unittest discover -s tools/benchmarks`, #979 tree), 22 OK
+(`t7_gate_test`, #980 tree), `t7_enterprise` 21/21 with corpora on disk,
+fmt CI + clippy clean, SHA256SUMS re-verified on both records. The two
+previously pending QR verifications (full 196-doc re-run; clippy on the
+examples) are closed. Review remains separate from acceptance: the PRs are
+still unmerged pending maintainer order.
