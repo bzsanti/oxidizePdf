@@ -1,0 +1,37 @@
+name: Benchmark gate unit tests
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      # Pure-unit suites (stdlib only, no cargo, no corpora). Each suite runs
+      # only when present on this ref (discover exits 5 on no match), so the
+      # identical workflow serves every branch of the gate family unchanged.
+      # The cargo-dependent gate tests stay in their own workflows.
+      - name: Gate unit suites (present ones)
+        run: |
+          set -e
+          for suite in edit_metrics_test gate_common_test corpusgen_gate_test t7_gate_test; do
+            if [ -f "tools/benchmarks/$suite.py" ]; then
+              echo "::group::$suite"
+              python3 -m unittest discover -s tools/benchmarks -p "$suite.py" -t tools/benchmarks
+              echo "::endgroup::"
+            else
+              echo "$suite not present on this ref; skipping"
+            fi
+          done

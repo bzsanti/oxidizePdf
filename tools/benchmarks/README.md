@@ -92,11 +92,15 @@ The benchmarks generate JSON files with detailed results:
 ## 🧪 Extraction quality gates (#947)
 
 - `omnidocbench_gate.py` exports/evaluates/summarizes the pinned OmniDocBench v1.0
-  extraction run; sealed outputs live in `docs/benchmarks/extraction-<version>/`.
-- `non_regression_gate.py` (`non_regression_gate_test.py`) checks a full run against
+  extraction run; sealed outputs live in `docs/benchmarks/extraction-<version>/`.- `non_regression_gate.py` (`non_regression_gate_test.py`) checks a full run against
   `docs/benchmarks/extraction-non-regression.json` — the release baseline of #947 AC4
   (gated: text global/EN/ZH and reading order; fail at +0.01 above baseline, warn at
   +0.003). CI runs it per release tag via `.github/workflows/extraction-non-regression.yml`.
+- `t7_gate.py` (`t7_gate_test.py`) grades the T7 enterprise CUAD native-PDF
+  clause-coverage baseline (#948 AC3/AC4), sharing pure metrics through
+  `edit_metrics.py` and the exporter handshake through `gate_common.py`
+  (`edit_metrics_test.py`, `gate_common_test.py`); sealed outputs live in
+  `docs/benchmarks/t7-enterprise-2026-12/`.
 
 ## 🎖️ Philosophy
 

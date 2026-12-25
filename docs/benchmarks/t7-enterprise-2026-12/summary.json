@@ -1,0 +1,695 @@
+{
+  "schema": "oxidize-pdf-t7-gate/v1",
+  "population": 196,
+  "population_breakdown": {
+    "gold_docs": 510,
+    "pdf_docs": 510,
+    "master_docs": 200,
+    "scored": 196
+  },
+  "manifest_files_verified": 711,
+  "exporter_binary_sha256": "9024755a26933604c1861dc782c4958e2c688b53ebd6c982eb42b776d58149e2",
+  "percentile_method": "nearest-rank (ceil(q*n)-1)",
+  "strict": {
+    "docs_scored": 196,
+    "docs_unscored": 0,
+    "controls_skipped": 0,
+    "micro_coverage": 0.9956591517687504,
+    "micro_precision_proxy": 0.9994916128535665,
+    "micro_f1": 0.9975717014469784,
+    "coverage_p10": 0.9774330042313117,
+    "coverage_p50": 0.9977876106194691,
+    "coverage_p90": 1.0,
+    "categories": {
+      "Affiliate License-Licensee": {
+        "fully_covered_clauses": 42,
+        "clauses": 46,
+        "docs": 23,
+        "covered_tokens": 4245,
+        "gold_tokens": 4249,
+        "recall": 0.9990586020240056
+      },
+      "Affiliate License-Licensor": {
+        "fully_covered_clauses": 13,
+        "clauses": 14,
+        "docs": 8,
+        "covered_tokens": 1713,
+        "gold_tokens": 1714,
+        "recall": 0.9994165694282381
+      },
+      "Agreement Date": {
+        "fully_covered_clauses": 146,
+        "clauses": 181,
+        "docs": 179,
+        "covered_tokens": 604,
+        "gold_tokens": 676,
+        "recall": 0.893491124260355
+      },
+      "Anti-Assignment": {
+        "fully_covered_clauses": 240,
+        "clauses": 245,
+        "docs": 144,
+        "covered_tokens": 11534,
+        "gold_tokens": 11553,
+        "recall": 0.9983554055223751
+      },
+      "Audit Rights": {
+        "fully_covered_clauses": 266,
+        "clauses": 286,
+        "docs": 85,
+        "covered_tokens": 13896,
+        "gold_tokens": 13946,
+        "recall": 0.9964147425785171
+      },
+      "Cap On Liability": {
+        "fully_covered_clauses": 252,
+        "clauses": 259,
+        "docs": 105,
+        "covered_tokens": 15796,
+        "gold_tokens": 15827,
+        "recall": 0.9980413217918747
+      },
+      "Change Of Control": {
+        "fully_covered_clauses": 91,
+        "clauses": 94,
+        "docs": 48,
+        "covered_tokens": 5921,
+        "gold_tokens": 5924,
+        "recall": 0.99949358541526
+      },
+      "Competitive Restriction Exception": {
+        "fully_covered_clauses": 48,
+        "clauses": 53,
+        "docs": 30,
+        "covered_tokens": 3989,
+        "gold_tokens": 3994,
+        "recall": 0.9987481221832749
+      },
+      "Covenant Not To Sue": {
+        "fully_covered_clauses": 63,
+        "clauses": 65,
+        "docs": 39,
+        "covered_tokens": 4020,
+        "gold_tokens": 4022,
+        "recall": 0.9995027349577325
+      },
+      "Document Name": {
+        "fully_covered_clauses": 194,
+        "clauses": 200,
+        "docs": 196,
+        "covered_tokens": 694,
+        "gold_tokens": 702,
+        "recall": 0.9886039886039886
+      },
+      "Effective Date": {
+        "fully_covered_clauses": 144,
+        "clauses": 169,
+        "docs": 149,
+        "covered_tokens": 1933,
+        "gold_tokens": 1982,
+        "recall": 0.9752774974772956
+      },
+      "Exclusivity": {
+        "fully_covered_clauses": 135,
+        "clauses": 146,
+        "docs": 65,
+        "covered_tokens": 9135,
+        "gold_tokens": 9205,
+        "recall": 0.9923954372623575
+      },
+      "Expiration Date": {
+        "fully_covered_clauses": 171,
+        "clauses": 181,
+        "docs": 162,
+        "covered_tokens": 7108,
+        "gold_tokens": 7129,
+        "recall": 0.9970542853135083
+      },
+      "Governing Law": {
+        "fully_covered_clauses": 176,
+        "clauses": 180,
+        "docs": 170,
+        "covered_tokens": 6375,
+        "gold_tokens": 6379,
+        "recall": 0.9993729424674714
+      },
+      "Insurance": {
+        "fully_covered_clauses": 254,
+        "clauses": 265,
+        "docs": 67,
+        "covered_tokens": 12358,
+        "gold_tokens": 12413,
+        "recall": 0.995569161363087
+      },
+      "Ip Ownership Assignment": {
+        "fully_covered_clauses": 127,
+        "clauses": 132,
+        "docs": 50,
+        "covered_tokens": 8441,
+        "gold_tokens": 8446,
+        "recall": 0.9994080037887757
+      },
+      "Irrevocable Or Perpetual License": {
+        "fully_covered_clauses": 57,
+        "clauses": 58,
+        "docs": 27,
+        "covered_tokens": 5899,
+        "gold_tokens": 5900,
+        "recall": 0.9998305084745762
+      },
+      "Joint Ip Ownership": {
+        "fully_covered_clauses": 29,
+        "clauses": 30,
+        "docs": 13,
+        "covered_tokens": 2069,
+        "gold_tokens": 2070,
+        "recall": 0.9995169082125603
+      },
+      "License Grant": {
+        "fully_covered_clauses": 280,
+        "clauses": 287,
+        "docs": 99,
+        "covered_tokens": 18828,
+        "gold_tokens": 18856,
+        "recall": 0.9985150615188799
+      },
+      "Liquidated Damages": {
+        "fully_covered_clauses": 39,
+        "clauses": 40,
+        "docs": 21,
+        "covered_tokens": 2275,
+        "gold_tokens": 2276,
+        "recall": 0.9995606326889279
+      },
+      "Minimum Commitment": {
+        "fully_covered_clauses": 142,
+        "clauses": 148,
+        "docs": 58,
+        "covered_tokens": 7933,
+        "gold_tokens": 7961,
+        "recall": 0.996482853912825
+      },
+      "Most Favored Nation": {
+        "fully_covered_clauses": 15,
+        "clauses": 16,
+        "docs": 11,
+        "covered_tokens": 1247,
+        "gold_tokens": 1248,
+        "recall": 0.999198717948718
+      },
+      "No-Solicit Of Customers": {
+        "fully_covered_clauses": 22,
+        "clauses": 24,
+        "docs": 15,
+        "covered_tokens": 1028,
+        "gold_tokens": 1030,
+        "recall": 0.9980582524271845
+      },
+      "No-Solicit Of Employees": {
+        "fully_covered_clauses": 40,
+        "clauses": 41,
+        "docs": 26,
+        "covered_tokens": 2495,
+        "gold_tokens": 2496,
+        "recall": 0.9995993589743589
+      },
+      "Non-Compete": {
+        "fully_covered_clauses": 99,
+        "clauses": 102,
+        "docs": 45,
+        "covered_tokens": 7203,
+        "gold_tokens": 7241,
+        "recall": 0.9947521060626985
+      },
+      "Non-Disparagement": {
+        "fully_covered_clauses": 13,
+        "clauses": 14,
+        "docs": 9,
+        "covered_tokens": 1171,
+        "gold_tokens": 1172,
+        "recall": 0.9991467576791809
+      },
+      "Non-Transferable License": {
+        "fully_covered_clauses": 107,
+        "clauses": 112,
+        "docs": 51,
+        "covered_tokens": 7370,
+        "gold_tokens": 7419,
+        "recall": 0.9933953362986926
+      },
+      "Notice Period To Terminate Renewal": {
+        "fully_covered_clauses": 49,
+        "clauses": 51,
+        "docs": 49,
+        "covered_tokens": 2583,
+        "gold_tokens": 2591,
+        "recall": 0.996912389038981
+      },
+      "Parties": {
+        "fully_covered_clauses": 792,
+        "clauses": 948,
+        "docs": 196,
+        "covered_tokens": 3024,
+        "gold_tokens": 3309,
+        "recall": 0.9138712601994561
+      },
+      "Post-Termination Services": {
+        "fully_covered_clauses": 190,
+        "clauses": 196,
+        "docs": 73,
+        "covered_tokens": 14344,
+        "gold_tokens": 14350,
+        "recall": 0.999581881533101
+      },
+      "Price Restrictions": {
+        "fully_covered_clauses": 14,
+        "clauses": 15,
+        "docs": 6,
+        "covered_tokens": 1010,
+        "gold_tokens": 1011,
+        "recall": 0.9990108803165183
+      },
+      "Renewal Term": {
+        "fully_covered_clauses": 75,
+        "clauses": 79,
+        "docs": 69,
+        "covered_tokens": 3532,
+        "gold_tokens": 3536,
+        "recall": 0.998868778280543
+      },
+      "Revenue/Profit Sharing": {
+        "fully_covered_clauses": 101,
+        "clauses": 111,
+        "docs": 54,
+        "covered_tokens": 5992,
+        "gold_tokens": 6048,
+        "recall": 0.9907407407407407
+      },
+      "Rofr/Rofo/Rofn": {
+        "fully_covered_clauses": 140,
+        "clauses": 142,
+        "docs": 28,
+        "covered_tokens": 9238,
+        "gold_tokens": 9240,
+        "recall": 0.9997835497835498
+      },
+      "Source Code Escrow": {
+        "fully_covered_clauses": 31,
+        "clauses": 31,
+        "docs": 7,
+        "covered_tokens": 1516,
+        "gold_tokens": 1516,
+        "recall": 1.0
+      },
+      "Termination For Convenience": {
+        "fully_covered_clauses": 103,
+        "clauses": 105,
+        "docs": 77,
+        "covered_tokens": 3482,
+        "gold_tokens": 3506,
+        "recall": 0.9931545921277809
+      },
+      "Third Party Beneficiary": {
+        "fully_covered_clauses": 10,
+        "clauses": 10,
+        "docs": 10,
+        "covered_tokens": 383,
+        "gold_tokens": 383,
+        "recall": 1.0
+      },
+      "Uncapped Liability": {
+        "fully_covered_clauses": 64,
+        "clauses": 67,
+        "docs": 44,
+        "covered_tokens": 4733,
+        "gold_tokens": 4760,
+        "recall": 0.994327731092437
+      },
+      "Unlimited/All-You-Can-Eat-License": {
+        "fully_covered_clauses": 6,
+        "clauses": 6,
+        "docs": 5,
+        "covered_tokens": 344,
+        "gold_tokens": 344,
+        "recall": 1.0
+      },
+      "Volume Restriction": {
+        "fully_covered_clauses": 56,
+        "clauses": 60,
+        "docs": 29,
+        "covered_tokens": 2526,
+        "gold_tokens": 2530,
+        "recall": 0.9984189723320158
+      },
+      "Warranty Duration": {
+        "fully_covered_clauses": 92,
+        "clauses": 96,
+        "docs": 39,
+        "covered_tokens": 4731,
+        "gold_tokens": 4735,
+        "recall": 0.999155227032735
+      }
+    }
+  },
+  "recovery": {
+    "docs_scored": 196,
+    "docs_unscored": 0,
+    "controls_skipped": 0,
+    "micro_coverage": 0.9956591517687504,
+    "micro_precision_proxy": 0.9994916128535665,
+    "micro_f1": 0.9975717014469784,
+    "coverage_p10": 0.9774330042313117,
+    "coverage_p50": 0.9977876106194691,
+    "coverage_p90": 1.0,
+    "categories": {
+      "Affiliate License-Licensee": {
+        "fully_covered_clauses": 42,
+        "clauses": 46,
+        "docs": 23,
+        "covered_tokens": 4245,
+        "gold_tokens": 4249,
+        "recall": 0.9990586020240056
+      },
+      "Affiliate License-Licensor": {
+        "fully_covered_clauses": 13,
+        "clauses": 14,
+        "docs": 8,
+        "covered_tokens": 1713,
+        "gold_tokens": 1714,
+        "recall": 0.9994165694282381
+      },
+      "Agreement Date": {
+        "fully_covered_clauses": 146,
+        "clauses": 181,
+        "docs": 179,
+        "covered_tokens": 604,
+        "gold_tokens": 676,
+        "recall": 0.893491124260355
+      },
+      "Anti-Assignment": {
+        "fully_covered_clauses": 240,
+        "clauses": 245,
+        "docs": 144,
+        "covered_tokens": 11534,
+        "gold_tokens": 11553,
+        "recall": 0.9983554055223751
+      },
+      "Audit Rights": {
+        "fully_covered_clauses": 266,
+        "clauses": 286,
+        "docs": 85,
+        "covered_tokens": 13896,
+        "gold_tokens": 13946,
+        "recall": 0.9964147425785171
+      },
+      "Cap On Liability": {
+        "fully_covered_clauses": 252,
+        "clauses": 259,
+        "docs": 105,
+        "covered_tokens": 15796,
+        "gold_tokens": 15827,
+        "recall": 0.9980413217918747
+      },
+      "Change Of Control": {
+        "fully_covered_clauses": 91,
+        "clauses": 94,
+        "docs": 48,
+        "covered_tokens": 5921,
+        "gold_tokens": 5924,
+        "recall": 0.99949358541526
+      },
+      "Competitive Restriction Exception": {
+        "fully_covered_clauses": 48,
+        "clauses": 53,
+        "docs": 30,
+        "covered_tokens": 3989,
+        "gold_tokens": 3994,
+        "recall": 0.9987481221832749
+      },
+      "Covenant Not To Sue": {
+        "fully_covered_clauses": 63,
+        "clauses": 65,
+        "docs": 39,
+        "covered_tokens": 4020,
+        "gold_tokens": 4022,
+        "recall": 0.9995027349577325
+      },
+      "Document Name": {
+        "fully_covered_clauses": 194,
+        "clauses": 200,
+        "docs": 196,
+        "covered_tokens": 694,
+        "gold_tokens": 702,
+        "recall": 0.9886039886039886
+      },
+      "Effective Date": {
+        "fully_covered_clauses": 144,
+        "clauses": 169,
+        "docs": 149,
+        "covered_tokens": 1933,
+        "gold_tokens": 1982,
+        "recall": 0.9752774974772956
+      },
+      "Exclusivity": {
+        "fully_covered_clauses": 135,
+        "clauses": 146,
+        "docs": 65,
+        "covered_tokens": 9135,
+        "gold_tokens": 9205,
+        "recall": 0.9923954372623575
+      },
+      "Expiration Date": {
+        "fully_covered_clauses": 171,
+        "clauses": 181,
+        "docs": 162,
+        "covered_tokens": 7108,
+        "gold_tokens": 7129,
+        "recall": 0.9970542853135083
+      },
+      "Governing Law": {
+        "fully_covered_clauses": 176,
+        "clauses": 180,
+        "docs": 170,
+        "covered_tokens": 6375,
+        "gold_tokens": 6379,
+        "recall": 0.9993729424674714
+      },
+      "Insurance": {
+        "fully_covered_clauses": 254,
+        "clauses": 265,
+        "docs": 67,
+        "covered_tokens": 12358,
+        "gold_tokens": 12413,
+        "recall": 0.995569161363087
+      },
+      "Ip Ownership Assignment": {
+        "fully_covered_clauses": 127,
+        "clauses": 132,
+        "docs": 50,
+        "covered_tokens": 8441,
+        "gold_tokens": 8446,
+        "recall": 0.9994080037887757
+      },
+      "Irrevocable Or Perpetual License": {
+        "fully_covered_clauses": 57,
+        "clauses": 58,
+        "docs": 27,
+        "covered_tokens": 5899,
+        "gold_tokens": 5900,
+        "recall": 0.9998305084745762
+      },
+      "Joint Ip Ownership": {
+        "fully_covered_clauses": 29,
+        "clauses": 30,
+        "docs": 13,
+        "covered_tokens": 2069,
+        "gold_tokens": 2070,
+        "recall": 0.9995169082125603
+      },
+      "License Grant": {
+        "fully_covered_clauses": 280,
+        "clauses": 287,
+        "docs": 99,
+        "covered_tokens": 18828,
+        "gold_tokens": 18856,
+        "recall": 0.9985150615188799
+      },
+      "Liquidated Damages": {
+        "fully_covered_clauses": 39,
+        "clauses": 40,
+        "docs": 21,
+        "covered_tokens": 2275,
+        "gold_tokens": 2276,
+        "recall": 0.9995606326889279
+      },
+      "Minimum Commitment": {
+        "fully_covered_clauses": 142,
+        "clauses": 148,
+        "docs": 58,
+        "covered_tokens": 7933,
+        "gold_tokens": 7961,
+        "recall": 0.996482853912825
+      },
+      "Most Favored Nation": {
+        "fully_covered_clauses": 15,
+        "clauses": 16,
+        "docs": 11,
+        "covered_tokens": 1247,
+        "gold_tokens": 1248,
+        "recall": 0.999198717948718
+      },
+      "No-Solicit Of Customers": {
+        "fully_covered_clauses": 22,
+        "clauses": 24,
+        "docs": 15,
+        "covered_tokens": 1028,
+        "gold_tokens": 1030,
+        "recall": 0.9980582524271845
+      },
+      "No-Solicit Of Employees": {
+        "fully_covered_clauses": 40,
+        "clauses": 41,
+        "docs": 26,
+        "covered_tokens": 2495,
+        "gold_tokens": 2496,
+        "recall": 0.9995993589743589
+      },
+      "Non-Compete": {
+        "fully_covered_clauses": 99,
+        "clauses": 102,
+        "docs": 45,
+        "covered_tokens": 7203,
+        "gold_tokens": 7241,
+        "recall": 0.9947521060626985
+      },
+      "Non-Disparagement": {
+        "fully_covered_clauses": 13,
+        "clauses": 14,
+        "docs": 9,
+        "covered_tokens": 1171,
+        "gold_tokens": 1172,
+        "recall": 0.9991467576791809
+      },
+      "Non-Transferable License": {
+        "fully_covered_clauses": 107,
+        "clauses": 112,
+        "docs": 51,
+        "covered_tokens": 7370,
+        "gold_tokens": 7419,
+        "recall": 0.9933953362986926
+      },
+      "Notice Period To Terminate Renewal": {
+        "fully_covered_clauses": 49,
+        "clauses": 51,
+        "docs": 49,
+        "covered_tokens": 2583,
+        "gold_tokens": 2591,
+        "recall": 0.996912389038981
+      },
+      "Parties": {
+        "fully_covered_clauses": 792,
+        "clauses": 948,
+        "docs": 196,
+        "covered_tokens": 3024,
+        "gold_tokens": 3309,
+        "recall": 0.9138712601994561
+      },
+      "Post-Termination Services": {
+        "fully_covered_clauses": 190,
+        "clauses": 196,
+        "docs": 73,
+        "covered_tokens": 14344,
+        "gold_tokens": 14350,
+        "recall": 0.999581881533101
+      },
+      "Price Restrictions": {
+        "fully_covered_clauses": 14,
+        "clauses": 15,
+        "docs": 6,
+        "covered_tokens": 1010,
+        "gold_tokens": 1011,
+        "recall": 0.9990108803165183
+      },
+      "Renewal Term": {
+        "fully_covered_clauses": 75,
+        "clauses": 79,
+        "docs": 69,
+        "covered_tokens": 3532,
+        "gold_tokens": 3536,
+        "recall": 0.998868778280543
+      },
+      "Revenue/Profit Sharing": {
+        "fully_covered_clauses": 101,
+        "clauses": 111,
+        "docs": 54,
+        "covered_tokens": 5992,
+        "gold_tokens": 6048,
+        "recall": 0.9907407407407407
+      },
+      "Rofr/Rofo/Rofn": {
+        "fully_covered_clauses": 140,
+        "clauses": 142,
+        "docs": 28,
+        "covered_tokens": 9238,
+        "gold_tokens": 9240,
+        "recall": 0.9997835497835498
+      },
+      "Source Code Escrow": {
+        "fully_covered_clauses": 31,
+        "clauses": 31,
+        "docs": 7,
+        "covered_tokens": 1516,
+        "gold_tokens": 1516,
+        "recall": 1.0
+      },
+      "Termination For Convenience": {
+        "fully_covered_clauses": 103,
+        "clauses": 105,
+        "docs": 77,
+        "covered_tokens": 3482,
+        "gold_tokens": 3506,
+        "recall": 0.9931545921277809
+      },
+      "Third Party Beneficiary": {
+        "fully_covered_clauses": 10,
+        "clauses": 10,
+        "docs": 10,
+        "covered_tokens": 383,
+        "gold_tokens": 383,
+        "recall": 1.0
+      },
+      "Uncapped Liability": {
+        "fully_covered_clauses": 64,
+        "clauses": 67,
+        "docs": 44,
+        "covered_tokens": 4733,
+        "gold_tokens": 4760,
+        "recall": 0.994327731092437
+      },
+      "Unlimited/All-You-Can-Eat-License": {
+        "fully_covered_clauses": 6,
+        "clauses": 6,
+        "docs": 5,
+        "covered_tokens": 344,
+        "gold_tokens": 344,
+        "recall": 1.0
+      },
+      "Volume Restriction": {
+        "fully_covered_clauses": 56,
+        "clauses": 60,
+        "docs": 29,
+        "covered_tokens": 2526,
+        "gold_tokens": 2530,
+        "recall": 0.9984189723320158
+      },
+      "Warranty Duration": {
+        "fully_covered_clauses": 92,
+        "clauses": 96,
+        "docs": 39,
+        "covered_tokens": 4731,
+        "gold_tokens": 4735,
+        "recall": 0.999155227032735
+      }
+    }
+  }
+}
