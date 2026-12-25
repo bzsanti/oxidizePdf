@@ -26,6 +26,14 @@ use super::codestream::{
     Progression, Rect, TileParams, TilePart,
 };
 
+/// One codeword segment: its byte slice and the coding passes it covers
+/// (D.8/D.9 boundaries - a segment ends at an arithmetic-coder termination).
+#[derive(Debug, Clone)]
+pub(crate) struct Segment<'a> {
+    pub passes: u32,
+    pub data: &'a [u8],
+}
+
 /// A code-block's contribution to one packet.
 #[derive(Debug, Clone)]
 pub(crate) struct Contribution<'a> {
@@ -38,8 +46,11 @@ pub(crate) struct Contribution<'a> {
     pub cw: u64,
     /// Coding passes this packet adds to the code-block.
     pub passes: u32,
+    /// B.10.5 zero bit-plane tag-tree value, present only in the packet
+    /// that first includes the code-block (opj: `numbps = Mb + 1 - i`).
+    pub zero_planes: Option<u32>,
     /// Codeword segments in order: one unless TERM/LAZY split them.
-    pub segments: Vec<&'a [u8]>,
+    pub segments: Vec<Segment<'a>>,
 }
 
 /// One packet of the progression walk.
@@ -61,6 +72,9 @@ struct CblkState {
     /// an empty vec means "never included" (tag trees apply).
     segs: Vec<(u32, u32)>,
     numlenbits: u32,
+    /// B.10.5 zero bit-planes tag-tree value, set in the packet that first
+    /// includes the code-block (opj: `numbps = Mb + 1 - zero_planes`).
+    zero_planes: Option<u32>,
 }
 
 /// Per (band, precinct) state: the two tag trees plus code-block states.
@@ -578,7 +592,7 @@ fn read_packet<'a>(
 
     let cblksty = params.coding[component].cblksty;
     // (band, codeblock, passes, [segment lengths]) triples in B.9 order.
-    let mut recorded: Vec<(usize, u64, u32, Vec<u32>)> = Vec::new();
+    let mut recorded: Vec<(usize, u64, u32, Vec<(u32, u32)>, Option<u32>)> = Vec::new();
 
     for bi in 0..geom.bands.len() {
         let grid = &geom.bands[bi].grid;
@@ -638,7 +652,9 @@ fn read_packet<'a>(
                         });
                     }
                 }
-                states[bi][k].as_mut().expect("ensure_state").cblks[cblkno].numlenbits = 3;
+                let st = states[bi][k].as_mut().expect("ensure_state");
+                st.cblks[cblkno].numlenbits = 3;
+                st.cblks[cblkno].zero_planes = Some(i.unsigned_abs());
             }
             let passes = read_passes(&mut bio)?;
             let inc = read_increment(&mut bio)?;
@@ -655,7 +671,7 @@ fn read_packet<'a>(
                 });
             }
             let mut n = passes;
-            let mut lens: Vec<u32> = Vec::new();
+            let mut lens: Vec<(u32, u32)> = Vec::new();
             while n > 0 {
                 // Copy the last-segment state before mutating (B.10.7.2
                 // filling: continue the open segment or start a new one).
@@ -685,10 +701,10 @@ fn read_packet<'a>(
                 }
                 let len = bio.read(bits)?;
                 cb.segs.last_mut().expect("non-empty").0 += take;
-                lens.push(len);
+                lens.push((take, len));
                 n -= take;
             }
-            recorded.push((bi, cblkno as u64, passes, lens));
+            recorded.push((bi, cblkno as u64, passes, lens, cb.zero_planes));
         }
     }
 
@@ -699,9 +715,9 @@ fn read_packet<'a>(
     // Slice the packet body: segments follow the header contiguously in the
     // recorded order (B.9).
     let mut contributions = Vec::with_capacity(recorded.len());
-    for (bi, cblkno, passes, lens) in recorded {
+    for (bi, cblkno, passes, lens, zero_planes) in recorded {
         let mut segments = Vec::with_capacity(lens.len());
-        for len in lens {
+        for (take, len) in lens {
             let len = usize::try_from(len).unwrap_or(usize::MAX);
             let stop = cursor.checked_add(len).ok_or(JpxError::Truncated {
                 at: tp.data_start + *cursor,
@@ -711,7 +727,10 @@ fn read_packet<'a>(
                 at: tp.data_start + *cursor,
                 what: "packet body",
             })?;
-            segments.push(slice);
+            segments.push(Segment {
+                passes: take,
+                data: slice,
+            });
             *cursor = stop;
         }
         contributions.push(Contribution {
@@ -719,6 +738,7 @@ fn read_packet<'a>(
             codeblock: cblkno,
             cw: geom.bands[bi].grid[precinct as usize].0,
             passes,
+            zero_planes,
             segments,
         });
     }
@@ -798,6 +818,7 @@ fn ensure_state(
                 .map(|_| CblkState {
                     segs: Vec::new(),
                     numlenbits: 3,
+                    zero_planes: None,
                 })
                 .collect(),
         });
@@ -812,6 +833,7 @@ fn ensure_state(
         for c in &mut st.cblks {
             c.segs.clear();
             c.numlenbits = 3;
+            c.zero_planes = None;
         }
     }
     Ok(())
@@ -877,7 +899,7 @@ mod tests {
         let c = &p.contributions[0];
         assert_eq!((c.band, c.codeblock, c.cw, c.passes), (0, 0, 1, 2));
         assert_eq!(c.segments.len(), 1);
-        assert_eq!(c.segments[0], &body[..]);
+        assert_eq!(c.segments[0].data, &body[..]);
     }
 
     #[test]
@@ -891,8 +913,8 @@ mod tests {
         let c = &packets[0].contributions[0];
         assert_eq!(c.passes, 2);
         assert_eq!(c.segments.len(), 2, "TERM terminates every pass");
-        assert_eq!(c.segments[0], &body[..3]);
-        assert_eq!(c.segments[1], &body[3..]);
+        assert_eq!(c.segments[0].data, &body[..3]);
+        assert_eq!(c.segments[1].data, &body[3..]);
     }
 
     #[test]
@@ -918,7 +940,7 @@ mod tests {
         let cs = codestream::parse(&b).expect("header must parse");
         let packets = parse_packets(&cs, &cs.tile_parts[0], &b).expect("SOP packet must parse");
         assert_eq!(packets.len(), 1);
-        assert_eq!(packets[0].contributions[0].segments[0], &body[..]);
+        assert_eq!(packets[0].contributions[0].segments[0].data, &body[..]);
     }
 
     #[test]
