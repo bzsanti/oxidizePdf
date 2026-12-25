@@ -160,5 +160,90 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(strict["pages_sha256"], [gate.sha256_bytes(b"secret")])
 
 
+class SensitivityControlTest(unittest.TestCase):
+    def test_controls_positive_on_real_pair(self):
+        controls = gate.metric_sensitivity_controls("alpha beta gamma", "gamma alpha beta")
+        self.assertGreater(controls["drop_token"], 0.0)
+        self.assertGreater(controls["corrupt_char"], 0.0)
+
+    def test_empty_extraction_has_no_mutable_token(self):
+        self.assertIsNone(gate.metric_sensitivity_controls("alpha", ""))
+
+    def test_dead_metric_raises(self):
+        original = gate.content_edit_distance
+        gate.content_edit_distance = lambda a, b: 0.0  # broken comparison
+        try:
+            with self.assertRaises(ValueError):
+                gate.metric_sensitivity_controls("alpha beta", "alpha beta")
+        finally:
+            gate.content_edit_distance = original
+
+
+class ScoreGuardsTest(unittest.TestCase):
+    def _run_root(self, root, pagespec):
+        cell_dir = root / "p0" / "text-page"
+        cell_dir.mkdir(parents=True)
+        artifact = b"%PDF-1.4 x"
+        pagespec_bytes = json.dumps(pagespec).encode()
+        (root / "p0" / "pagespec.json").write_bytes(pagespec_bytes)
+        (cell_dir / "document.pdf").write_bytes(artifact)
+        (cell_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "schema": gate.MANIFEST_SCHEMA,
+                    "claim": "C1",
+                    "producer": {"tool": "t", "version": "1"},
+                    "source": {"sha256": gate.sha256_bytes(pagespec_bytes)},
+                    "outputs": [
+                        {"path": "document.pdf", "sha256": gate.sha256_bytes(artifact), "size": len(artifact)}
+                    ],
+                }
+            )
+        )
+
+    def _score_with_export(self, pagespec, pages):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "run"
+            root.mkdir()
+            self._run_root(root, pagespec)
+            original = gate.run_exporter
+            gate.run_exporter = lambda repo, cells, work: {
+                "results": [
+                    [
+                        "p0/text-page",
+                        {
+                            "strict": {"ok": True, "pages": pages, "error": None},
+                            "recovery": {"ok": True, "pages": pages, "error": None},
+                        },
+                    ]
+                ]
+            }
+            try:
+                report = gate.score(root, root, root / "_work")
+            finally:
+                gate.run_exporter = original
+            return report["cells"][0]
+
+    def test_cell_without_expected_text_is_unscored_not_zero(self):
+        row = self._score_with_export(
+            {"blocks": [{"order": 1, "kind": "figure", "text": ""}]}, ["anything"]
+        )
+        self.assertEqual(row["gt_chars"], 0)
+        profile = row["profiles"]["strict"]
+        self.assertTrue(profile["ok"])
+        self.assertIsNone(profile["content_edit_dist"])
+        self.assertIsNone(profile["stream_edit_dist"])
+
+    def test_scored_pair_carries_positive_controls(self):
+        spec = {"blocks": [{"order": 1, "kind": "text", "text": "alpha beta"}]}
+        row = self._score_with_export(spec, ["beta alpha"])
+        profile = row["profiles"]["strict"]
+        self.assertEqual(profile["content_edit_dist"], 0.0)
+        self.assertGreater(profile["controls"]["drop_token"], 0.0)
+        self.assertGreater(profile["controls"]["corrupt_char"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

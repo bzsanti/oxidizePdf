@@ -21,7 +21,7 @@ output. Claims are phrased only against the cells that carry them (C1/C2/C3,
 | Product crate | `oxidize-pdf` 5.10.0 workspace sources at develop tip `02f3dcc2` (post #976/#977/#978; the harness commit adds only the example and gate, no library code) |
 | Toolchain | rustc 1.96.0, Python 3.12.3 (standard library only) |
 | Exporter source | `oxidize-pdf-core/examples/corpusgen_export.rs` sha256 `c0a2366452f99ec9…` |
-| Gate source | `tools/benchmarks/corpusgen_gate.py` (this record ships its SHA-256 in `SHA256SUMS` context; the gate evolves with its tests) |
+| Gate source | `tools/benchmarks/corpusgen_gate.py` sha256 `d3d02666de26d96b…` |
 | Sealed artifacts | every `document.pdf` and `pagespec.json` re-hashed against its `manifest/v1` (`sha256` pin) before scoring; a mismatch aborts the gate |
 | Corpus seal | instrument repo `docs/reports/2026-12-24-multi-producer-validation.md` |
 
@@ -42,6 +42,13 @@ output. Claims are phrased only against the cells that carry them (C1/C2/C3,
 - Secondary metric `stream_edit_dist`: positional, after whitespace folding —
   it additionally charges reading order and line segmentation, so it is a
   conservative upper bound.
+- **Sensitivity controls (mechanical, every scored pair):** the gate mutates
+  the extraction — drop one token, corrupt one character — and requires the
+  content distance to go strictly positive; a mutation scoring 0.0 aborts the
+  whole run as a dead comparison. Recorded per pair in `per-cell.json`
+  (`profiles.*.controls`); the minimum control value in this run is 0.00035.
+  Cells whose ground truth carries no expected text are **unscored, never a
+  vacuous 0.0**.
 - `Edit_dist`: lower is better, 0 is exact. Unscored cells are failures to
   open under that profile (recorded with their explicit error), never zeros.
 
@@ -55,26 +62,42 @@ output. Claims are phrased only against the cells that carry them (C1/C2/C3,
 | C3 recovery, structural defects | 9 | recovery | 7 | 2 | **0.0** | 0.007125538126577268 |
 
 Per cell: `per-cell.json`; exporter record (errors verbatim, page texts as
-SHA-256 only — instrument rule 1 keeps derived content out of git):
-`export-raw.json`.
+SHA-256 only — instrument rule 1 keeps derived content out of git, and the
+gate leaves no full-text working files behind): `export-raw.json`.
 
 Reading: every cell that opened under a profile recovered **100% of the
-expected content** (content distance 0.0 on all scored pairs). Strict mode
-refuses the corrupted containers with explicit errors (`Invalid PDF header`,
-`Invalid xref table`, `Unknown keyword …`) — no partial success. The recovery
-profile rebuilds 7 of the 9 defect cells perfectly; the two `invalid-header`
-cells stay unrecoverable by design: with the first bytes gone the product
-declines rather than guessing a version. The non-zero stream means are reading
-order and line segmentation (pagespec `order` is layout order; extraction
-follows the content stream), not lost content — verified token-set-equal on
-both pages.
+expected content** (content distance 0.0 on all 29 scored pairs, each with
+passing mutation controls). Strict mode refuses the corrupted containers with
+explicit errors (`Invalid PDF header`, `Invalid xref table`, `Unknown
+keyword …`) — no partial success. The recovery profile rebuilds 7 of the 9
+defect cells perfectly; the two `invalid-header` cells stay unrecoverable by
+design: with the first bytes gone the product declines rather than guessing a
+version. The non-zero stream means are reading order and line segmentation
+(pagespec `order` is layout order; extraction follows the content stream), not
+lost content — verified token-set-equal on both pages.
+
+## What the 0.0 does and does not establish
+
+It establishes: seal → export → score works end to end, and the product loses
+**zero tokens** on well-formed synthetic PDFs, including CID-font Chinese
+(p0) and a mixed table/figure page (p138), and recovers full content through
+the tolerant parser on corrupted containers (xref-corrupt, truncated,
+missing-EOF).
+
+It does **not** establish real-world extraction accuracy. This corpus is
+producer-clean: embedded subsets with correct ToUnicode CMaps, no ligature or
+kerning splitting, no hyphenation across lines, no `ActualText` overrides, no
+rotated/OCG text, two pages only. A 0.0 here is a round-trip floor, not a
+difficulty ceiling. Difficulty axes are added on the instrument side; the
+in-progress `2026-12-25-gt-expansion` run (hundreds of pages, unsealed as of
+this record) will be scored by this gate unchanged once the instrument repo
+seals it. Reading order remains unclaimed here by design (the content metric
+is order-invariant; order evidence is the OmniDocBench gate line).
 
 ## Limits of this record
 
 - Two pages, 19 cells: this is the baseline that fixes the *next numeric
   targets* (#948 AC5), not a coverage claim; weak numbers are published as-is.
-- Reading order is not claimed by either metric (that is the OmniDocBench gate
-  line); the content metric is deliberately order-invariant.
 - `text-page-modern` scored fine because the #975 writer bug needs
   object-streams *without* xref-streams; `text-page-modern` sets both, so this
   run does not grade #975.

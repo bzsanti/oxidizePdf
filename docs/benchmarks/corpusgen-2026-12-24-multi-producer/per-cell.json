@@ -15,14 +15,22 @@
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -40,14 +48,19 @@
           "error": "Syntax error at position 7: Unknown keyword: PDF-1.3",
           "chars": 0,
           "content_edit_dist": null,
-          "stream_edit_dist": null
+          "stream_edit_dist": null,
+          "controls": null
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -65,14 +78,16 @@
           "error": "Invalid PDF header",
           "chars": 0,
           "content_edit_dist": null,
-          "stream_edit_dist": null
+          "stream_edit_dist": null,
+          "controls": null
         },
         "recovery": {
           "ok": false,
           "error": "Invalid PDF header",
           "chars": 0,
           "content_edit_dist": null,
-          "stream_edit_dist": null
+          "stream_edit_dist": null,
+          "controls": null
         }
       }
     },
@@ -90,14 +105,22 @@
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -115,14 +138,19 @@
           "error": "Invalid xref table",
           "chars": 0,
           "content_edit_dist": null,
-          "stream_edit_dist": null
+          "stream_edit_dist": null,
+          "controls": null
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -140,14 +168,22 @@
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -165,14 +201,22 @@
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -190,14 +234,19 @@
           "error": "Syntax error at position 7: Unknown keyword: PDF-1.7",
           "chars": 0,
           "content_edit_dist": null,
-          "stream_edit_dist": null
+          "stream_edit_dist": null,
+          "controls": null
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -215,14 +264,16 @@
           "error": "Invalid PDF header",
           "chars": 0,
           "content_edit_dist": null,
-          "stream_edit_dist": null
+          "stream_edit_dist": null,
+          "controls": null
         },
         "recovery": {
           "ok": false,
           "error": "Invalid PDF header",
           "chars": 0,
           "content_edit_dist": null,
-          "stream_edit_dist": null
+          "stream_edit_dist": null,
+          "controls": null
         }
       }
     },
@@ -240,14 +291,22 @@
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -265,14 +324,22 @@
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -290,14 +357,19 @@
           "error": "Invalid xref table",
           "chars": 0,
           "content_edit_dist": null,
-          "stream_edit_dist": null
+          "stream_edit_dist": null,
+          "controls": null
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -315,14 +387,22 @@
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 362,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.0
+          "stream_edit_dist": 0.0,
+          "controls": {
+            "drop_token": 0.013812154696132596,
+            "corrupt_char": 0.0027548209366391185
+          }
         }
       }
     },
@@ -340,14 +420,22 @@
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.04987876688604087
+          "stream_edit_dist": 0.04987876688604087,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.04987876688604087
+          "stream_edit_dist": 0.04987876688604087,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         }
       }
     },
@@ -365,14 +453,19 @@
           "error": "Invalid xref table",
           "chars": 0,
           "content_edit_dist": null,
-          "stream_edit_dist": null
+          "stream_edit_dist": null,
+          "controls": null
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.04987876688604087
+          "stream_edit_dist": 0.04987876688604087,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         }
       }
     },
@@ -390,14 +483,22 @@
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.07620367163145134
+          "stream_edit_dist": 0.07620367163145134,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.07620367163145134
+          "stream_edit_dist": 0.07620367163145134,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         }
       }
     },
@@ -415,14 +516,22 @@
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.07620367163145134
+          "stream_edit_dist": 0.07620367163145134,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.07620367163145134
+          "stream_edit_dist": 0.07620367163145134,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         }
       }
     },
@@ -440,14 +549,22 @@
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.07620367163145134
+          "stream_edit_dist": 0.07620367163145134,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.07620367163145134
+          "stream_edit_dist": 0.07620367163145134,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         }
       }
     },
@@ -465,14 +582,22 @@
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.07620367163145134
+          "stream_edit_dist": 0.07620367163145134,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         },
         "recovery": {
           "ok": true,
           "error": null,
           "chars": 2887,
           "content_edit_dist": 0.0,
-          "stream_edit_dist": 0.07620367163145134
+          "stream_edit_dist": 0.07620367163145134,
+          "controls": {
+            "drop_token": 0.009352268791132663,
+            "corrupt_char": 0.00034626038781163435
+          }
         }
       }
     }

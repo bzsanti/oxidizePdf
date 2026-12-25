@@ -24,6 +24,10 @@ against those claims. This gate:
        segmentation, so it is a conservative upper bound.
      Ground truth excludes figures/equations, which the generator embeds
      as image crops by construction (no expected text).
+     Every scored pair also carries mutation controls (`controls`): dropping
+     one token or corrupting one character of the extraction must score >0;
+     a control scoring 0.0 aborts the run (dead comparison). Cells whose
+     ground truth has no expected text are unscored, never vacuously 0.0.
 
 Reading order is NOT claimed by either metric: the pagespec `order` is
 layout order while extraction follows the content stream; the record
@@ -246,7 +250,13 @@ def run_exporter(repo_root: Path, cells: list[dict], work_dir: Path) -> dict:
         ]
     )
     subprocess.run(command, check=True, cwd=repo_root)
-    return json.loads(out_path.read_text())
+    export = json.loads(out_path.read_text())
+    # full page text must not linger on disk inside the record (rule 1):
+    # the committed export-raw keeps SHA-256 only, written at the end
+    out_path.unlink(missing_ok=True)
+    jobs_path.unlink(missing_ok=True)
+    work_dir.rmdir()
+    return export
 
 
 def env_binary(repo_root: Path):
@@ -260,6 +270,28 @@ def env_binary(repo_root: Path):
     return None
 
 
+def metric_sensitivity_controls(expected: str, extracted: str) -> dict | None:
+    """Per-pair alive-check for the content metric (0.0 must never come from a
+    degenerate pair). Mutations of the extraction MUST score >0:
+    - drop_token: loses one token occurrence (multiset differs);
+    - corrupt_char: changes one character (breaks one token).
+    Returns None when nothing can be mutated (extraction has no tokens; that
+    pair already scores 1.0 against a non-empty expectation). Raises on a dead
+    metric: a mutation scoring 0.0 means the comparison is not measuring the
+    bytes it was handed."""
+    toks = extracted.split()
+    if not toks:
+        return None
+    drop = content_edit_distance(expected, " ".join(toks[:-1]))
+    corrupt = content_edit_distance(expected, " ".join([toks[0] + "\ufffe"] + toks[1:]))
+    if drop == 0.0 or corrupt == 0.0:
+        raise ValueError(
+            f"degenerate metric pair: mutation controls scored {drop}/{corrupt} "
+            "(expected >0); refusing to publish a 0.0 from a dead comparison"
+        )
+    return {"drop_token": drop, "corrupt_char": corrupt}
+
+
 def score(run_root: Path, repo_root: Path, work_dir: Path) -> dict:
     cells = discover_cells(run_root)
     if not cells:
@@ -271,6 +303,8 @@ def score(run_root: Path, repo_root: Path, work_dir: Path) -> dict:
     for cell in cells:
         name = f"{cell['page']}/{cell['cell']}"
         expected = pagespec_text(json.loads(cell["pagespec"].read_text()))
+        # a cell without expected text is unscoreable, never a vacuous 0.0
+        has_expected = bool(normalize(expected))
         result = dictexport(export, name)
         row = {
             "page": cell["page"],
@@ -286,16 +320,24 @@ def score(run_root: Path, repo_root: Path, work_dir: Path) -> dict:
             data = result.get(profile, {})
             pages = data.get("pages") or []
             joined = "\n".join(pages)
-            row["profiles"][profile] = {
+            scoreable = data.get("ok", False) and has_expected
+            entry = {
                 "ok": data.get("ok", False),
                 "error": data.get("error"),
                 "chars": len(normalize(joined)),
                 # primary: token-multiset content recovery (0 <=> same content)
-                "content_edit_dist": content_edit_distance(expected, joined) if data.get("ok") else None,
+                "content_edit_dist": content_edit_distance(expected, joined) if scoreable else None,
                 # secondary: positional stream edit distance (includes reading
                 # order and segmentation effects; conservative)
-                "stream_edit_dist": normalized_edit_distance(expected, joined) if data.get("ok") else None,
+                "stream_edit_dist": normalized_edit_distance(expected, joined) if scoreable else None,
+                # alive-check for the content metric on this exact pair
+                "controls": (
+                    metric_sensitivity_controls(expected, joined)
+                    if scoreable and normalize(joined)
+                    else None
+                ),
             }
+            row["profiles"][profile] = entry
         per_cell.append(row)
     return {"schema": SCHEMA, "cells": per_cell, "export": export}
 
