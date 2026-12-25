@@ -1,0 +1,59 @@
+{
+  "C1": {
+    "cells": 8,
+    "profiles": {
+      "strict": {
+        "scored": 8,
+        "unscored": 0,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.03810183581572567
+      },
+      "recovery": {
+        "scored": 8,
+        "unscored": 0,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.03810183581572567
+      }
+    }
+  },
+  "C2": {
+    "cells": 2,
+    "profiles": {
+      "strict": {
+        "scored": 2,
+        "unscored": 0,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.024939383443020435
+      },
+      "recovery": {
+        "scored": 2,
+        "unscored": 0,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.024939383443020435
+      }
+    }
+  },
+  "C3": {
+    "cells": 9,
+    "profiles": {
+      "strict": {
+        "scored": 2,
+        "unscored": 7,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.0
+      },
+      "recovery": {
+        "scored": 7,
+        "unscored": 2,
+        "mean_content_edit_dist": 0.0,
+        "max_content_edit_dist": 0.0,
+        "mean_stream_edit_dist": 0.007125538126577268
+      }
+    }
+  }
+}

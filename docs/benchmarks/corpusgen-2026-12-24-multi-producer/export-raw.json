@@ -1,0 +1,395 @@
+{
+  "schema": "oxidize-pdf-corpusgen-export/v1",
+  "crate_version": "5.10.0",
+  "profiles": {
+    "recovery": "ParseOptions::tolerant()",
+    "strict": "ParseOptions::strict()"
+  },
+  "extraction": {
+    "api": "PlainTextExtractor::with_config(PlainTextConfig::preserve_layout())",
+    "leaf_order": "stream"
+  },
+  "results": [
+    [
+      "p0/foreign-text-page",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/foreign-text-page-corrupt-xref",
+      {
+        "strict": {
+          "ok": false,
+          "page_count": null,
+          "error": "Syntax error at position 7: Unknown keyword: PDF-1.3",
+          "pages_sha256": []
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/foreign-text-page-invalid-header",
+      {
+        "strict": {
+          "ok": false,
+          "page_count": null,
+          "error": "Invalid PDF header",
+          "pages_sha256": []
+        },
+        "recovery": {
+          "ok": false,
+          "page_count": null,
+          "error": "Invalid PDF header",
+          "pages_sha256": []
+        }
+      }
+    ],
+    [
+      "p0/foreign-text-page-missing-eof",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/foreign-text-page-truncated",
+      {
+        "strict": {
+          "ok": false,
+          "page_count": null,
+          "error": "Invalid xref table",
+          "pages_sha256": []
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/text-page",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/text-page-compressed",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/text-page-corrupt-xref",
+      {
+        "strict": {
+          "ok": false,
+          "page_count": null,
+          "error": "Syntax error at position 7: Unknown keyword: PDF-1.7",
+          "pages_sha256": []
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/text-page-invalid-header",
+      {
+        "strict": {
+          "ok": false,
+          "page_count": null,
+          "error": "Invalid PDF header",
+          "pages_sha256": []
+        },
+        "recovery": {
+          "ok": false,
+          "page_count": null,
+          "error": "Invalid PDF header",
+          "pages_sha256": []
+        }
+      }
+    ],
+    [
+      "p0/text-page-missing-eof",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/text-page-modern",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/text-page-truncated",
+      {
+        "strict": {
+          "ok": false,
+          "page_count": null,
+          "error": "Invalid xref table",
+          "pages_sha256": []
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p0/text-page-xref-stream",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "d3c977f0ae56da9c631268863bb68206555c8b54c6163e4b1824342f98b94627"
+          ]
+        }
+      }
+    ],
+    [
+      "p138/foreign-text-page",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "02d90bcf004b72e169695f19e130dc07489d8c298bbf4925ecbf193643bb49ca"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "02d90bcf004b72e169695f19e130dc07489d8c298bbf4925ecbf193643bb49ca"
+          ]
+        }
+      }
+    ],
+    [
+      "p138/foreign-text-page-truncated",
+      {
+        "strict": {
+          "ok": false,
+          "page_count": null,
+          "error": "Invalid xref table",
+          "pages_sha256": []
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "02d90bcf004b72e169695f19e130dc07489d8c298bbf4925ecbf193643bb49ca"
+          ]
+        }
+      }
+    ],
+    [
+      "p138/text-page",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "543a0ad6f76876a4041e41b3995e198cbcce1f15d3ce7cc7a245caadc07e1ecf"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "543a0ad6f76876a4041e41b3995e198cbcce1f15d3ce7cc7a245caadc07e1ecf"
+          ]
+        }
+      }
+    ],
+    [
+      "p138/text-page-compressed",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "543a0ad6f76876a4041e41b3995e198cbcce1f15d3ce7cc7a245caadc07e1ecf"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "543a0ad6f76876a4041e41b3995e198cbcce1f15d3ce7cc7a245caadc07e1ecf"
+          ]
+        }
+      }
+    ],
+    [
+      "p138/text-page-modern",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "543a0ad6f76876a4041e41b3995e198cbcce1f15d3ce7cc7a245caadc07e1ecf"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "543a0ad6f76876a4041e41b3995e198cbcce1f15d3ce7cc7a245caadc07e1ecf"
+          ]
+        }
+      }
+    ],
+    [
+      "p138/text-page-xref-stream",
+      {
+        "strict": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "543a0ad6f76876a4041e41b3995e198cbcce1f15d3ce7cc7a245caadc07e1ecf"
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "page_count": 1,
+          "error": null,
+          "pages_sha256": [
+            "543a0ad6f76876a4041e41b3995e198cbcce1f15d3ce7cc7a245caadc07e1ecf"
+          ]
+        }
+      }
+    ]
+  ]
+}

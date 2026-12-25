@@ -1,0 +1,99 @@
+# Text extraction evidence: corpusgen sealed run (2026-12-24-multi-producer)
+
+Sealed scoring of the first multi-producer synthetic corpus against the product
+extraction pipeline (#948 AC3/AC4). Instrument: `oxidize-pdf-corpusgen`
+(commit `acf0854`, branch `rescope/synthetic-text-pdfs`, sealed run
+`~/datasets/corpusgen-runs/2026-12-24-multi-producer/`). Harness: this
+repository — `tools/benchmarks/corpusgen_gate.py` (schema
+`oxidize-pdf-corpusgen-gate/v1`) with the exporter
+`oxidize-pdf-core/examples/corpusgen_export.rs`.
+
+The corpus answers exist **before** the PDFs do: each cell is a document
+reconstructed from OmniDocBench v1.6 ground truth (transcription + layout), so
+every score is measured against sealed input, never against this product's own
+output. Claims are phrased only against the cells that carry them (C1/C2/C3,
+`docs/corpus-model.md` in the instrument repo).
+
+## Provenance
+
+| Input | Identity |
+| --- | --- |
+| Product crate | `oxidize-pdf` 5.10.0 workspace sources at develop tip `02f3dcc2` (post #976/#977/#978; the harness commit adds only the example and gate, no library code) |
+| Toolchain | rustc 1.96.0, Python 3.12.3 (standard library only) |
+| Exporter source | `oxidize-pdf-core/examples/corpusgen_export.rs` sha256 `c0a2366452f99ec9…` |
+| Gate source | `tools/benchmarks/corpusgen_gate.py` (this record ships its SHA-256 in `SHA256SUMS` context; the gate evolves with its tests) |
+| Sealed artifacts | every `document.pdf` and `pagespec.json` re-hashed against its `manifest/v1` (`sha256` pin) before scoring; a mismatch aborts the gate |
+| Corpus seal | instrument repo `docs/reports/2026-12-24-multi-producer-validation.md` |
+
+## Protocol
+
+- Population: **19 sealed cells** — `p0` (OmniDocBench v1.6 page 0, simplified
+  Chinese, 362 GT chars) with 13 cells, `p138` (page 138, tables/figures/
+  equation, 2,887 GT chars) with 6 cells.
+- Profiles per cell: `strict` (`ParseOptions::strict()`) and `recovery`
+  (`ParseOptions::tolerant()`), extraction
+  `PlainTextExtractor::with_config(preserve_layout())`, leaf order `stream`.
+- Primary metric `content_edit_dist`: normalized Levenshtein over the sorted
+  whitespace-token multiset (NFC) of ground truth vs extraction — 0.0 iff the
+  same content was recovered, independent of segmentation and reading order.
+  Ground truth = pagespec block `text` plus table cell text parsed from the
+  block `html` (tables are rendered as real PDF structure); figures and
+  equations are image crops and carry no expected text by construction.
+- Secondary metric `stream_edit_dist`: positional, after whitespace folding —
+  it additionally charges reading order and line segmentation, so it is a
+  conservative upper bound.
+- `Edit_dist`: lower is better, 0 is exact. Unscored cells are failures to
+  open under that profile (recorded with their explicit error), never zeros.
+
+## Results
+
+| Claim | Cells | Profile | Scored | Unscored | mean content | mean stream |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| C1 writer round-trip | 8 | strict | 8 | 0 | **0.0** | 0.03810183581572567 |
+| C2 producer robustness | 2 | strict | 2 | 0 | **0.0** | 0.024939383443020435 |
+| C3 recovery, structural defects | 9 | strict | 2 | 7 | 0.0 (the two `missing-eof` cells) | 0.0 |
+| C3 recovery, structural defects | 9 | recovery | 7 | 2 | **0.0** | 0.007125538126577268 |
+
+Per cell: `per-cell.json`; exporter record (errors verbatim, page texts as
+SHA-256 only — instrument rule 1 keeps derived content out of git):
+`export-raw.json`.
+
+Reading: every cell that opened under a profile recovered **100% of the
+expected content** (content distance 0.0 on all scored pairs). Strict mode
+refuses the corrupted containers with explicit errors (`Invalid PDF header`,
+`Invalid xref table`, `Unknown keyword …`) — no partial success. The recovery
+profile rebuilds 7 of the 9 defect cells perfectly; the two `invalid-header`
+cells stay unrecoverable by design: with the first bytes gone the product
+declines rather than guessing a version. The non-zero stream means are reading
+order and line segmentation (pagespec `order` is layout order; extraction
+follows the content stream), not lost content — verified token-set-equal on
+both pages.
+
+## Limits of this record
+
+- Two pages, 19 cells: this is the baseline that fixes the *next numeric
+  targets* (#948 AC5), not a coverage claim; weak numbers are published as-is.
+- Reading order is not claimed by either metric (that is the OmniDocBench gate
+  line); the content metric is deliberately order-invariant.
+- `text-page-modern` scored fine because the #975 writer bug needs
+  object-streams *without* xref-streams; `text-page-modern` sets both, so this
+  run does not grade #975.
+- Table cell text is compared as a flat token multiset; per-column structure
+  (#948 table scope) is a later harness extension.
+- The corpora themselves are not committed (derivative data, instrument rule
+  1): only this record's JSONs and the gate.
+
+## Reproduce
+
+```sh
+cargo build -p oxidize-pdf --example corpusgen_export
+python3 -m unittest discover -s tools/benchmarks -p 'corpusgen_gate_test.py'
+CORPUSGEN_EXPORT_BIN=target/debug/examples/corpusgen_export \
+  python3 tools/benchmarks/corpusgen_gate.py \
+  ~/datasets/corpusgen-runs/2026-12-24-multi-producer \
+  --out docs/benchmarks/corpusgen-2026-12-24-multi-producer
+sha256sum -c docs/benchmarks/corpusgen-2026-12-24-multi-producer/SHA256SUMS
+```
+
+Related: #948 (goal), #947 (metric lineage), instrument
+`oxidize-pdf-corpusgen` (sealed run + model v1).
