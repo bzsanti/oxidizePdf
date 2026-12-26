@@ -44,6 +44,12 @@
   measurement on every `v*` tag push and on manual dispatch, uploading summary,
   manifest and per-page score aggregates as evidence.
 
+### Performance
+
+- Look up Form XObjects in the resource dictionary without copying it for every
+  `Do` operator during text extraction. Pages that paint each figure glyph as
+  its own form paid for the whole `/XObject` dictionary on every paint.
+
 ## [5.10.0] - 2026-12-23
 
 ### Added
