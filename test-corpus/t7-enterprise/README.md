@@ -31,9 +31,13 @@ record for the underlying research):
 ## Determinism contract
 
 Each `manifest.json` pins the repo, one immutable revision, and per-file
-integrity: 64-hex SHA-256 (`lfs.oid`) for LFS objects, 40-hex git blob id for
-plain files. `download.sh` fetches via the `resolve/<revision>` endpoint and
-verifies every byte before accepting it. The tier tests
+integrity: LFS objects pin 64-hex SHA-256 (HF `lfs.oid`), plain git files
+pin the 40-hex blob id. Since 2026-12-25 every `cuad/` entry also carries a
+content SHA-256 (the gate verifies SHA-256 first and keeps the blob id
+informational), because a release-gating record must not rest on SHA-1
+alone; the same upgrade applies when other datasets' files are first
+downloaded for gating. `download.sh` fetches via the `resolve/<revision>`
+endpoint and verifies every byte before accepting it. The tier tests
 (`oxidize-pdf-core/tests/t7_enterprise.rs`) re-validate manifests on every PR
 and verify the full tree when a corpus is present; absent corpora skip
 gracefully (T0–T6 pattern).
@@ -44,8 +48,12 @@ The pinned payloads differ in container, and the AC3 harness must not blur
 them:
 
 - **Native extraction claims (oxidize-pdf parser surface):** `cuad/` (510 real
-  EDGAR PDFs) and the PDF pages inside `fintabnet-c/`'s PDF_Annotations
-  tarball. Ground truth exists against actual PDF text.
+  EDGAR PDFs; `CUAD_v1.json` qas answers + `full_contract_txt` as text gold).
+  Correction 2026-12-25, after downloading the pin: `fintabnet-c/`'s
+  PDF_Annotations tarball contains table-annotation JSONs only, no PDFs, so
+  it provides **no native surface** (see
+  `docs/benchmarks/t7-enterprise-design-2026-12-25.md`); `fintabnet-c/` is
+  structure/image gold and joins the seam/synthetic layer.
 - **Image-container claims (OCR seam, caller-supplied engines per #903):**
   `sroie/` and `cord/` ship receipt *images* (HF parquet rows: image bytes +
   annotations) and `pubtables-1m/` ships table images. Any published number
