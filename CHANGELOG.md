@@ -2,6 +2,15 @@
 
 ### Added
 
+- Release floors gate (#948 wiring): `tools/benchmarks/floors_gate.py`
+  (+ `floors_gate_test.py`) checks release-time T7/CUAD and corpusgen run
+  summaries against the sealed quality floors in
+  `docs/benchmarks/floors-non-regression.json`;
+  `.github/workflows/floors-non-regression.yml` runs the full measurement on
+  every `v*` tag push and on manual dispatch (T7/CUAD via the manifest-verified
+  source download; corpusgen via the sha256-pinned sealed-run asset of the
+  instrument repo, since CI regeneration remains blocked on #962). gt-expansion
+  floors join once its seal wave lands.
 - T7 enterprise gate (#948 AC3–AC5): `examples/t7_export.rs` (thin over the
   new shared `examples/export_common.rs` envelope: strict/tolerant profiles,
   per-page failures recorded as data), `tools/benchmarks/t7_gate.py` with
