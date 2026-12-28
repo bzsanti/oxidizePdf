@@ -2,6 +2,12 @@ name: Benchmark gate unit tests
 on:
   pull_request:
     branches: [main, develop]
+    paths:
+      - "tools/benchmarks/**"
+      - "docs/benchmarks/**"
+      - "oxidize-pdf-core/examples/**"
+      - "Cargo.*"
+      - ".github/workflows/benchmark-gates.yml"
   push:
     branches: [main, develop]
 permissions:
