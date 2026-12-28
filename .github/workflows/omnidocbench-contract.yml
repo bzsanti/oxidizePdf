@@ -2,6 +2,14 @@ name: OmniDocBench contract
 on:
   pull_request:
     branches: [main, develop]
+    paths:
+      - "oxidize-pdf-core/**"
+      - "oxidize-pdf-cli/**"
+      - "tools/**"
+      - "examples/**"
+      - "Cargo.*"
+      - "scripts/**"
+      - ".github/workflows/omnidocbench-contract.yml"
   push:
     branches: [main, develop]
 permissions:

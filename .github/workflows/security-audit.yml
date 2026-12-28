@@ -3,6 +3,12 @@ name: Security Audit
 on:
   pull_request:
     branches: [main, develop]
+    paths:
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "oxidize-pdf-core/Cargo.toml"
+      - "oxidize-pdf-cli/Cargo.toml"
+      - ".github/workflows/security-audit.yml"
   push:
     branches: [main, develop]
   schedule:

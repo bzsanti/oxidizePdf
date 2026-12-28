@@ -2,6 +2,12 @@ name: Benchmark gate unit tests
 on:
   pull_request:
     branches: [main, develop]
+    paths:
+      - "tools/benchmarks/**"
+      - "docs/benchmarks/**"
+      - "oxidize-pdf-core/examples/**"
+      - "Cargo.*"
+      - ".github/workflows/benchmark-gates.yml"
   push:
     branches: [main, develop]
 permissions:
@@ -26,7 +32,7 @@ jobs:
       - name: Gate unit suites (present ones)
         run: |
           set -e
-          for suite in edit_metrics_test gate_common_test corpusgen_gate_test t7_gate_test; do
+          for suite in edit_metrics_test gate_common_test corpusgen_gate_test t7_gate_test ci_scoping_contract_test; do
             if [ -f "tools/benchmarks/$suite.py" ]; then
               echo "::group::$suite"
               python3 -m unittest discover -s tools/benchmarks -p "$suite.py" -t tools/benchmarks
