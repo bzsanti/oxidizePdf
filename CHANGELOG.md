@@ -2,6 +2,19 @@
 
 ### Added
 
+- Corpusgen sealed-run scoring (#948 AC3/AC4): `examples/corpusgen_export.rs`
+  (thin over the shared `examples/export_common.rs` envelope) and
+  `tools/benchmarks/corpusgen_gate.py` (`corpusgen_gate_test.py`) with the
+  shared `edit_metrics.py`/`gate_common.py`: bidirectional seal verification
+  (cells missing an artifact or an artifact missing a manifest abort),
+  manifest/v1 byte re-hashing before scoring, per-pair mutation controls for
+  both the content and stream metrics that abort on a dead comparison, and
+  `pages_digest` page lineage with no corpus text in the records. The sealed
+  baseline ships in `docs/benchmarks/corpusgen-2026-12-24-multi-producer/`
+  (19 cells; content distance 0.0 on all 29 scored pairs; AC5 floors sealed).
+
+### Added
+
 - JPEG 2000 (`/JPXDecode`) P1 decoding profile (#950, M2–M5): the in-house
   pure-Rust decoder (`oxidize-pdf-core/src/parser/filter_impls/jpx/`) covers
   single-tile, lossless 5/3 Part-1 codestreams — full EBCOT/MQ entropy layer
