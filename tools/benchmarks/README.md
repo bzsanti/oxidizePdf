@@ -96,10 +96,19 @@ The benchmarks generate JSON files with detailed results:
   sharing `edit_metrics.py`/`gate_common.py`; sealed outputs live in
   `docs/benchmarks/corpusgen-<run>/`.
 - `omnidocbench_gate.py` exports/evaluates/summarizes the pinned OmniDocBench v1.0
-  extraction run; sealed outputs live in `docs/benchmarks/extraction-<version>/`.- `non_regression_gate.py` (`non_regression_gate_test.py`) checks a full run against
+  extraction run; sealed outputs live in `docs/benchmarks/extraction-<version>/`.
+- `non_regression_gate.py` (`non_regression_gate_test.py`) checks a full run against
   `docs/benchmarks/extraction-non-regression.json` — the release baseline of #947 AC4
   (gated: text global/EN/ZH and reading order; fail at +0.01 above baseline, warn at
   +0.003). CI runs it per release tag via `.github/workflows/extraction-non-regression.yml`.
+- `floors_gate.py` (`floors_gate_test.py`) compares the T7/CUAD and corpusgen run
+  summaries produced at release time against the sealed quality floors in
+  `docs/benchmarks/floors-non-regression.json` (#948 release wiring, maintainer
+  decision 2026-12-28): T7 micro metrics fail below 0.99 (warn within 0.005),
+  corpusgen claims fail above their sealed distance/recovery limits. CI runs it per
+  release tag via `.github/workflows/floors-non-regression.yml`; corpusgen inputs
+  are the sha256-pinned release assets of the instrument repo while #962 keeps CI
+  regeneration impossible.
 - `t7_gate.py` (`t7_gate_test.py`) grades the T7 enterprise CUAD native-PDF
   clause-coverage baseline (#948 AC3/AC4), sharing pure metrics through
   `edit_metrics.py` and the exporter handshake through `gate_common.py`

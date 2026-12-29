@@ -32,7 +32,7 @@ jobs:
       - name: Gate unit suites (present ones)
         run: |
           set -e
-          for suite in edit_metrics_test gate_common_test corpusgen_gate_test t7_gate_test ci_scoping_contract_test; do
+          for suite in edit_metrics_test gate_common_test corpusgen_gate_test t7_gate_test floors_gate_test ci_scoping_contract_test; do
             if [ -f "tools/benchmarks/$suite.py" ]; then
               echo "::group::$suite"
               python3 -m unittest discover -s tools/benchmarks -p "$suite.py" -t tools/benchmarks
