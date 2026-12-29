@@ -3233,12 +3233,11 @@ impl TextExtractor {
             // glyphs have as many entries, and this runs for every `Do`.
             let (n, g) = match res.get("XObject")? {
                 PdfObject::Dictionary(d) => d.get(name)?.as_reference()?,
-                PdfObject::Reference(n, g) => document
-                    .get_object(*n, *g)
-                    .ok()?
-                    .as_dict()?
-                    .get(name)?
-                    .as_reference()?,
+                // Match `Dictionary`, not `as_dict()`: that also accepts a stream.
+                PdfObject::Reference(n, g) => match document.get_object(*n, *g).ok()? {
+                    PdfObject::Dictionary(d) => d.get(name)?.as_reference()?,
+                    _ => return None,
+                },
                 _ => return None,
             };
             let PdfObject::Stream(stream) = document.get_object(n, g).ok()? else {

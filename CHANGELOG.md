@@ -46,9 +46,10 @@
 
 ### Performance
 
-- Look up Form XObjects in the resource dictionary without copying it for every
-  `Do` operator during text extraction. Pages that paint each figure glyph as
-  its own form paid for the whole `/XObject` dictionary on every paint.
+- Look up Form XObjects during text extraction without copying a direct
+  `/XObject` dictionary for every `Do` operator. On a page that paints each
+  figure glyph as its own form, the median extraction time falls from 72.9 ms
+  to 37.8 ms (#981).
 
 ## [5.10.0] - 2026-12-23
 
