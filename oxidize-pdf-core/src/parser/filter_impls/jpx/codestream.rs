@@ -54,6 +54,8 @@ mod marker {
     pub(super) const CRG: u16 = 0xFF63;
     pub(super) const COM: u16 = 0xFF64;
     pub(super) const TLM: u16 = 0xFF55;
+    pub(super) const PLM: u16 = 0xFF57;
+    pub(super) const PLT: u16 = 0xFF58;
     pub(super) const SOT: u16 = 0xFF90;
     pub(super) const SOD: u16 = 0xFF93;
     pub(super) const EOC: u16 = 0xFFD9;
@@ -257,6 +259,17 @@ pub(crate) enum QuantStyle {
     Expounded,
 }
 
+/// One progression-order change from a POC marker (T.800 A.6.5 / Table A.33).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PocChange {
+    pub resno0: u32,
+    pub compno0: u32,
+    pub layno1: u32,
+    pub resno1: u32,
+    pub compno1: u32,
+    pub progression: Progression,
+}
+
 /// Effective per-component QCD/QCC quantization (T.800 A.6.4/A.6.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ComponentQuant {
@@ -287,6 +300,12 @@ pub(crate) struct TileParams {
     pub coding: Vec<ComponentCoding>,
     /// Indexed by component.
     pub quant: Vec<ComponentQuant>,
+    /// Progression-order changes (A.6.5); empty means use `progression`.
+    pub pocs: Vec<PocChange>,
+    /// Packed packet headers from PPM (main) or PPT (tile-part), A.7.3.
+    pub packed_headers: Option<Vec<u8>>,
+    /// Per-component ROI shift from RGN (A.6.3 / C.4.4).
+    pub roishift: Vec<u32>,
 }
 
 /// A parsed tile-part: identity, validated byte bounds and the effective
@@ -308,6 +327,8 @@ pub(crate) struct TilePart {
 pub(crate) struct Codestream {
     pub size: ImageSize,
     pub tile_parts: Vec<TilePart>,
+    /// True when packed packet headers come from a global PPM (A.7.3).
+    pub ppm: bool,
 }
 
 /// Ceil(a / 2^b) over signed a (the oracle's `opj_int_ceildivpow2`).
@@ -452,6 +473,10 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
     let mut qcd: Option<ComponentQuant> = None;
     let mut cocs: Vec<(u32, ComponentCoding)> = Vec::new();
     let mut qccs: Vec<(u32, ComponentQuant)> = Vec::new();
+    let mut pocs: Vec<PocChange> = Vec::new();
+    let mut ppm: Vec<Option<Vec<u8>>> = Vec::new();
+    let mut roishift: Vec<u32> = Vec::new();
+    let mut roi_seen: Vec<bool> = Vec::new();
     loop {
         let at = r.pos;
         let m = r.peek_marker()?;
@@ -500,13 +525,39 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
             }
             // TLM (tile-part lengths) and CRG (component registration) are
             // informational for codestream decoding: validate their framing.
-            marker::TLM => skip_segment(&mut r, at, "TLM")?,
+            marker::TLM | marker::PLM | marker::PLT => skip_segment(&mut r, at, "packet length")?,
             marker::CRG => skip_segment(&mut r, at, "CRG")?,
             marker::COM => skip_segment(&mut r, at, "COM")?,
-            marker::POC => return Err(JpxError::Unsupported("progression order changes (POC)")),
-            marker::RGN => return Err(JpxError::Unsupported("region of interest (RGN)")),
-            marker::PPM => return Err(JpxError::Unsupported("packed packet headers (PPM)")),
-            marker::PPT => return Err(JpxError::Unsupported("packed packet headers (PPT)")),
+            marker::POC => {
+                if !pocs.is_empty() {
+                    return Err(JpxError::Duplicate("POC"));
+                }
+                let csiz = require_csiz(&siz, at)?;
+                pocs = read_poc(&mut r, at, csiz)?;
+            }
+            marker::PPM => {
+                let (z, data) = read_ppm(&mut r, at)?;
+                if ppm.len() <= z as usize {
+                    ppm.resize(z as usize + 1, None);
+                }
+                if ppm[z as usize].is_some() {
+                    return Err(JpxError::Duplicate("PPM"));
+                }
+                ppm[z as usize] = Some(data);
+            }
+            marker::RGN => {
+                let csiz = require_csiz(&siz, at)?;
+                if roishift.is_empty() {
+                    roishift = vec![0; csiz as usize];
+                    roi_seen = vec![false; csiz as usize];
+                }
+                let (comp, shift) = read_rgn(&mut r, at, csiz)?;
+                if roi_seen[comp as usize] {
+                    return Err(JpxError::Duplicate("RGN"));
+                }
+                roi_seen[comp as usize] = true;
+                roishift[comp as usize] = shift;
+            }
             other => return Err(JpxError::UnknownMarker { at, marker: other }),
         }
     }
@@ -515,9 +566,35 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
     let cod = cod.ok_or(JpxError::Missing("COD"))?;
     let qcd = qcd.ok_or(JpxError::Missing("QCD"))?;
     validate_grid(&size)?;
-    let main = merged_params(&size, &cod, &qcd, &cocs, &qccs, 0)?;
+    let expected_tiles = tile_count(&size)?;
+    let mut main = merged_params(&size, &cod, &qcd, &cocs, &qccs, 0)?;
+    let main_layers = main.layers;
+    let main_res = max_nl_in(&main) + 1;
+    main.pocs = pocs;
+    clamp_pocs(
+        &mut main.pocs,
+        main_layers,
+        main_res,
+        size.components.len() as u32,
+    );
+    if !roishift.is_empty() {
+        main.roishift = roishift;
+    }
+    let mut tile_params: Vec<TileParams> =
+        vec![main.clone(); usize::try_from(expected_tiles).unwrap_or(0)];
+    if !ppm.is_empty() {
+        let mut all = Vec::new();
+        for chunk in ppm {
+            all.extend(chunk.ok_or(JpxError::Missing("PPM"))?);
+        }
+        main.packed_headers = Some(all);
+        tile_params = vec![main.clone(); usize::try_from(expected_tiles).unwrap_or(0)];
+    }
+    let ppm = main.packed_headers.is_some();
 
     // --- tile-parts -----------------------------------------------------------
+    let mut tile_ppt: Vec<Vec<Option<Vec<u8>>>> =
+        vec![Vec::new(); usize::try_from(expected_tiles).unwrap_or(0)];
     let mut parts: Vec<TilePart> = Vec::new();
     loop {
         let at = r.pos;
@@ -589,13 +666,16 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
         // TPsot==TNsot, which the OpenJPEG oracle also accepts (issue 254).
         // Ordering is instead derived from the linear sequence of SOTs.
 
-        // Tile-part header overrides: COD/COC/QCD/QCC belong to the first
-        // tile-part of the tile only (A.6.1-A.6.5 usage rules).
-        let mut params = main.clone();
+        // Tile-part header overrides accumulate across the tile's parts;
+        // each part inherits the effective parameters of the previous one.
+        let mut params = tile_params[isot as usize].clone();
         let mut t_cod: Option<CodSegment> = None;
         let mut t_qcd: Option<ComponentQuant> = None;
         let mut t_cocs: Vec<(u32, ComponentCoding)> = Vec::new();
         let mut t_qccs: Vec<(u32, ComponentQuant)> = Vec::new();
+        let mut t_pocs: Vec<PocChange> = Vec::new();
+        let mut t_ppt: Vec<(u8, Vec<u8>)> = Vec::new();
+        let mut t_roi: Vec<(u32, u32)> = Vec::new();
         loop {
             let at = r.pos;
             if at >= end {
@@ -606,21 +686,21 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
             if m == marker::SOD {
                 break;
             }
-            match (m, tpsot) {
-                (marker::COD, 0) => {
+            match m {
+                marker::COD => {
                     if t_cod.is_some() {
                         return Err(JpxError::Duplicate("COD"));
                     }
                     t_cod = Some(read_cod(&mut r, at)?);
                 }
-                (marker::COC, 0) => {
+                marker::COC => {
                     let (index, sp) = read_coc(&mut r, at, size.components.len() as u32)?;
                     if t_cocs.iter().any(|(i, _)| *i == index) {
                         return Err(JpxError::Duplicate("COC"));
                     }
                     t_cocs.push((index, sp));
                 }
-                (marker::QCD, 0) => {
+                marker::QCD => {
                     if t_qcd.is_some() {
                         return Err(JpxError::Duplicate("QCD"));
                     }
@@ -629,7 +709,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
                     debug_assert_eq!(index, u32::MAX);
                     t_qcd = Some(quant);
                 }
-                (marker::QCC, 0) => {
+                marker::QCC => {
                     let cap = t_cod.as_ref().map_or_else(|| max_nl_in(&main), |c| c.sp.nl);
                     let (index, quant) =
                         read_qcx(&mut r, at, Some(size.components.len() as u32), cap)?;
@@ -638,15 +718,17 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
                     }
                     t_qccs.push((index, quant));
                 }
-                (marker::TLM, _) => skip_segment(&mut r, at, "TLM")?,
-                (marker::CRG, _) => skip_segment(&mut r, at, "CRG")?,
-                (marker::COM, _) => skip_segment(&mut r, at, "COM")?,
-                (marker::COD | marker::COC | marker::QCD | marker::QCC, _) => {
-                    return Err(JpxError::Unsupported(
-                        "COD/COC/QCD/QCC marker in a non-first tile-part",
-                    ))
+                marker::TLM | marker::PLM | marker::PLT => {
+                    skip_segment(&mut r, at, "packet length")?
                 }
-                (other, _) => return Err(JpxError::UnknownMarker { at, marker: other }),
+                marker::CRG => skip_segment(&mut r, at, "CRG")?,
+                marker::COM => skip_segment(&mut r, at, "COM")?,
+                marker::POC => {
+                    t_pocs.extend(read_poc(&mut r, at, size.components.len() as u32)?);
+                }
+                marker::PPT => t_ppt.push(read_ppt(&mut r, at)?),
+                marker::RGN => t_roi.push(read_rgn(&mut r, at, size.components.len() as u32)?),
+                other => return Err(JpxError::UnknownMarker { at, marker: other }),
             }
         }
         let data_start = r.pos;
@@ -676,7 +758,34 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
         for (index, quant) in t_qccs {
             params.quant[index as usize] = quant;
         }
+        if !t_pocs.is_empty() {
+            params.pocs.extend(t_pocs);
+            let layers = params.layers;
+            let res = max_nl_in(&params) + 1;
+            clamp_pocs(&mut params.pocs, layers, res, size.components.len() as u32);
+        }
+        for (z, data) in t_ppt {
+            let zi = z as usize;
+            if tile_ppt[isot as usize].len() <= zi {
+                tile_ppt[isot as usize].resize(zi + 1, None);
+            }
+            if tile_ppt[isot as usize][zi].is_some() {
+                return Err(JpxError::Duplicate("PPT"));
+            }
+            tile_ppt[isot as usize][zi] = Some(data);
+        }
+        if params.packed_headers.is_none() && !tile_ppt[isot as usize].is_empty() {
+            let mut all = Vec::new();
+            for chunk in &tile_ppt[isot as usize] {
+                all.extend(chunk.iter().cloned().flatten());
+            }
+            params.packed_headers = Some(all);
+        }
+        for (comp, shift) in t_roi {
+            params.roishift[comp as usize] = shift;
+        }
         validate_coding_quant(&params)?;
+        tile_params[isot as usize] = params.clone();
         parts.push(TilePart {
             tile: isot,
             part: u32::from(tpsot),
@@ -733,6 +842,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
     Ok(Codestream {
         size,
         tile_parts: parts,
+        ppm,
     })
 }
 
@@ -1079,6 +1189,140 @@ fn read_spcod(
     })
 }
 
+/// PPM packed-header chunk (A.7.3): `Zppm(1) | Nppm(4) | Nppm bytes`.
+fn read_ppm(r: &mut Reader, at: usize) -> Result<(u8, Vec<u8>), JpxError> {
+    let seg = r.segment(at, "PPM")?;
+    let z = r.u8("Zppm")?;
+    let n = usize::try_from(r.u32("Nppm")?).unwrap_or(usize::MAX);
+    if seg.remaining(r) != n {
+        return Err(JpxError::BadSegmentLength {
+            at,
+            len: seg.len,
+            need: 1 + 4 + n,
+            what: "PPM",
+        });
+    }
+    let data = r.take(n, "PPM")?.to_vec();
+    seg.finish(r)?;
+    Ok((z, data))
+}
+
+/// PPT packed-header chunk (A.7.3): `Zppt(1) | packed headers`.
+fn read_ppt(r: &mut Reader, at: usize) -> Result<(u8, Vec<u8>), JpxError> {
+    let seg = r.segment(at, "PPT")?;
+    let z = r.u8("Zppt")?;
+    let data = r.take(seg.remaining(r), "PPT")?.to_vec();
+    seg.finish(r)?;
+    Ok((z, data))
+}
+
+/// RGN ROI shift (A.6.3 / Table A.32).
+fn read_rgn(r: &mut Reader, at: usize, csiz: u32) -> Result<(u32, u32), JpxError> {
+    let seg = r.segment(at, "RGN")?;
+    let room = usize::from(csiz >= 257) + 1;
+    // Table A.32: Crgn(1/2) | Srgn(1, implied ROI style = 0) | SPrgn(1).
+    if seg.len != 2 + room + 2 {
+        return Err(JpxError::BadSegmentLength {
+            at,
+            len: seg.len,
+            need: 2 + room + 2,
+            what: "RGN",
+        });
+    }
+    let comp = if room == 1 {
+        u32::from(r.u8("Crgn")?)
+    } else {
+        u32::from(r.u16("Crgn")?)
+    };
+    let style = r.u8("Srgn")?;
+    if style != 0 {
+        return Err(JpxError::Unsupported("non-implied ROI style (Srgn)"));
+    }
+    let shift = u32::from(r.u8("SPrgn")?);
+    if comp >= csiz {
+        return Err(JpxError::InvalidField {
+            at,
+            field: "Crgn",
+            value: u64::from(comp),
+            what: "RGN",
+            reason: "component index outside Csiz",
+        });
+    }
+    if shift > 37 {
+        return Err(JpxError::InvalidField {
+            at,
+            field: "SPrgn",
+            value: u64::from(shift),
+            what: "RGN",
+            reason: "Ssiz bounds the ROI shift to 0..=37",
+        });
+    }
+    seg.finish(r)?;
+    Ok((comp, shift))
+}
+
+/// POC progression-order changes (A.6.5 / Table A.33).
+fn read_poc(r: &mut Reader, at: usize, csiz: u32) -> Result<Vec<PocChange>, JpxError> {
+    let seg = r.segment(at, "POC")?;
+    let room = usize::from(csiz >= 257) + 1;
+    let record = 5 + 2 * room;
+    // Table A.33: the body consists directly of N records (5 + 2*room bytes),
+    // with no separate Npoc field; Lpoc = 2 + N * record.
+    let body = seg.len - 2;
+    let npoc = body / record;
+    if npoc == 0 || body % record != 0 {
+        return Err(JpxError::BadSegmentLength {
+            at,
+            len: seg.len,
+            need: 2 + record,
+            what: "POC",
+        });
+    }
+    let mut out = Vec::with_capacity(npoc);
+    for _ in 0..npoc {
+        let resno0 = u32::from(r.u8("RSpoc")?);
+        let compno0 = if room == 1 {
+            u32::from(r.u8("CSpoc")?)
+        } else {
+            u32::from(r.u16("CSpoc")?)
+        };
+        let layno1 = u32::from(r.u16("LYEpoc")?);
+        let resno1 = u32::from(r.u8("REpoc")?);
+        let compno1 = if room == 1 {
+            u32::from(r.u8("CEpoc")?)
+        } else {
+            u32::from(r.u16("CEpoc")?)
+        };
+        let prog = r.u8("Ppoc")?;
+        let progression = Progression::from_code(prog).ok_or(JpxError::InvalidField {
+            at,
+            field: "Ppoc",
+            value: u64::from(prog),
+            what: "POC",
+            reason: "Table A.16 values are 0..=4",
+        })?;
+        if compno0 >= csiz {
+            return Err(JpxError::InvalidField {
+                at,
+                field: "CSpoc",
+                value: u64::from(compno0),
+                what: "POC",
+                reason: "component start outside Csiz",
+            });
+        }
+        out.push(PocChange {
+            resno0,
+            compno0,
+            layno1,
+            resno1,
+            compno1,
+            progression,
+        });
+    }
+    seg.finish(r)?;
+    Ok(out)
+}
+
 /// QCD (`csiz = None`) or QCC quantization body. `max_nl` bounds the
 /// sub-band count: truncation is legal (A.6.4 NOTE), excess is malformed.
 fn read_qcx(
@@ -1219,6 +1463,9 @@ fn merged_params(
         eph: cod.eph,
         coding: vec![cod.sp.clone(); ncomp],
         quant: vec![qcd.clone(); ncomp],
+        pocs: Vec::new(),
+        packed_headers: None,
+        roishift: vec![0; ncomp],
     };
     for (index, sp) in cocs {
         params.coding[*index as usize] = sp.clone();
@@ -1240,6 +1487,14 @@ fn merged_params(
     }
     validate_coding_quant(&params)?;
     Ok(params)
+}
+
+fn clamp_pocs(pocs: &mut [PocChange], layers: u32, resolutions: u32, components: u32) {
+    for p in pocs {
+        p.layno1 = p.layno1.min(layers);
+        p.resno1 = p.resno1.min(resolutions);
+        p.compno1 = p.compno1.min(components);
+    }
 }
 
 /// E.1: irreversible 9-7 uses scalar (derived/expounded) quantization,
@@ -1313,8 +1568,14 @@ fn validate_grid(size: &ImageSize) -> Result<(), JpxError> {
         });
     }
     for c in &size.components {
-        if c.xrsiz != 1 || c.yrsiz != 1 {
-            return Err(JpxError::Unsupported("component sub-sampling"));
+        if c.xrsiz == 0 || c.yrsiz == 0 || c.xrsiz > 255 || c.yrsiz > 255 {
+            return Err(JpxError::InvalidField {
+                at: 0,
+                field: "XRsiz/YRsiz",
+                value: u64::from(c.xrsiz.max(c.yrsiz)),
+                what: "SIZ",
+                reason: "A.5.1: sub-sampling factors are 1..=255",
+            });
         }
     }
     let tiles = tile_count(size)?;
@@ -1372,6 +1633,33 @@ impl Codestream {
     pub(crate) fn tile_component_rect(&self, tile: &Rect, comp: usize) -> Option<Rect> {
         let c = self.size.components.get(comp)?;
         Some(rect_ceil(tile, i64::from(c.xrsiz), i64::from(c.yrsiz)))
+    }
+}
+
+/// Precinct `k` rectangle in resolution-domain coordinates (B.6; matches
+/// `opj_tcd_init_tile`). For `res = 0` the code-block group step is `2^PPx`
+/// anchored at `floor(tr.x0 / 2^PPx) * 2^PPx`; for `res > 0` it is
+/// `2^(PPx - 1)` anchored at half that origin, because the band grid is
+/// shifted by one sample at each decomposition level.
+pub(crate) fn precinct_rect(res: u32, tr: &Rect, ppx: u32, ppy: u32, k: u64, pw: u64) -> Rect {
+    let (ax, ay) = (floor_div(tr.x0, ppx) << ppx, floor_div(tr.y0, ppy) << ppy);
+    let (base_x, base_y, step_x, step_y) = if res == 0 {
+        (ax, ay, 1i64 << ppx, 1i64 << ppy)
+    } else {
+        (
+            ceil_div_generic(ax, 2),
+            ceil_div_generic(ay, 2),
+            1i64 << ppx.saturating_sub(1),
+            1i64 << ppy.saturating_sub(1),
+        )
+    };
+    let kx = (k % pw.max(1)) as i64;
+    let ky = (k / pw.max(1)) as i64;
+    Rect {
+        x0: base_x.saturating_add(kx.saturating_mul(step_x)),
+        y0: base_y.saturating_add(ky.saturating_mul(step_y)),
+        x1: base_x.saturating_add((kx + 1).saturating_mul(step_x)),
+        y1: base_y.saturating_add((ky + 1).saturating_mul(step_y)),
     }
 }
 

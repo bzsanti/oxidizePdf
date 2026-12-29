@@ -40,53 +40,55 @@ pub(crate) fn idwt53_line(
         return;
     }
     let mut tmp = vec![0i32; len];
+    let e = |i: usize| ie.get(i).copied().unwrap_or(0);
+    let o = |i: usize| io.get(i).copied().unwrap_or(0);
     if even_first {
         // (F-5) absolute-even positions first (openjpeg cas0 "Even" block).
-        tmp[0] = ie[0] - ((io[0] + 1) >> 1);
+        tmp[0] = e(0) - ((o(0) + 1) >> 1);
         let mut i = 2usize;
         let mut j = 0usize;
         while i <= len - 2 {
-            tmp[i] = ie[j + 1] - ((io[j] + io[j + 1] + 2) >> 2);
+            tmp[i] = e(j + 1) - ((o(j) + o(j + 1) + 2) >> 2);
             i += 2;
             j += 1;
         }
         if len & 1 == 1 {
-            tmp[len - 1] = ie[len / 2] - ((io[len / 2 - 1] + 1) >> 1);
+            tmp[len - 1] = e(len / 2) - ((o(len / 2 - 1) + 1) >> 1);
         }
         // (F-6) odd positions from reconstructed evens.
         let mut i = 1usize;
         let mut j = 0usize;
         while i < len - 1 {
-            tmp[i] = io[j] + ((tmp[i - 1] + tmp[i + 1]) >> 1);
+            tmp[i] = o(j) + ((tmp[i - 1] + tmp[i + 1]) >> 1);
             i += 2;
             j += 1;
         }
         if len & 1 == 0 {
-            tmp[len - 1] = io[len / 2 - 1] + tmp[len - 2];
+            tmp[len - 1] = o(len / 2 - 1) + tmp[len - 2];
         }
     } else {
-        // Odd left edge: relative-odd positions are the absolute-even
-        // (LL-side) group; openjpeg cas1.
+        // Odd left edge: relative-even positions are the high-pass group,
+        // relative-odd positions the low-pass group (openjpeg cas1).
         let mut i = 1usize;
         let mut j = 0usize;
         while i < len - 1 {
-            tmp[i] = io[j] - ((ie[j] + ie[j + 1] + 2) >> 2);
+            tmp[i] = o(j) - ((e(j) + e(j + 1) + 2) >> 2);
             i += 2;
             j += 1;
         }
         if len & 1 == 0 {
-            tmp[len - 1] = io[len / 2 - 1] - ((ie[len / 2 - 1] + 1) >> 1);
+            tmp[len - 1] = o(len / 2 - 1) - ((e(len / 2 - 1) + 1) >> 1);
         }
-        tmp[0] = ie[0] + tmp[1];
+        tmp[0] = e(0) + tmp[1];
         let mut i = 2usize;
         let mut j = 1usize;
         while i < len - 1 {
-            tmp[i] = ie[j] + ((tmp[i - 1] + tmp[i + 1]) >> 1);
+            tmp[i] = e(j) + ((tmp[i - 1] + tmp[i + 1]) >> 1);
             i += 2;
             j += 1;
         }
         if len & 1 == 1 {
-            tmp[len - 1] = ie[len / 2] + tmp[len - 2];
+            tmp[len - 1] = e(len / 2) + tmp[len - 2];
         }
     }
     out.copy_from_slice(&tmp);
@@ -113,10 +115,14 @@ pub(crate) fn idwt97_line(w: &mut [f32], even_first: bool, sn: usize, dn: usize)
     }
     let (low0, high0) = if even_first { (0, 1) } else { (1, 0) };
     for i in 0..sn {
-        w[low0 + 2 * i] *= K;
+        if let Some(v) = w.get_mut(low0 + 2 * i) {
+            *v *= K;
+        }
     }
     for j in 0..dn {
-        w[high0 + 2 * j] *= TWO_INV_K;
+        if let Some(v) = w.get_mut(high0 + 2 * j) {
+            *v *= TWO_INV_K;
+        }
     }
     // OpenJPEG's four `opj_v8dwt_decode_step2` calls, in reverse lifting
     // order with negated forward coefficients.
@@ -156,13 +162,18 @@ fn update_97(w: &mut [f32], even_first: bool, sn: usize, dn: usize, update_low: 
         };
         let right = (i + usize::from(update_low != even_first)).min(last_neighbour);
         let pos = target0 + 2 * i;
-        let a = w[neighbour0 + 2 * left];
-        let b = w[neighbour0 + 2 * right];
-        w[pos] += if left == right {
-            a * (c + c)
-        } else {
-            (a + b) * c
+        let (Some(a), Some(b)) = (w.get(neighbour0 + 2 * left), w.get(neighbour0 + 2 * right))
+        else {
+            continue;
         };
+        let delta = if left == right {
+            *a * (c + c)
+        } else {
+            (*a + *b) * c
+        };
+        if let Some(t) = w.get_mut(pos) {
+            *t += delta;
+        }
     }
 }
 

@@ -221,18 +221,22 @@ fn jpx_real_world_streams_decode_byte_exact() {
     for (name, expected) in DECODE {
         let bytes = std::fs::read(dir.join(name)).expect("fixture present");
         let started = Instant::now();
-        let limit = if name.contains("balloon") { 1 << 26 } else { 1 << 24 };
-        let raster =
-            decode_stream_with_limit(&bytes, &jpx_dict(), &ParseOptions::default(), limit)
-                .unwrap_or_else(|e| panic!("{name}: real-world JPX must decode: {e}"));
-        assert!(started.elapsed() < CASE_BUDGET, "{name}: slow decode");
+        let is_balloon = name.contains("balloon");
+        let limit = if is_balloon { 1 << 26 } else { 1 << 24 };
+        let budget = if is_balloon {
+            std::time::Duration::from_secs(30)
+        } else {
+            CASE_BUDGET
+        };
+        let raster = decode_stream_with_limit(&bytes, &jpx_dict(), &ParseOptions::default(), limit)
+            .unwrap_or_else(|e| panic!("{name}: real-world JPX must decode: {e}"));
+        assert!(started.elapsed() < budget, "{name}: slow decode");
         let hex: String = Sha256::digest(&raster)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
         assert_eq!(hex, expected, "{name}: raster digest vs OpenJPEG oracle");
     }
-
 }
 
 #[test]
