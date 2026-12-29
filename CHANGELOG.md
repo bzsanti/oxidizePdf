@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [5.11.0] - 2026-12-29
+
 ### Added
 
 - Release floors gate (#948 wiring): `tools/benchmarks/floors_gate.py`
