@@ -39,10 +39,22 @@
   pixel buffer exists. All five T.803 Class-1 profile-0 gate streams
   (`p0_01, p0_11, p0_12, p0_14, p0_16`) decode **bit-exact** against the
   committee references; the OpenJPEG 2.5.0 CLI remains a dev-side adjudicator
-  only (no native dependency). Lossy 9-7, multi-tile, tile-part streaming and
-  the remaining progression orders are explicit `Unsupported` errors and are
-  planned in P2 of #950; the `docs/CLAIMS.md` row stays untouched until the
-  P2 gates close.
+  only (no native dependency). P2 below extends this profile; the P1 claim
+  remains scoped to the five listed streams.
+- JPEG 2000 (`/JPXDecode`) P2 full Part-1 core (#950): the in-house decoder
+  adds irreversible 9-7 with expounded quantization, multi-tile and tile-part
+  codestreams (including `Psot=0`), RPCL/PCRL/CPRL progressions, POC in main
+  and tile-part headers, PPM/PPT packed packet headers, RGN (implied-ROI shift)
+  and component sub-sampling with replication to the PDF image grid. Bit-exact
+  against T.803 C.6/C.7 committee references on `p0_03`, `p0_07`, `p0_09`,
+  `p0_10`, `p0_15`, within C.7 tolerances on `p1_02`, `p1_04`, `p1_06`, and
+  byte-exact against the OpenJPEG 2.5.0 dev-side adjudicator on real-world
+  JP2s (`p0_06`, `pdfium-123`, `pdfium-frc-10`, balloon) with pinned raster
+  digests. `p1_03`/`p1_05` remain `#[ignore]` pending LAZY selective
+  arithmetic coding bypass (T.800 D.6); Part-15 `cblksty` bits 6/7, Part-2
+  `Rsiz` high bit and `Srgn != 0` ROI remain explicit `Unsupported`. The direct
+  bounded fuzz target `jpx_decode` (T6) ran 14,347 executions without a crash;
+  `docs/CLAIMS.md` row 50 is updated accordingly.
 - OmniDocBench **v1.6** measurement in the sealed gate (#947):
   `omnidocbench_gate.py --benchmark v1.6` plus the `v16-subset` rule (v1.6
   publishes images only; the measurable population is the 981 PDF-available
