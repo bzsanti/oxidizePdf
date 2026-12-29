@@ -3229,15 +3229,17 @@ impl TextExtractor {
         use crate::parser::objects::PdfObject;
         let stream = (|| {
             let res = resources?;
-            let xobjects = match res.get("XObject")? {
-                PdfObject::Dictionary(d) => d.clone(),
+            // Look the name up in place: pages that paint hundreds of figure
+            // glyphs have as many entries, and this runs for every `Do`.
+            let (n, g) = match res.get("XObject")? {
+                PdfObject::Dictionary(d) => d.get(name)?.as_reference()?,
+                // Match `Dictionary`, not `as_dict()`: that also accepts a stream.
                 PdfObject::Reference(n, g) => match document.get_object(*n, *g).ok()? {
-                    PdfObject::Dictionary(d) => d,
+                    PdfObject::Dictionary(d) => d.get(name)?.as_reference()?,
                     _ => return None,
                 },
                 _ => return None,
             };
-            let (n, g) = xobjects.get(name)?.as_reference()?;
             let PdfObject::Stream(stream) = document.get_object(n, g).ok()? else {
                 return None;
             };
