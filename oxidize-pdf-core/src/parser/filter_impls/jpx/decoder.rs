@@ -1259,7 +1259,10 @@ mod tests {
         // this RGN stream (peak 367 / MSE 2645.8 on comp 0), so the pin is
         // its byte-exact upsampled interleaved raster.
         use sha2::{Digest, Sha256};
-        let bytes = gate("0", "06").expect("p0_06");
+        let Some(bytes) = gate("0", "06") else {
+            eprintln!("jpx gate: corpus absent, skipping p0_06");
+            return;
+        };
         let raster = decode_raster(&bytes).expect("p0_06 raster");
         let hex: String = Sha256::digest(&raster)
             .iter()
