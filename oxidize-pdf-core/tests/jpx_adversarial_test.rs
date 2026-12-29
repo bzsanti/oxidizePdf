@@ -198,38 +198,44 @@ fn jpx_real_corpus_pdfs_extract_without_panic_or_hang() {
 }
 
 /// JPX image streams lifted from the t3-stress corpus PDFs (pinned in
-/// `fixtures/issue950/manifest.json`). All are P2 profiles — lossy 9-7,
-/// one RPCL — so P1 must reject each with an explicit boundary error
-/// after peeling their JP2 containers: never a panic, a hang, or a
-/// half-raster. Real production data on the rejection path.
+/// `fixtures/issue950/manifest.json`). All three now decode byte-exact
+/// against OpenJPEG 2.5.0; their raster SHA-256 is pinned here.
 #[test]
-fn jpx_real_world_streams_reject_at_p1_boundaries() {
-    // (fixture, expected rejection substring)
-    const FIXTURES: [(&str, &str); 3] = [
-        ("pdfium-123-rlcp-97.jp2", "9-7"),
-        ("pdfium-frc-10-view-c-rlcp-97.jp2", "9-7"),
-        ("preserve-balloon-a1b-rpcl-97.jp2", "RPCL/PCRL/CPRL"),
+fn jpx_real_world_streams_decode_byte_exact() {
+    use sha2::{Digest, Sha256};
+    const DECODE: [(&str, &str); 3] = [
+        (
+            "pdfium-123-rlcp-97.jp2",
+            "db225c40c6e6aa10057c15819fcc8d38e40b9730386b184ea2a0cc6d968d1f4b",
+        ),
+        (
+            "pdfium-frc-10-view-c-rlcp-97.jp2",
+            "7b966bfa654e46930e61d70a4b2cda2246f560f92365be8a77bfbdc3cffe7d97",
+        ),
+        (
+            "preserve-balloon-a1b-rpcl-97.jp2",
+            "2fbb8a0b77454555489b031833d6c56cc0f032e5d3f18df8ef2fb7a147f4eab0",
+        ),
     ];
-    for (name, boundary) in FIXTURES {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/issue950")
-            .join(name);
-        let bytes = std::fs::read(&path).expect("fixture present");
-        assert!(
-            bytes[4..8] == *b"jP  " || bytes.starts_with(b"\xFF\x4F"),
-            "{name}: expected JP2 container or raw SOC"
-        );
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/issue950");
+    for (name, expected) in DECODE {
+        let bytes = std::fs::read(dir.join(name)).expect("fixture present");
         let started = Instant::now();
-        let result =
-            decode_stream_with_limit(&bytes, &jpx_dict(), &ParseOptions::default(), 1 << 24);
-        assert!(started.elapsed() < CASE_BUDGET, "{name}: slow rejection");
-        let msg = result
-            .expect_err("{name}: P2-profile stream must not decode under P1")
-            .to_string();
-        assert!(
-            msg.contains("profile not supported yet") && msg.contains(boundary),
-            "{name}: expected an explicit {boundary} boundary error, got: {msg}"
-        );
+        let is_balloon = name.contains("balloon");
+        let limit = if is_balloon { 1 << 26 } else { 1 << 24 };
+        let budget = if is_balloon {
+            std::time::Duration::from_secs(30)
+        } else {
+            CASE_BUDGET
+        };
+        let raster = decode_stream_with_limit(&bytes, &jpx_dict(), &ParseOptions::default(), limit)
+            .unwrap_or_else(|e| panic!("{name}: real-world JPX must decode: {e}"));
+        assert!(started.elapsed() < budget, "{name}: slow decode");
+        let hex: String = Sha256::digest(&raster)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, expected, "{name}: raster digest vs OpenJPEG oracle");
     }
 }
 

@@ -21,9 +21,11 @@
 //! be consumed exactly ([`JpxError::PacketBytesRemain`] otherwise), which is
 //! the structural self-check of the whole split.
 
+use std::collections::HashSet;
+
 use super::codestream::{
-    band_rect, codeblock_span, precinct_count, resolution_rect, Band, Codestream, JpxError,
-    Progression, Rect, TileParams, TilePart,
+    band_rect, codeblock_span, precinct_count, precinct_rect, resolution_rect, Band, Codestream,
+    JpxError, PocChange, Progression, Rect, TileParams, TilePart,
 };
 
 /// One codeword segment: its byte slice and the coding passes it covers
@@ -264,17 +266,31 @@ impl<'a> Bio<'a> {
     }
 }
 
-/// Parse every packet of `tp`'s data range from `full` (the codestream).
+/// Parse every packet of one tile-part's data range from `full` (test helper).
+#[cfg(test)]
 pub(crate) fn parse_packets<'a>(
     cs: &Codestream,
     tp: &TilePart,
     full: &'a [u8],
 ) -> Result<Vec<Packet<'a>>, JpxError> {
+    parse_tile_packets(cs, &[tp], full, &mut 0)
+}
+
+/// Parse the complete packet sequence of one tile across its tile-parts
+/// (in TPsot order). Tag-tree and SOP state carries across tile-part
+/// boundaries; a tile-part boundary always falls on a packet boundary and
+/// all data bytes of every part must be consumed exactly.
+pub(crate) fn parse_tile_packets<'a>(
+    cs: &Codestream,
+    parts: &[&TilePart],
+    full: &'a [u8],
+    hcursor: &mut usize,
+) -> Result<Vec<Packet<'a>>, JpxError> {
+    // Tile-part headers accumulate overrides; the last part carries the
+    // effective parameters for the whole tile (including all POC changes).
+    let tp = parts.last().ok_or(JpxError::Missing("SOT"))?;
+    let first = parts.first().ok_or(JpxError::Missing("SOT"))?;
     let params = &tp.params;
-    let data = full.get(tp.data_start..tp.end).ok_or(JpxError::Truncated {
-        at: tp.data_start,
-        what: "tile-part data",
-    })?;
     let nc = cs.size.components.len();
     let nmax = params.coding.iter().map(|c| c.nl).max().unwrap_or(0);
     let tile = cs
@@ -311,54 +327,325 @@ pub(crate) fn parse_packets<'a>(
         states.push(per_res);
     }
 
-    // B.12.1.1 / B.12.1.2 walks (the P1 progressions).
-    let visits: Vec<(u32, u32)> = match params.progression {
-        Progression::Lrcp => (0..params.layers)
-            .flat_map(|l| (0..=nmax).map(move |r| (l, r)))
-            .collect(),
-        Progression::Rlcp => (0..=nmax)
-            .flat_map(|r| (0..params.layers).map(move |l| (l, r)))
-            .collect(),
-    };
+    // B.12.1.1..B.12.1.5 progression walks.
+    let visits = packet_visits(cs, params, &tile, &geoms)?;
 
     let mut packets: Vec<Packet> = Vec::new();
-    let mut cursor: usize = 0;
+    let mut cursor = first.data_start;
+    let mut part_end = first.end;
+    let packed = params.packed_headers.as_deref();
+    if !cs.ppm {
+        *hcursor = 0; // PPT headers are per tile; PPM is global across tiles
+    }
+    let mut pi = 0usize;
     let mut sop_count: u32 = 0;
-    for (layer, res) in visits {
-        for i in 0..nc {
-            if res > params.coding[i].nl {
-                continue; // this component has no such resolution level
-            }
-            let geom = &geoms[i][res as usize];
-            if geom.nprc == 0 {
-                continue; // B.6: degenerate resolution, no packets at all
-            }
-            for k in 0..geom.nprc {
-                let packet = read_packet(
-                    data,
-                    &mut cursor,
-                    &mut sop_count,
-                    tp,
-                    params,
-                    i,
-                    layer,
-                    res,
-                    k,
-                    geom,
-                    &mut states[i][res as usize],
-                )?;
-                packets.push(packet);
-            }
+    for (layer, res, i, k) in visits {
+        let geom = &geoms[i][res as usize];
+        let packet = read_packet(
+            full,
+            &mut cursor,
+            part_end,
+            packed,
+            hcursor,
+            &mut sop_count,
+            params,
+            i,
+            layer,
+            res,
+            k,
+            geom,
+            &mut states[i][res as usize],
+        )?;
+        packets.push(packet);
+        // Advance across tile-part boundaries, including header-only parts.
+        while cursor == part_end && pi + 1 < parts.len() {
+            pi += 1;
+            cursor = parts[pi].data_start;
+            part_end = parts[pi].end;
         }
     }
 
-    if cursor != data.len() {
+    if let (Some(hdrs), false) = (packed, cs.ppm) {
+        if *hcursor != hdrs.len() {
+            return Err(JpxError::PacketBytesRemain {
+                at: *hcursor,
+                left: hdrs.len() - *hcursor,
+            });
+        }
+    }
+    if pi + 1 != parts.len() || cursor != part_end {
         return Err(JpxError::PacketBytesRemain {
-            at: tp.data_start + cursor,
-            left: data.len() - cursor,
+            at: cursor,
+            left: part_end.saturating_sub(cursor)
+                + parts[pi + 1..]
+                    .iter()
+                    .map(|p| p.end - p.data_start)
+                    .sum::<usize>(),
         });
     }
     Ok(packets)
+}
+
+/// Ordered `(layer, resolution, component, precinct)` packet visits per
+/// B.12.1.1..B.12.1.5 and POC changes (A.6.5), mirroring OpenJPEG `pi.c`.
+fn packet_visits(
+    cs: &Codestream,
+    params: &TileParams,
+    tile: &Rect,
+    geoms: &[Vec<ResGeom>],
+) -> Result<Vec<(u32, u32, usize, u64)>, JpxError> {
+    let nc = params.coding.len();
+    let nmax = params.coding.iter().map(|c| c.nl).max().unwrap_or(0);
+    let mut visits = Vec::new();
+    let mut seen = HashSet::new();
+    let mut walk = PrecinctWalk::new(cs, params)?;
+    walk.prepare(tile);
+
+    let mut push = |v: (u32, u32, usize, u64)| {
+        if seen.insert(v) {
+            visits.push(v);
+        }
+    };
+    let mut add = |poc: &PocChange| {
+        let c0 = poc.compno0 as usize;
+        let c1 = (poc.compno1 as usize).min(nc);
+        let r0 = poc.resno0;
+        let r1 = (poc.resno1 as usize).min(nmax as usize + 1) as u32;
+        let l1 = poc.layno1.min(params.layers);
+        match poc.progression {
+            Progression::Lrcp => {
+                for l in 0..l1 {
+                    for r in r0..r1 {
+                        for i in c0..c1 {
+                            if r <= params.coding[i].nl {
+                                for k in 0..geoms[i][r as usize].nprc {
+                                    push((l, r, i, k));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Progression::Rlcp => {
+                for r in r0..r1 {
+                    for l in 0..l1 {
+                        for i in c0..c1 {
+                            if r <= params.coding[i].nl {
+                                for k in 0..geoms[i][r as usize].nprc {
+                                    push((l, r, i, k));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Progression::Rpcl => {
+                for r in r0..r1 {
+                    for &y in &walk.ys {
+                        for &x in &walk.xs {
+                            for i in c0..c1 {
+                                if let Some(k) = walk.precinct_of(cs, tile, params, i, r, x, y) {
+                                    for l in 0..l1 {
+                                        push((l, r, i, k));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Progression::Pcrl => {
+                for &y in &walk.ys {
+                    for &x in &walk.xs {
+                        for i in c0..c1 {
+                            for r in r0..=(params.coding[i].nl.min(r1.saturating_sub(1))) {
+                                if let Some(k) = walk.precinct_of(cs, tile, params, i, r, x, y) {
+                                    for l in 0..l1 {
+                                        push((l, r, i, k));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Progression::Cprl => {
+                for i in c0..c1 {
+                    for &y in &walk.ys {
+                        for &x in &walk.xs {
+                            for r in r0..=(params.coding[i].nl.min(r1.saturating_sub(1))) {
+                                if let Some(k) = walk.precinct_of(cs, tile, params, i, r, x, y) {
+                                    for l in 0..l1 {
+                                        push((l, r, i, k));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    if params.pocs.is_empty() {
+        add(&PocChange {
+            resno0: 0,
+            compno0: 0,
+            layno1: params.layers,
+            resno1: nmax + 1,
+            compno1: nc as u32,
+            progression: params.progression,
+        });
+    } else {
+        for poc in &params.pocs {
+            add(poc);
+        }
+    }
+    Ok(visits)
+}
+
+/// Reference-grid position walk for RPCL/PCRL/CPRL (B.12.1.3..B.12.1.5).
+struct PrecinctWalk {
+    dx: i64,
+    dy: i64,
+    xs: Vec<i64>,
+    ys: Vec<i64>,
+}
+
+impl PrecinctWalk {
+    fn new(cs: &Codestream, params: &TileParams) -> Result<Self, JpxError> {
+        let mut dx = 0i64;
+        let mut dy = 0i64;
+        for (i, sp) in params.coding.iter().enumerate() {
+            let (xrsiz, yrsiz) = (
+                i64::from(cs.size.components[i].xrsiz),
+                i64::from(cs.size.components[i].yrsiz),
+            );
+            for r in 0..=sp.nl {
+                let shift = sp.nl - r;
+                let sx = 1i64
+                    .checked_shl(sp.precincts[r as usize].0 + shift)
+                    .and_then(|n| n.checked_mul(xrsiz))
+                    .ok_or(JpxError::InvalidField {
+                        at: 0,
+                        field: "precinct size",
+                        value: u64::from(sp.precincts[r as usize].0 + shift),
+                        what: "COD",
+                        reason: "precinct extent overflows",
+                    })?;
+                let sy = 1i64
+                    .checked_shl(sp.precincts[r as usize].1 + shift)
+                    .and_then(|n| n.checked_mul(yrsiz))
+                    .ok_or(JpxError::InvalidField {
+                        at: 0,
+                        field: "precinct size",
+                        value: u64::from(sp.precincts[r as usize].1 + shift),
+                        what: "COD",
+                        reason: "precinct extent overflows",
+                    })?;
+                dx = if dx == 0 { sx } else { dx.min(sx) };
+                dy = if dy == 0 { sy } else { dy.min(sy) };
+            }
+        }
+        if dx == 0 || dy == 0 {
+            return Err(JpxError::InvalidField {
+                at: 0,
+                field: "precinct size",
+                value: 0,
+                what: "COD",
+                reason: "precinct grid step is zero",
+            });
+        }
+        Ok(PrecinctWalk {
+            dx,
+            dy,
+            xs: Vec::new(),
+            ys: Vec::new(),
+        })
+    }
+
+    fn prepare(&mut self, tile: &Rect) {
+        self.xs = stepped_positions(tile.x0, tile.x1, self.dx);
+        self.ys = stepped_positions(tile.y0, tile.y1, self.dy);
+    }
+
+    /// Precinct index of `(x, y)` in component `comp` at resolution `res`,
+    /// following OpenJPEG `pi.c`'s alignment and relative-index equations.
+    fn precinct_of(
+        &self,
+        cs: &Codestream,
+        tile: &Rect,
+        params: &TileParams,
+        comp: usize,
+        res: u32,
+        x: i64,
+        y: i64,
+    ) -> Option<u64> {
+        let sp = &params.coding[comp];
+        if res > sp.nl {
+            return None;
+        }
+        let levelno = sp.nl - res;
+        let (ppx, ppy) = sp.precincts[res as usize];
+        let (rpx, rpy) = (ppx + levelno, ppy + levelno);
+        let (dx, dy) = (
+            i64::from(cs.size.components[comp].xrsiz),
+            i64::from(cs.size.components[comp].yrsiz),
+        );
+        let rx = dx.checked_mul(1i64.checked_shl(rpx)?)?;
+        let ry = dy.checked_mul(1i64.checked_shl(rpy)?)?;
+        let sx = dx.checked_mul(1i64.checked_shl(levelno)?)?;
+        let sy = dy.checked_mul(1i64.checked_shl(levelno)?)?;
+        let trx0 = ceil_div_scaled(tile.x0, sx);
+        let try0 = ceil_div_scaled(tile.y0, sy);
+        let trx1 = ceil_div_scaled(tile.x1, sx);
+        let try1 = ceil_div_scaled(tile.y1, sy);
+        if trx0 == trx1 || try0 == try1 {
+            return None;
+        }
+        let (px, py) = (1i64.checked_shl(ppx)?, 1i64.checked_shl(ppy)?);
+        if !((x.rem_euclid(rx) == 0) || (x == tile.x0 && trx0.checked_mul(sx)?.rem_euclid(rx) != 0))
+        {
+            return None;
+        }
+        if !((y.rem_euclid(ry) == 0) || (y == tile.y0 && try0.checked_mul(sy)?.rem_euclid(ry) != 0))
+        {
+            return None;
+        }
+        let prci = div_floor(ceil_div_scaled(x, sx), px) - div_floor(trx0, px);
+        let prcj = div_floor(ceil_div_scaled(y, sy), py) - div_floor(try0, py);
+        let pw = div_ceil(trx1, px) - div_floor(trx0, px);
+        let ph = div_ceil(try1, py) - div_floor(try0, py);
+        if pw <= 0 || ph <= 0 || prci < 0 || prci >= pw || prcj < 0 || prcj >= ph {
+            return None;
+        }
+        Some((prci + prcj * pw) as u64)
+    }
+}
+
+fn div_floor(a: i64, d: i64) -> i64 {
+    a.div_euclid(d)
+}
+
+fn div_ceil(a: i64, d: i64) -> i64 {
+    a.div_euclid(d) + i64::from(a.rem_euclid(d) != 0)
+}
+
+fn ceil_div_scaled(a: i64, d: i64) -> i64 {
+    div_ceil(a, d)
+}
+
+fn stepped_positions(start: i64, end: i64, step: i64) -> Vec<i64> {
+    let mut out = Vec::new();
+    let mut v = start;
+    while v < end {
+        out.push(v);
+        match v.checked_add(step - v.rem_euclid(step)) {
+            Some(next) if next > v => v = next,
+            _ => break,
+        }
+    }
+    out
 }
 
 /// Precinct grid and per-band, per-precinct code-block counts of one
@@ -423,7 +710,7 @@ fn res_geometry(
         let br = band_rect(&tc, sp.nl, res, *band).expect("band of valid res");
         let mut grid = Vec::with_capacity(nprc as usize);
         for k in 0..nprc {
-            let prc = precinct_rect(&tr, ppx, ppy, k, pw);
+            let prc = precinct_rect(res, &tr, ppx, ppy, k, pw);
             let (fx, wcount) = codeblock_span(prc.x0.max(br.x0), prc.x1.min(br.x1), cbits_w);
             let (fy, hcount) = codeblock_span(prc.y0.max(br.y0), prc.y1.min(br.y1), cbits_h);
             let _ = (fx, fy);
@@ -440,20 +727,6 @@ fn bands_of(res: u32) -> Vec<Band> {
         vec![Band::Ll]
     } else {
         vec![Band::Hl, Band::Lh, Band::Hh]
-    }
-}
-
-/// The `k`-th precinct rectangle of a resolution level, grid anchored at
-/// zero (B.6); raster order, x fastest (B.6/B.12.1).
-fn precinct_rect(tr: &Rect, ppx: u32, ppy: u32, k: u64, pw: u64) -> Rect {
-    let kx = (k % pw.max(1)) as i64;
-    let ky = (k / pw.max(1)) as i64;
-    let _ = tr;
-    Rect {
-        x0: kx.saturating_mul(1i64.checked_shl(ppx).unwrap_or(i64::MAX)),
-        y0: ky.saturating_mul(1i64.checked_shl(ppy).unwrap_or(i64::MAX)),
-        x1: (kx + 1).saturating_mul(1i64.checked_shl(ppx).unwrap_or(i64::MAX)),
-        y1: (ky + 1).saturating_mul(1i64.checked_shl(ppy).unwrap_or(i64::MAX)),
     }
 }
 
@@ -517,10 +790,12 @@ fn floor_log2(v: u32) -> u32 {
 
 #[allow(clippy::too_many_arguments)]
 fn read_packet<'a>(
-    data: &'a [u8],
+    full: &'a [u8],
     cursor: &mut usize,
+    part_end: usize,
+    packed: Option<&[u8]>,
+    hcursor: &mut usize,
     sop_count: &mut u32,
-    tp: &TilePart,
     params: &TileParams,
     component: usize,
     layer: u32,
@@ -529,9 +804,9 @@ fn read_packet<'a>(
     geom: &ResGeom,
     states: &mut [Vec<Option<PrcState>>],
 ) -> Result<Packet<'a>, JpxError> {
-    let at = tp.data_start + *cursor;
-    let window = data
-        .get(*cursor..)
+    let at = *cursor;
+    let window = full
+        .get(*cursor..part_end)
         .ok_or(JpxError::Truncated { at, what: "packet" })?;
 
     if params.sop {
@@ -568,18 +843,24 @@ fn read_packet<'a>(
         *sop_count += 1;
     }
 
-    let bio_start = *cursor;
-    let window = data.get(bio_start..).ok_or(JpxError::Truncated {
-        at,
-        what: "packet header",
-    })?;
+    let (header_buf, header_cursor, header_end) = match packed {
+        Some(data) => (data, hcursor, data.len()),
+        None => (full, &mut *cursor, part_end),
+    };
+    let bio_start = *header_cursor;
+    let window = header_buf
+        .get(bio_start..header_end)
+        .ok_or(JpxError::Truncated {
+            at,
+            what: "packet header",
+        })?;
     let mut bio = Bio::new(window);
     let present = bio.bit()?;
 
     if present == 0 {
         bio.in_align()?;
-        *cursor = bio_start + bio.bytes_used();
-        expect_eph(data, cursor, at, params.eph)?;
+        *header_cursor = bio_start + bio.bytes_used();
+        expect_eph(header_buf, header_cursor, header_end, at, params.eph)?;
         return Ok(Packet {
             layer,
             resolution: res,
@@ -709,8 +990,8 @@ fn read_packet<'a>(
     }
 
     bio.in_align()?;
-    *cursor = bio_start + bio.bytes_used();
-    expect_eph(data, cursor, at, params.eph)?;
+    *header_cursor = bio_start + bio.bytes_used();
+    expect_eph(header_buf, header_cursor, header_end, at, params.eph)?;
 
     // Slice the packet body: segments follow the header contiguously in the
     // recorded order (B.9).
@@ -720,13 +1001,21 @@ fn read_packet<'a>(
         for (take, len) in lens {
             let len = usize::try_from(len).unwrap_or(usize::MAX);
             let stop = cursor.checked_add(len).ok_or(JpxError::Truncated {
-                at: tp.data_start + *cursor,
+                at: *cursor,
                 what: "packet body",
             })?;
-            let slice = data.get(*cursor..stop).ok_or(JpxError::Truncated {
-                at: tp.data_start + *cursor,
-                what: "packet body",
-            })?;
+            let slice = full
+                .get(*cursor..stop.min(part_end))
+                .ok_or(JpxError::Truncated {
+                    at: *cursor,
+                    what: "packet body",
+                })?;
+            if slice.len() != len {
+                return Err(JpxError::Truncated {
+                    at: *cursor,
+                    what: "packet body",
+                });
+            }
             segments.push(Segment {
                 passes: take,
                 data: slice,
@@ -751,14 +1040,28 @@ fn read_packet<'a>(
 }
 
 /// EPH marker between header and body when Scod bit 2 is set.
-fn expect_eph(data: &[u8], cursor: &mut usize, at: usize, eph: bool) -> Result<(), JpxError> {
+fn expect_eph(
+    data: &[u8],
+    cursor: &mut usize,
+    part_end: usize,
+    at: usize,
+    eph: bool,
+) -> Result<(), JpxError> {
     if !eph {
         return Ok(());
     }
-    let marker = data.get(*cursor..*cursor + 2).ok_or(JpxError::Truncated {
-        at,
-        what: "EPH marker",
-    })?;
+    let marker = data
+        .get(*cursor..(*cursor + 2).min(part_end))
+        .ok_or(JpxError::Truncated {
+            at,
+            what: "EPH marker",
+        })?;
+    if marker.len() != 2 {
+        return Err(JpxError::Truncated {
+            at,
+            what: "EPH marker",
+        });
+    }
     if marker != [0xFF, 0x92] {
         let found = (u16::from(marker[0]) << 8) | u16::from(marker[1]);
         return Err(JpxError::InvalidField {

@@ -51,7 +51,11 @@ mod marker {
     pub(super) const POC: u16 = 0xFF5F;
     pub(super) const PPM: u16 = 0xFF60;
     pub(super) const PPT: u16 = 0xFF61;
+    pub(super) const CRG: u16 = 0xFF63;
     pub(super) const COM: u16 = 0xFF64;
+    pub(super) const TLM: u16 = 0xFF55;
+    pub(super) const PLM: u16 = 0xFF57;
+    pub(super) const PLT: u16 = 0xFF58;
     pub(super) const SOT: u16 = 0xFF90;
     pub(super) const SOD: u16 = 0xFF93;
     pub(super) const EOC: u16 = 0xFFD9;
@@ -164,11 +168,27 @@ impl ImageSize {
     }
 }
 
-/// Progression orders (T.800 Table A.16); RPCL/PCRL/CPRL are P2.
+/// Progression orders (T.800 Table A.16).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Progression {
     Lrcp,
     Rlcp,
+    Rpcl,
+    Pcrl,
+    Cprl,
+}
+
+impl Progression {
+    pub(crate) fn from_code(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(Self::Lrcp),
+            1 => Some(Self::Rlcp),
+            2 => Some(Self::Rpcl),
+            3 => Some(Self::Pcrl),
+            4 => Some(Self::Cprl),
+            _ => None,
+        }
+    }
 }
 
 /// Sub-band identity within a resolution level, Table B.1.
@@ -206,6 +226,8 @@ pub(crate) struct ComponentCoding {
     pub ycb: u32,
     /// Code-block style flags, Table A.19 (already validated).
     pub cblksty: u8,
+    /// Transformation: 0 = irreversible 9-7, 1 = reversible 5/3 (Table A.20).
+    pub qmfbid: u8,
     /// (PPx, PPy) exponents per resolution level, length NL + 1; (15, 15)
     /// everywhere when Scod/Scoc bit 0 is clear (Table A.21).
     pub precincts: Vec<(u32, u32)>,
@@ -235,6 +257,17 @@ pub(crate) enum QuantStyle {
     Derived,
     /// Style 2: scalar expounded; mantissa+exponent per sub-band.
     Expounded,
+}
+
+/// One progression-order change from a POC marker (T.800 A.6.5 / Table A.33).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PocChange {
+    pub resno0: u32,
+    pub compno0: u32,
+    pub layno1: u32,
+    pub resno1: u32,
+    pub compno1: u32,
+    pub progression: Progression,
 }
 
 /// Effective per-component QCD/QCC quantization (T.800 A.6.4/A.6.5).
@@ -267,6 +300,12 @@ pub(crate) struct TileParams {
     pub coding: Vec<ComponentCoding>,
     /// Indexed by component.
     pub quant: Vec<ComponentQuant>,
+    /// Progression-order changes (A.6.5); empty means use `progression`.
+    pub pocs: Vec<PocChange>,
+    /// Packed packet headers from PPM (main) or PPT (tile-part), A.7.3.
+    pub packed_headers: Option<Vec<u8>>,
+    /// Per-component ROI shift from RGN (A.6.3 / C.4.4).
+    pub roishift: Vec<u32>,
 }
 
 /// A parsed tile-part: identity, validated byte bounds and the effective
@@ -288,6 +327,8 @@ pub(crate) struct TilePart {
 pub(crate) struct Codestream {
     pub size: ImageSize,
     pub tile_parts: Vec<TilePart>,
+    /// True when packed packet headers come from a global PPM (A.7.3).
+    pub ppm: bool,
 }
 
 /// Ceil(a / 2^b) over signed a (the oracle's `opj_int_ceildivpow2`).
@@ -432,6 +473,10 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
     let mut qcd: Option<ComponentQuant> = None;
     let mut cocs: Vec<(u32, ComponentCoding)> = Vec::new();
     let mut qccs: Vec<(u32, ComponentQuant)> = Vec::new();
+    let mut pocs: Vec<PocChange> = Vec::new();
+    let mut ppm: Vec<Option<Vec<u8>>> = Vec::new();
+    let mut roishift: Vec<u32> = Vec::new();
+    let mut roi_seen: Vec<bool> = Vec::new();
     loop {
         let at = r.pos;
         let m = r.peek_marker()?;
@@ -478,11 +523,41 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
                 }
                 qccs.push((index, quant));
             }
+            // TLM (tile-part lengths) and CRG (component registration) are
+            // informational for codestream decoding: validate their framing.
+            marker::TLM | marker::PLM | marker::PLT => skip_segment(&mut r, at, "packet length")?,
+            marker::CRG => skip_segment(&mut r, at, "CRG")?,
             marker::COM => skip_segment(&mut r, at, "COM")?,
-            marker::POC => return Err(JpxError::Unsupported("progression order changes (POC)")),
-            marker::RGN => return Err(JpxError::Unsupported("region of interest (RGN)")),
-            marker::PPM => return Err(JpxError::Unsupported("packed packet headers (PPM)")),
-            marker::PPT => return Err(JpxError::Unsupported("packed packet headers (PPT)")),
+            marker::POC => {
+                if !pocs.is_empty() {
+                    return Err(JpxError::Duplicate("POC"));
+                }
+                let csiz = require_csiz(&siz, at)?;
+                pocs = read_poc(&mut r, at, csiz)?;
+            }
+            marker::PPM => {
+                let (z, data) = read_ppm(&mut r, at)?;
+                if ppm.len() <= z as usize {
+                    ppm.resize(z as usize + 1, None);
+                }
+                if ppm[z as usize].is_some() {
+                    return Err(JpxError::Duplicate("PPM"));
+                }
+                ppm[z as usize] = Some(data);
+            }
+            marker::RGN => {
+                let csiz = require_csiz(&siz, at)?;
+                if roishift.is_empty() {
+                    roishift = vec![0; csiz as usize];
+                    roi_seen = vec![false; csiz as usize];
+                }
+                let (comp, shift) = read_rgn(&mut r, at, csiz)?;
+                if roi_seen[comp as usize] {
+                    return Err(JpxError::Duplicate("RGN"));
+                }
+                roi_seen[comp as usize] = true;
+                roishift[comp as usize] = shift;
+            }
             other => return Err(JpxError::UnknownMarker { at, marker: other }),
         }
     }
@@ -491,9 +566,35 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
     let cod = cod.ok_or(JpxError::Missing("COD"))?;
     let qcd = qcd.ok_or(JpxError::Missing("QCD"))?;
     validate_grid(&size)?;
-    let main = merged_params(&size, &cod, &qcd, &cocs, &qccs, 0)?;
+    let expected_tiles = tile_count(&size)?;
+    let mut main = merged_params(&size, &cod, &qcd, &cocs, &qccs, 0)?;
+    let main_layers = main.layers;
+    let main_res = max_nl_in(&main) + 1;
+    main.pocs = pocs;
+    clamp_pocs(
+        &mut main.pocs,
+        main_layers,
+        main_res,
+        size.components.len() as u32,
+    );
+    if !roishift.is_empty() {
+        main.roishift = roishift;
+    }
+    let mut tile_params: Vec<TileParams> =
+        vec![main.clone(); usize::try_from(expected_tiles).unwrap_or(0)];
+    if !ppm.is_empty() {
+        let mut all = Vec::new();
+        for chunk in ppm {
+            all.extend(chunk.ok_or(JpxError::Missing("PPM"))?);
+        }
+        main.packed_headers = Some(all);
+        tile_params = vec![main.clone(); usize::try_from(expected_tiles).unwrap_or(0)];
+    }
+    let ppm = main.packed_headers.is_some();
 
     // --- tile-parts -----------------------------------------------------------
+    let mut tile_ppt: Vec<Vec<Option<Vec<u8>>>> =
+        vec![Vec::new(); usize::try_from(expected_tiles).unwrap_or(0)];
     let mut parts: Vec<TilePart> = Vec::new();
     loop {
         let at = r.pos;
@@ -517,90 +618,89 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
             });
         }
         let isot = u32::from(r.u16("Isot")?);
-        let psot = usize::try_from(r.u32("Psot")?).unwrap_or(usize::MAX);
+        let psot_raw = r.u32("Psot")?;
         let tpsot = r.u8("TPsot")?;
         let tnsot = r.u8("TNsot")?;
 
-        if isot != 0 {
-            return Err(JpxError::Unsupported("multi-tile codestreams"));
-        }
-        if psot == 0 {
-            return Err(JpxError::Unsupported("open-ended tile-part (Psot = 0)"));
-        }
-        // SOT header (12) + SOD (2) minimum, and within the codestream.
-        if psot < 14 {
-            return Err(JpxError::BadSegmentLength {
+        if u64::from(isot) >= tile_count(&size)? {
+            return Err(JpxError::InvalidField {
                 at: sot_at,
-                len: psot,
-                need: 14,
+                field: "Isot",
+                value: u64::from(isot),
                 what: "SOT",
+                reason: "outside the tile grid",
             });
         }
-        let end = match sot_at.checked_add(psot) {
-            Some(e) if e <= data.len() => e,
-            _ => {
-                return Err(JpxError::SegmentPastEnd {
+        // A.4.2 / B-11: Psot = 0 is an open-ended last tile-part, running to
+        // the next SOT or EOC marker; otherwise Psot is the exact tile-part
+        // byte length (SOT header 12 + SOD 2 minimum).
+        let open_ended = psot_raw == 0;
+        let mut end = if open_ended {
+            data.len()
+        } else {
+            let psot = usize::try_from(psot_raw).unwrap_or(usize::MAX);
+            if psot < 14 {
+                return Err(JpxError::BadSegmentLength {
                     at: sot_at,
                     len: psot,
+                    need: 14,
                     what: "SOT",
-                })
+                });
+            }
+            match sot_at.checked_add(psot) {
+                Some(e) if e <= data.len() => e,
+                _ => {
+                    return Err(JpxError::SegmentPastEnd {
+                        at: sot_at,
+                        len: psot,
+                        what: "SOT",
+                    })
+                }
             }
         };
         if r.pos > end {
             return Err(JpxError::PsotMismatch { at: sot_at });
         }
-        let seen_same_tile = parts.iter().filter(|p| p.tile == isot).count();
-        if usize::from(tpsot) != seen_same_tile {
-            return Err(JpxError::InvalidField {
-                at: sot_at,
-                field: "TPsot",
-                value: u64::from(tpsot),
-                what: "SOT",
-                reason: "tile-parts must appear in order starting at 0",
-            });
-        }
-        if tnsot != 0 && u32::from(tnsot) <= u32::from(tpsot) {
-            return Err(JpxError::InvalidField {
-                at: sot_at,
-                field: "TNsot",
-                value: u64::from(tnsot),
-                what: "SOT",
-                reason: "TNsot must exceed TPsot when non-zero",
-            });
-        }
+        // TPsot/TNsot are not enforced: T.803 p1_04 and production PDFs
+        // (pdfium-frc-10) carry non-conformant repeated TPsot=0/TNsot=1 and
+        // TPsot==TNsot, which the OpenJPEG oracle also accepts (issue 254).
+        // Ordering is instead derived from the linear sequence of SOTs.
 
-        // Tile-part header overrides: COD/COC/QCD/QCC belong to the first
-        // tile-part of the tile only (A.6.1-A.6.5 usage rules).
-        let mut params = main.clone();
+        // Tile-part header overrides accumulate across the tile's parts;
+        // each part inherits the effective parameters of the previous one.
+        let mut params = tile_params[isot as usize].clone();
         let mut t_cod: Option<CodSegment> = None;
         let mut t_qcd: Option<ComponentQuant> = None;
         let mut t_cocs: Vec<(u32, ComponentCoding)> = Vec::new();
         let mut t_qccs: Vec<(u32, ComponentQuant)> = Vec::new();
+        let mut t_pocs: Vec<PocChange> = Vec::new();
+        let mut t_ppt: Vec<(u8, Vec<u8>)> = Vec::new();
+        let mut t_roi: Vec<(u32, u32)> = Vec::new();
         loop {
             let at = r.pos;
             if at >= end {
                 return Err(JpxError::NoSod { at });
             }
             let m = r.peek_marker()?;
+            r.pos += 2;
             if m == marker::SOD {
-                r.pos += 2;
                 break;
             }
-            match (m, tpsot) {
-                (marker::COD, 0) => {
+            match m {
+                marker::COD => {
                     if t_cod.is_some() {
                         return Err(JpxError::Duplicate("COD"));
                     }
                     t_cod = Some(read_cod(&mut r, at)?);
                 }
-                (marker::COC, 0) => {
+                marker::COC => {
                     let (index, sp) = read_coc(&mut r, at, size.components.len() as u32)?;
                     if t_cocs.iter().any(|(i, _)| *i == index) {
                         return Err(JpxError::Duplicate("COC"));
                     }
                     t_cocs.push((index, sp));
                 }
-                (marker::QCD, 0) => {
+                marker::QCD => {
                     if t_qcd.is_some() {
                         return Err(JpxError::Duplicate("QCD"));
                     }
@@ -609,7 +709,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
                     debug_assert_eq!(index, u32::MAX);
                     t_qcd = Some(quant);
                 }
-                (marker::QCC, 0) => {
+                marker::QCC => {
                     let cap = t_cod.as_ref().map_or_else(|| max_nl_in(&main), |c| c.sp.nl);
                     let (index, quant) =
                         read_qcx(&mut r, at, Some(size.components.len() as u32), cap)?;
@@ -618,16 +718,23 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
                     }
                     t_qccs.push((index, quant));
                 }
-                (marker::COM, _) => skip_segment(&mut r, at, "COM")?,
-                (marker::COD | marker::COC | marker::QCD | marker::QCC, _) => {
-                    return Err(JpxError::Unsupported(
-                        "COD/COC/QCD/QCC marker in a non-first tile-part",
-                    ))
+                marker::TLM | marker::PLM | marker::PLT => {
+                    skip_segment(&mut r, at, "packet length")?
                 }
-                (other, _) => return Err(JpxError::UnknownMarker { at, marker: other }),
+                marker::CRG => skip_segment(&mut r, at, "CRG")?,
+                marker::COM => skip_segment(&mut r, at, "COM")?,
+                marker::POC => {
+                    t_pocs.extend(read_poc(&mut r, at, size.components.len() as u32)?);
+                }
+                marker::PPT => t_ppt.push(read_ppt(&mut r, at)?),
+                marker::RGN => t_roi.push(read_rgn(&mut r, at, size.components.len() as u32)?),
+                other => return Err(JpxError::UnknownMarker { at, marker: other }),
             }
         }
         let data_start = r.pos;
+        if open_ended {
+            end = next_tile_part_boundary(data, data_start)?;
+        }
         if data_start > end {
             return Err(JpxError::PsotMismatch { at: sot_at });
         }
@@ -651,6 +758,34 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
         for (index, quant) in t_qccs {
             params.quant[index as usize] = quant;
         }
+        if !t_pocs.is_empty() {
+            params.pocs.extend(t_pocs);
+            let layers = params.layers;
+            let res = max_nl_in(&params) + 1;
+            clamp_pocs(&mut params.pocs, layers, res, size.components.len() as u32);
+        }
+        for (z, data) in t_ppt {
+            let zi = z as usize;
+            if tile_ppt[isot as usize].len() <= zi {
+                tile_ppt[isot as usize].resize(zi + 1, None);
+            }
+            if tile_ppt[isot as usize][zi].is_some() {
+                return Err(JpxError::Duplicate("PPT"));
+            }
+            tile_ppt[isot as usize][zi] = Some(data);
+        }
+        if params.packed_headers.is_none() && !tile_ppt[isot as usize].is_empty() {
+            let mut all = Vec::new();
+            for chunk in &tile_ppt[isot as usize] {
+                all.extend(chunk.iter().cloned().flatten());
+            }
+            params.packed_headers = Some(all);
+        }
+        for (comp, shift) in t_roi {
+            params.roishift[comp as usize] = shift;
+        }
+        validate_coding_quant(&params)?;
+        tile_params[isot as usize] = params.clone();
         parts.push(TilePart {
             tile: isot,
             part: u32::from(tpsot),
@@ -673,16 +808,54 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream, JpxError> {
         }
     }
 
-    if r.remaining() != 0 {
+    // Producers sometimes pad a JP2 `jp2c` box with ASCII whitespace after
+    // EOC (e.g. the balloon fixture's trailing LF); other trailing bytes are
+    // still a terminal error.
+    if r.remaining() != 0
+        && !r.data[r.pos..]
+            .iter()
+            .all(|&b| matches!(b, b'\n' | b'\r' | 0x09 | b' '))
+    {
         return Err(JpxError::TrailingData { at: r.pos });
     }
     if parts.is_empty() {
         return Err(JpxError::Missing("SOT"));
     }
+    // B-5: every tile of the grid must be represented by at least one
+    // tile-part, and a declared TNsot must match the number of parts.
+    let expected = tile_count(&size)?;
+    let mut counts = vec![0usize; usize::try_from(expected).unwrap_or(usize::MAX)];
+    for p in &parts {
+        counts[p.tile as usize] += 1;
+    }
+    for (i, &count) in counts.iter().enumerate() {
+        if count == 0 {
+            return Err(JpxError::InvalidField {
+                at: 0,
+                field: "Isot",
+                value: i as u64,
+                what: "SOT",
+                reason: "tile grid has a tile with no tile-part",
+            });
+        }
+    }
     Ok(Codestream {
         size,
         tile_parts: parts,
+        ppm,
     })
+}
+
+/// A.4.2: for an open-ended tile-part (Psot = 0), find the next SOT or EOC.
+fn next_tile_part_boundary(data: &[u8], from: usize) -> Result<usize, JpxError> {
+    let mut i = from;
+    while i + 1 < data.len() {
+        if data[i] == 0xFF && (data[i + 1] == 0x90 || data[i + 1] == 0xD9) {
+            return Ok(i);
+        }
+        i += 1;
+    }
+    Err(JpxError::NoEoc { at: from, found: 0 })
 }
 
 fn require_csiz(siz: &Option<ImageSize>, at: usize) -> Result<u32, JpxError> {
@@ -735,14 +908,10 @@ fn read_siz(r: &mut Reader, at: usize) -> Result<ImageSize, JpxError> {
             "Part-2 / extended-profile codestreams (Rsiz high bit)",
         ));
     }
-    if rsiz > 1 {
-        return Err(JpxError::InvalidField {
-            at,
-            field: "Rsiz",
-            value: u64::from(rsiz),
-            what: "SIZ",
-            reason: "Part-1 profiles are 0x0000 and 0x0001",
-        });
+    // Table A.10/A.45: 0 = no profile, 1 = Profile-0, 2 = Profile-1.
+    // 3..=7 are cinema/IMF amendment profiles, outside Part-1 core.
+    if rsiz > 2 {
+        return Err(JpxError::Unsupported("non-Part-1 profile (Rsiz)"));
     }
     let xsiz = u64::from(r.u32("Xsiz")?);
     let ysiz = u64::from(r.u32("Ysiz")?);
@@ -872,9 +1041,7 @@ fn read_cod_fields(r: &mut Reader, at: usize) -> Result<CodSegment, JpxError> {
             reason: "Table A.16 values are 0..=4",
         });
     }
-    if prog_raw > 1 {
-        return Err(JpxError::Unsupported("RPCL/PCRL/CPRL progression"));
-    }
+    let progression = Progression::from_code(prog_raw).expect("prog_raw <= 4 checked above");
     let layers = u32::from(r.u16("layers")?);
     if layers == 0 {
         return Err(JpxError::InvalidField {
@@ -900,11 +1067,7 @@ fn read_cod_fields(r: &mut Reader, at: usize) -> Result<CodSegment, JpxError> {
         explicit_precincts: scod & 0x01 != 0,
         sop: scod & 0x02 != 0,
         eph: scod & 0x04 != 0,
-        progression: if prog_raw == 0 {
-            Progression::Lrcp
-        } else {
-            Progression::Rlcp
-        },
+        progression,
         layers,
         mct,
         sp,
@@ -997,9 +1160,6 @@ fn read_spcod(
             reason: "Table A.20 allows 0 or 1",
         });
     }
-    if qmfbid == 0 {
-        return Err(JpxError::Unsupported("irreversible 9-7 transform"));
-    }
     let mut precs = Vec::with_capacity(nl as usize + 1);
     if precincts {
         for i in 0..=nl {
@@ -1024,8 +1184,143 @@ fn read_spcod(
         xcb,
         ycb,
         cblksty,
+        qmfbid,
         precincts: precs,
     })
+}
+
+/// PPM packed-header chunk (A.7.3): `Zppm(1) | Nppm(4) | Nppm bytes`.
+fn read_ppm(r: &mut Reader, at: usize) -> Result<(u8, Vec<u8>), JpxError> {
+    let seg = r.segment(at, "PPM")?;
+    let z = r.u8("Zppm")?;
+    let n = usize::try_from(r.u32("Nppm")?).unwrap_or(usize::MAX);
+    if seg.remaining(r) != n {
+        return Err(JpxError::BadSegmentLength {
+            at,
+            len: seg.len,
+            need: 1 + 4 + n,
+            what: "PPM",
+        });
+    }
+    let data = r.take(n, "PPM")?.to_vec();
+    seg.finish(r)?;
+    Ok((z, data))
+}
+
+/// PPT packed-header chunk (A.7.3): `Zppt(1) | packed headers`.
+fn read_ppt(r: &mut Reader, at: usize) -> Result<(u8, Vec<u8>), JpxError> {
+    let seg = r.segment(at, "PPT")?;
+    let z = r.u8("Zppt")?;
+    let data = r.take(seg.remaining(r), "PPT")?.to_vec();
+    seg.finish(r)?;
+    Ok((z, data))
+}
+
+/// RGN ROI shift (A.6.3 / Table A.32).
+fn read_rgn(r: &mut Reader, at: usize, csiz: u32) -> Result<(u32, u32), JpxError> {
+    let seg = r.segment(at, "RGN")?;
+    let room = usize::from(csiz >= 257) + 1;
+    // Table A.32: Crgn(1/2) | Srgn(1, implied ROI style = 0) | SPrgn(1).
+    if seg.len != 2 + room + 2 {
+        return Err(JpxError::BadSegmentLength {
+            at,
+            len: seg.len,
+            need: 2 + room + 2,
+            what: "RGN",
+        });
+    }
+    let comp = if room == 1 {
+        u32::from(r.u8("Crgn")?)
+    } else {
+        u32::from(r.u16("Crgn")?)
+    };
+    let style = r.u8("Srgn")?;
+    if style != 0 {
+        return Err(JpxError::Unsupported("non-implied ROI style (Srgn)"));
+    }
+    let shift = u32::from(r.u8("SPrgn")?);
+    if comp >= csiz {
+        return Err(JpxError::InvalidField {
+            at,
+            field: "Crgn",
+            value: u64::from(comp),
+            what: "RGN",
+            reason: "component index outside Csiz",
+        });
+    }
+    if shift > 37 {
+        return Err(JpxError::InvalidField {
+            at,
+            field: "SPrgn",
+            value: u64::from(shift),
+            what: "RGN",
+            reason: "Ssiz bounds the ROI shift to 0..=37",
+        });
+    }
+    seg.finish(r)?;
+    Ok((comp, shift))
+}
+
+/// POC progression-order changes (A.6.5 / Table A.33).
+fn read_poc(r: &mut Reader, at: usize, csiz: u32) -> Result<Vec<PocChange>, JpxError> {
+    let seg = r.segment(at, "POC")?;
+    let room = usize::from(csiz >= 257) + 1;
+    let record = 5 + 2 * room;
+    // Table A.33: the body consists directly of N records (5 + 2*room bytes),
+    // with no separate Npoc field; Lpoc = 2 + N * record.
+    let body = seg.len - 2;
+    let npoc = body / record;
+    if npoc == 0 || body % record != 0 {
+        return Err(JpxError::BadSegmentLength {
+            at,
+            len: seg.len,
+            need: 2 + record,
+            what: "POC",
+        });
+    }
+    let mut out = Vec::with_capacity(npoc);
+    for _ in 0..npoc {
+        let resno0 = u32::from(r.u8("RSpoc")?);
+        let compno0 = if room == 1 {
+            u32::from(r.u8("CSpoc")?)
+        } else {
+            u32::from(r.u16("CSpoc")?)
+        };
+        let layno1 = u32::from(r.u16("LYEpoc")?);
+        let resno1 = u32::from(r.u8("REpoc")?);
+        let compno1 = if room == 1 {
+            u32::from(r.u8("CEpoc")?)
+        } else {
+            u32::from(r.u16("CEpoc")?)
+        };
+        let prog = r.u8("Ppoc")?;
+        let progression = Progression::from_code(prog).ok_or(JpxError::InvalidField {
+            at,
+            field: "Ppoc",
+            value: u64::from(prog),
+            what: "POC",
+            reason: "Table A.16 values are 0..=4",
+        })?;
+        if compno0 >= csiz {
+            return Err(JpxError::InvalidField {
+                at,
+                field: "CSpoc",
+                value: u64::from(compno0),
+                what: "POC",
+                reason: "component start outside Csiz",
+            });
+        }
+        out.push(PocChange {
+            resno0,
+            compno0,
+            layno1,
+            resno1,
+            compno1,
+            progression,
+        });
+    }
+    seg.finish(r)?;
+    Ok(out)
 }
 
 /// QCD (`csiz = None`) or QCC quantization body. `max_nl` bounds the
@@ -1168,6 +1463,9 @@ fn merged_params(
         eph: cod.eph,
         coding: vec![cod.sp.clone(); ncomp],
         quant: vec![qcd.clone(); ncomp],
+        pocs: Vec::new(),
+        packed_headers: None,
+        roishift: vec![0; ncomp],
     };
     for (index, sp) in cocs {
         params.coding[*index as usize] = sp.clone();
@@ -1187,7 +1485,37 @@ fn merged_params(
             });
         }
     }
+    validate_coding_quant(&params)?;
     Ok(params)
+}
+
+fn clamp_pocs(pocs: &mut [PocChange], layers: u32, resolutions: u32, components: u32) {
+    for p in pocs {
+        p.layno1 = p.layno1.min(layers);
+        p.resno1 = p.resno1.min(resolutions);
+        p.compno1 = p.compno1.min(components);
+    }
+}
+
+/// E.1: irreversible 9-7 uses scalar (derived/expounded) quantization,
+/// reversible 5/3 uses no-quantization exponent steps.
+fn validate_coding_quant(params: &TileParams) -> Result<(), JpxError> {
+    for (sp, q) in params.coding.iter().zip(params.quant.iter()) {
+        match (sp.qmfbid, q.style) {
+            (0, QuantStyle::Reversible) => {
+                return Err(JpxError::Unsupported(
+                    "reversible quantization with irreversible 9-7 transform",
+                ))
+            }
+            (1, QuantStyle::Derived | QuantStyle::Expounded) => {
+                return Err(JpxError::Unsupported(
+                    "scalar quantization with reversible 5/3 transform",
+                ))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 impl ComponentQuant {
@@ -1240,13 +1568,25 @@ fn validate_grid(size: &ImageSize) -> Result<(), JpxError> {
         });
     }
     for c in &size.components {
-        if c.xrsiz != 1 || c.yrsiz != 1 {
-            return Err(JpxError::Unsupported("component sub-sampling"));
+        if c.xrsiz == 0 || c.yrsiz == 0 || c.xrsiz > 255 || c.yrsiz > 255 {
+            return Err(JpxError::InvalidField {
+                at: 0,
+                field: "XRsiz/YRsiz",
+                value: u64::from(c.xrsiz.max(c.yrsiz)),
+                what: "SIZ",
+                reason: "A.5.1: sub-sampling factors are 1..=255",
+            });
         }
     }
     let tiles = tile_count(size)?;
-    if tiles != 1 {
-        return Err(JpxError::Unsupported("multi-tile codestreams"));
+    if tiles > (1 << 20) {
+        return Err(JpxError::InvalidField {
+            at: 0,
+            field: "tile grid",
+            value: tiles,
+            what: "SIZ",
+            reason: "tile count exceeds the supported grid ceiling",
+        });
     }
     Ok(())
 }
@@ -1293,6 +1633,33 @@ impl Codestream {
     pub(crate) fn tile_component_rect(&self, tile: &Rect, comp: usize) -> Option<Rect> {
         let c = self.size.components.get(comp)?;
         Some(rect_ceil(tile, i64::from(c.xrsiz), i64::from(c.yrsiz)))
+    }
+}
+
+/// Precinct `k` rectangle in resolution-domain coordinates (B.6; matches
+/// `opj_tcd_init_tile`). For `res = 0` the code-block group step is `2^PPx`
+/// anchored at `floor(tr.x0 / 2^PPx) * 2^PPx`; for `res > 0` it is
+/// `2^(PPx - 1)` anchored at half that origin, because the band grid is
+/// shifted by one sample at each decomposition level.
+pub(crate) fn precinct_rect(res: u32, tr: &Rect, ppx: u32, ppy: u32, k: u64, pw: u64) -> Rect {
+    let (ax, ay) = (floor_div(tr.x0, ppx) << ppx, floor_div(tr.y0, ppy) << ppy);
+    let (base_x, base_y, step_x, step_y) = if res == 0 {
+        (ax, ay, 1i64 << ppx, 1i64 << ppy)
+    } else {
+        (
+            ceil_div_generic(ax, 2),
+            ceil_div_generic(ay, 2),
+            1i64 << ppx.saturating_sub(1),
+            1i64 << ppy.saturating_sub(1),
+        )
+    };
+    let kx = (k % pw.max(1)) as i64;
+    let ky = (k / pw.max(1)) as i64;
+    Rect {
+        x0: base_x.saturating_add(kx.saturating_mul(step_x)),
+        y0: base_y.saturating_add(ky.saturating_mul(step_y)),
+        x1: base_x.saturating_add((kx + 1).saturating_mul(step_x)),
+        y1: base_y.saturating_add((ky + 1).saturating_mul(step_y)),
     }
 }
 
@@ -1488,25 +1855,45 @@ mod tests {
     }
 
     #[test]
-    fn rejects_irreversible_as_out_of_scope() {
+    fn rejects_irreversible_with_reversible_quantization() {
         let mut b = minimal();
         let cod = b.windows(2).position(|w| w == [0xFF, 0x52]).unwrap();
-        b[cod + 13] = 0x00; // SPcod qmfbid = 0 (9-7)
+        b[cod + 13] = 0x00; // SPcod qmfbid = 0 (9-7), but QCD is still reversible
         assert_eq!(
             parse(&b).err(),
-            Some(JpxError::Unsupported("irreversible 9-7 transform"))
+            Some(JpxError::Unsupported(
+                "reversible quantization with irreversible 9-7 transform"
+            ))
         );
     }
 
     #[test]
-    fn rejects_multi_tile_grid_as_out_of_scope() {
+    fn accepts_irreversible_with_scalar_quantization() {
+        let mut b = minimal();
+        // QCD: Lqcd = 5, Sqcd guard 1 / derived style 1, SPqcd = (10 << 11) | 16
+        b.splice(45..51, [0xFF, 0x5C, 0x00, 0x05, 0x21, 0x50, 0x10]);
+        let cod = b.windows(2).position(|w| w == [0xFF, 0x52]).unwrap();
+        b[cod + 13] = 0x00; // SPcod qmfbid = 0 (9-7)
+        let cs = parse(&b).expect("irreversible stream must parse");
+        assert_eq!(cs.tile_parts[0].params.coding[0].qmfbid, 0);
+        assert_eq!(cs.tile_parts[0].params.quant[0].style, QuantStyle::Derived);
+    }
+
+    #[test]
+    fn rejects_incomplete_multi_tile_grid() {
         let mut b = minimal();
         let siz = b.windows(2).position(|w| w == [0xFF, 0x51]).unwrap();
         b[siz + 6..siz + 10].copy_from_slice(&32u32.to_be_bytes()); // Xsiz
         b[siz + 22..siz + 26].copy_from_slice(&8u32.to_be_bytes()); // XTsiz
         assert_eq!(
             parse(&b).err(),
-            Some(JpxError::Unsupported("multi-tile codestreams"))
+            Some(JpxError::InvalidField {
+                at: 0,
+                field: "Isot",
+                value: 1,
+                what: "SOT",
+                reason: "tile grid has a tile with no tile-part",
+            })
         );
     }
 
@@ -1577,6 +1964,7 @@ mod tests {
             xcb: 6,
             ycb: 5,
             cblksty: 0,
+            qmfbid: 1,
             precincts: vec![(7, 7), (6, 5), (4, 4), (4, 4)],
         };
         // r = 0 uses min(cb, PP); r > 0 uses min(cb, PP - 1) (B-17/B-18).

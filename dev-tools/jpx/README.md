@@ -56,6 +56,35 @@ The other eight bit-exact streams (each one's blocking feature is listed in
 `p0_05`, `p0_06` carry nonzero Cclass-1 tolerances (lossy 5/3 quantization /
 RROI content) and `p1_*` are irreversible 9/7: all P2 territory regardless.
 
+## P2 acceptance set (2026-12-29)
+
+Implemented in `oxidize-pdf-core/src/parser/filter_impls/jpx/` on branch
+`feat/issue-950-jpx-p2-97` (dev-side decision 2026-12-29: full Part-1 core,
+order 9-7 -> multi-tile -> progressions; gate = `p0_09` bit-exact + T.803
+tolerances on `p1_*`, OpenJPEG 2.5.0 as dev-side adjudicator only).
+
+Bit-exact against C.6/C.7 committee references:
+
+- `p0_09` (9-7 irreversible + expounded quantization), `p0_03` (PCRL + POC +
+  4x4 sub-sampling + RGN + TLM/CRG), `p0_07` (256 tiles + POC across two
+  tile-parts), `p0_10` (2x2 tiles + RCT + 4x4 sub-sampling + header-only
+  tile-part), `p0_15` (RPCL + POC + RGN + signed + QCC + COM).
+- `p1_02`, `p1_04`, `p1_06` (Profile-1 9-7 + ICT + PPT/TLM, within T.803 C.7
+  peak/MSE bounds).
+- Real-world `pdfium-123-rlcp-97.jp2`, `pdfium-frc-10-view-c-rlcp-97.jp2`
+  and `preserve-balloon-a1b-rpcl-97.jp2` (pinned raster SHA-256 in
+  `oxidize-pdf-core/tests/jpx_adversarial_test.rs`).
+
+Adjudicator-gated exception: `p0_06` (12-bit, sub-sampled, RGN in main and
+tile-part headers) decodes byte-exact to OpenJPEG 2.5.0's output, but
+OpenJPEG itself differs from the C.6 reference PGX on that stream (peak 367 /
+MSE 2645.8 on comp 0), so its raster is pinned against the OpenJPEG digest.
+
+Remaining Unsupported in Part-1 core: `LAZY` selective arithmetic coding
+bypass (T.800 D.6) — blocks `p1_03` and `p1_05`, both marked `#[ignore]` with
+that reason in `decoder.rs` tests — and high-throughput Part-15 (`cblksty`
+bits 6/7), Part-2 (`Rsiz` high bit) and non-implied ROI styles (`Srgn != 0`).
+
 ## OpenJPEG binary (Tier 1 adjudicator)
 
 `sudo apt-get install libopenjp2-tools` (2.5.0 on noble). The Ubuntu build ships
