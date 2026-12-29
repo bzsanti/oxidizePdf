@@ -1,12 +1,44 @@
 {
   "issue": "#950",
-  "purpose": "Self-contained always-run fixtures (f1-f5 P1, f6 P2 lossy) plus real-world JP2 fixtures for the T6-pattern adversarial tier. The dev-tools gate corpus is gitignored and CI coverage skips it, so the round-trip fixtures guarantee the codestream/packet/EBCOT/IDWT/MCT path always runs. The real-world streams come from the t3-stress corpus PDFs (pinned in test-corpus/t3-stress/manifest.json); all three are multi-tile 9-7 (balloon is also RPCL), so the post-9-7 decoder rejects them at the multi-tile/progression boundary with explicit Unsupported errors, never panics, hangs or partial rasters.",
+  "purpose": "Self-contained always-run fixtures (f1-f5 P1, f6 P2 lossy, t803 conformance subset) plus real-world JP2 fixtures for the T6-pattern adversarial tier. The dev-tools gate corpus is gitignored and CI coverage skips it, so the round-trip and t803 fixtures guarantee the codestream/packet/EBCOT/IDWT/MCT path always runs. The real-world streams come from the t3-stress corpus PDFs (pinned in test-corpus/t3-stress/manifest.json); all three are multi-tile 9-7 (balloon is also RPCL), so the post-9-7 decoder rejects them at the multi-tile/progression boundary with explicit Unsupported errors, never panics, hangs or partial rasters.",
   "generation": "f1-f5: OpenJPEG 2.5.0 opj_compress on 32x32 sources, gray px(x,y) = (x*8 + y*5) mod 256, color RGB(x,y) = ((x*11+y) mod 256, (x*y) mod 256, (128+3x-2y) mod 256); expected rasters are those formulas (lossless by construction). f6: same RGB source compressed with `opj_compress -I -n 2 -r 5` (single tile, irreversible 9-7, expounded quantization, ICT); f6-97-ict.expected concatenates the three OpenJPEG 2.5.0 opj_decompress PGX payloads (component-interleaved by component). Real-world: poppler pdfimages 24.02.0 `-jp2 -q <src.pdf> <out>` (codestream bytes verbatim from the PDF; JP2 container rewrapped by poppler).",
-  "generated": "2026-12-25 (f6 added 2026-12-29)",
+  "generated": "2026-12-25 (f6/f7/t803/f8-f10 added 2026-12-29)",
   "sources": {
     "pdfium/pdfium_123.pdf": "3eef3b2771de6d0e2455a1daa6b8de52333b587fa78c4875915b5c8cce23a678",
     "pdfium/pdfium_FRC_10_8.2.4_View_C.pdf": "07e654d91b6f295dd054aeb49f51e712f001eb7f3c2ad97a44a81bae9a5f377b",
     "format-corpus/preserve_balloon_a1b_jp2k.pdf": "7e5f457dbf1ee161e1377a29723c1f03b3c94ba3d2322a7bb972dd1ca0a87b79"
+  },
+  "t803": {
+    "purpose": "Committed T.803 conformance subset (bit-exact committee PGX pins; p0_06 pinned to OpenJPEG 2.5.0; p1_02/04/06 pinned after T.803 C.7 tolerance validation) so the P1/P2 decode path is always covered in CI without the gitignored dev-tools/jpx/data corpus.",
+    "source_prefix": "https://raw.githubusercontent.com/uclouvain/openjpeg-data/39524bd3a601d90ed8e0177559400d23945f96a9/input/conformance/",
+    "raster_sha256": {
+      "p0_01": "2a9d28a0124ef23b59db4e9073dbe8e1e66c5341b26aa827d4abb3d3cb4c4fca",
+      "p0_03": "bb2a18459c36b1364f6a8d549c208a1651792063e9d5101b049731d41c4b3eb5",
+      "p0_06": "57e8c60fd5eaae6a888b68da8977e1436e69980af15e7fedfd778e3d67f1cb29",
+      "p0_09": "f4f367d009f19150bc565b115d9ccd4a078c8ed7f85976164777a7a1a66bd13a",
+      "p0_10": "9d3126e9e861c42619c56d3ac43c6f7981ce196c59a496b918ce8369576c8cbb",
+      "p0_11": "7999582c7f3e5dabb488b287f57fc302c8e01607f107aefc4fd3f4b1eb34cb80",
+      "p0_12": "8733cd1e9feb04cf36c3af4d57124ec0be0a150c75beacfdcc9cf84b31e6caad",
+      "p0_14": "f9a1067610b81bcd14df7b3d24b2470d6859d6ec89e47ed48bdef63252fed5fc",
+      "p0_16": "2a9d28a0124ef23b59db4e9073dbe8e1e66c5341b26aa827d4abb3d3cb4c4fca",
+      "p1_02": "b2dbd22b5640fa96f0cb7e71677b6b91f0e2cf5dc4f5148d17a3f3561945a364",
+      "p1_04": "cf8ae146952399f6ca922c2c9df3a3c2cd99ecc0a38c4a24116d711e74c64fa5",
+      "p1_06": "1de7a7046ff5b89e11ebe52ce23ded0f57bbc1103f5f0eee5927e33200c69448"
+    },
+    "sha256": {
+      "t803/p0_01.j2k": "a61ea8d21ad0f7f9b76796e0f841c3e125240f83e308e3b8d626f4356b9a1113",
+      "t803/p0_03.j2k": "0aa26db75e8414d554e1fa93a0c7e101f16bb203f1fe06983fdd0c01fa61ddee",
+      "t803/p0_06.j2k": "8a98292f29c4f04ef57c9a2974a1c254cca8297ce270c8baeb911bfe975c013d",
+      "t803/p0_09.j2k": "409c62a227497e7f2fc7e49055c02530cce742b6b385800b8a5aa4ae5bfab1a4",
+      "t803/p0_10.j2k": "0146480434740e7580ec5a413fd19654a2f1273dd7db25dc5d0b75ab98a9d706",
+      "t803/p0_11.j2k": "d20d8a13b570ef4adb0c8d4166568b043d00124c2db652ce7f78d85ac1d77b62",
+      "t803/p0_12.j2k": "741885b801b7b8a901b61792f52e0d67d05b7a87a7fc2a718c92cb6c969416fc",
+      "t803/p0_14.j2k": "3e8df4a1dc7e5edcd9478d2e5d350e16f802ef8da3161d63a979f94906440e54",
+      "t803/p0_16.j2k": "853d78ff805eff1aa9d6b97cea42ea4975d334b0d4d6b36f217baa0bc1314d27",
+      "t803/p1_02.j2k": "9fb9a26fbd769ea4fce1ca450ed605764af9931783eba49b3551b3a37b7a6f87",
+      "t803/p1_04.j2k": "fbbe812a6ce6abfc5d1eef02c2e3838c023c24f0ff0b1dcd79c4e1d018b3351f",
+      "t803/p1_06.j2k": "08a7fb96ba93bb3cd57183eee56ee92e91cb58193a378c6a4208d8cf1877459b"
+    }
   },
   "fixtures": {
     "f1-plain.j2k": {
@@ -48,6 +80,24 @@
     "f7-97-tiles-psot0.j2k": {
       "sha256": "37621205712300b037ec6a86adab68bfa4b753e50df1b3ab6b99049e7f41ff0c",
       "profile": "f7 with last SOT Psot = 0 (open-ended tile-part, A.4.2)"
+    },
+    "f8-poc-tileparts.j2k": {
+      "sha256": "0278e5c0261ff6265455c3dfaf7b57180be20650d9452ab0831606532d014d34",
+      "profile": "32x32 gray 9-7, 2x2 tiles, LRCP with POC to CPRL, tile-parts by layer, RESET, COM (-I -n 3 -p LRCP -POC T1=0,0,1,3,1,CPRL -TP L -t 16,16 -M 2 -C poc-tp)",
+      "raster_sha256": "cf1c9cc499696f5de84ee3ad7d505f902f511190073a1b0ee7f98c0cf01955e2",
+      "raster_oracle": "OpenJPEG 2.5.0 opj_decompress, byte-exact"
+    },
+    "f9-cprl-roi-sub.j2k": {
+      "sha256": "eed7c7cda26809337ebebbe952ec17ff3f3f1fe174421a5e890db6a38f909e8d",
+      "profile": "RGB 9-7, CPRL, ROI component 0 U=2, 2x2 sub-sampling, explicit 8x8 precincts (-I -n 2 -p CPRL -ROI c=0,U=2 -c [8,8] -s 2,2)",
+      "raster_sha256": "72000e9cfe054e7dfe9d39258f965694f80e00a7ab82c7e3666caf5a2be2703c",
+      "raster_oracle": "OpenJPEG 2.5.0 opj_decompress, byte-exact"
+    },
+    "f10-pcrl-tlm-plt.j2k": {
+      "sha256": "144e8e59bfdd083f81ee9e6e096873f92ad7b7383549937a2270fbb7fad1df22",
+      "profile": "32x32 gray 9-7, PCRL, TLM/PLT/SOP/EPH, RESET+SEGTERM+SEGMARK (-I -n 2 -p PCRL -M 34 -SOP -EPH -TLM -PLT)",
+      "raster_sha256": "7981b4bd3511d3ea4999908881a29e303a9bf937d57d7cf8f6ed893752f4bca8",
+      "raster_oracle": "OpenJPEG 2.5.0 opj_decompress, byte-exact"
     },
     "pdfium-123-rlcp-97.jp2": {
       "sha256": "7905e1a5c74eefe6bf072cab50cd6f40aac2834273fee241926e783b8357d8d6",

@@ -1274,6 +1274,207 @@ mod tests {
         );
     }
 
+    /// Committed T.803 conformance subset. Digests are pinned from the
+    /// committee PGX baselines for bit-exact streams (p0_06 from OpenJPEG
+    /// 2.5.0) and from the validated C.7-tolerance rasters for p1_02/04/06.
+    /// Unlike the optional `dev-tools/jpx/data` gate corpus, these streams
+    /// always run in CI without gitignored external data.
+    #[test]
+    fn committed_t803_fixtures_decode_bit_exact() {
+        use sha2::{Digest, Sha256};
+        let cases = [
+            (
+                "p0_01",
+                "2a9d28a0124ef23b59db4e9073dbe8e1e66c5341b26aa827d4abb3d3cb4c4fca",
+            ),
+            (
+                "p0_03",
+                "bb2a18459c36b1364f6a8d549c208a1651792063e9d5101b049731d41c4b3eb5",
+            ),
+            (
+                "p0_06",
+                "57e8c60fd5eaae6a888b68da8977e1436e69980af15e7fedfd778e3d67f1cb29",
+            ),
+            (
+                "p0_09",
+                "f4f367d009f19150bc565b115d9ccd4a078c8ed7f85976164777a7a1a66bd13a",
+            ),
+            (
+                "p0_10",
+                "9d3126e9e861c42619c56d3ac43c6f7981ce196c59a496b918ce8369576c8cbb",
+            ),
+            (
+                "p0_11",
+                "7999582c7f3e5dabb488b287f57fc302c8e01607f107aefc4fd3f4b1eb34cb80",
+            ),
+            (
+                "p0_12",
+                "8733cd1e9feb04cf36c3af4d57124ec0be0a150c75beacfdcc9cf84b31e6caad",
+            ),
+            (
+                "p0_14",
+                "f9a1067610b81bcd14df7b3d24b2470d6859d6ec89e47ed48bdef63252fed5fc",
+            ),
+            (
+                "p0_16",
+                "2a9d28a0124ef23b59db4e9073dbe8e1e66c5341b26aa827d4abb3d3cb4c4fca",
+            ),
+            (
+                "p1_02",
+                "b2dbd22b5640fa96f0cb7e71677b6b91f0e2cf5dc4f5148d17a3f3561945a364",
+            ),
+            (
+                "p1_04",
+                "cf8ae146952399f6ca922c2c9df3a3c2cd99ecc0a38c4a24116d711e74c64fa5",
+            ),
+            (
+                "p1_06",
+                "1de7a7046ff5b89e11ebe52ce23ded0f57bbc1103f5f0eee5927e33200c69448",
+            ),
+        ];
+        for (name, expected) in cases {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/issue950/t803")
+                .join(format!("{name}.j2k"));
+            let bytes =
+                std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let raster = decode_raster(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let hex: String = Sha256::digest(&raster)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, expected, "{name} raster digest");
+        }
+    }
+
+    /// Synthetic P2 fixtures (OpenJPEG 2.5.0 byte-exact adjudication):
+    /// POC + tile-parts + RESET, CPRL + ROI + sub-sampling + precincts,
+    /// PCRL + TLM/PLT/SOP/EPH + RESET/SEGTERM/SEGMARK.
+    #[test]
+    fn committed_synthetic_p2_fixtures_decode_bit_exact() {
+        use sha2::{Digest, Sha256};
+        let cases = [
+            (
+                "f8-poc-tileparts.j2k",
+                "cf1c9cc499696f5de84ee3ad7d505f902f511190073a1b0ee7f98c0cf01955e2",
+            ),
+            (
+                "f9-cprl-roi-sub.j2k",
+                "72000e9cfe054e7dfe9d39258f965694f80e00a7ab82c7e3666caf5a2be2703c",
+            ),
+            (
+                "f10-pcrl-tlm-plt.j2k",
+                "7981b4bd3511d3ea4999908881a29e303a9bf937d57d7cf8f6ed893752f4bca8",
+            ),
+        ];
+        for (file, expected) in cases {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/issue950")
+                .join(file);
+            let bytes =
+                std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let raster = decode_raster(&bytes).unwrap_or_else(|error| panic!("{file}: {error}"));
+            let hex: String = Sha256::digest(&raster)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, expected, "{file} raster digest");
+        }
+    }
+
+    fn committed_fixture(name: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/issue950")
+            .join(name);
+        std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    }
+
+    fn marker_at(data: &[u8], code: u8) -> Option<usize> {
+        let mut i = 0;
+        while i + 1 < data.len() {
+            if data[i] == 0xFF && !matches!(data[i + 1], 0x00 | 0xFF) {
+                if data[i + 1] == code {
+                    return Some(i);
+                }
+                if data[i + 1] == 0xD9 {
+                    break;
+                }
+                if matches!(data[i + 1], 0x4F | 0xD8 | 0x01 | 0x90 | 0x93 | 0xD0..=0xD7) {
+                    i += 2;
+                    continue;
+                }
+                if i + 4 <= data.len() {
+                    let len = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
+                    if len >= 2 {
+                        i += 2 + len;
+                        continue;
+                    }
+                }
+            }
+            i += 1;
+        }
+        None
+    }
+
+    #[test]
+    fn committed_fixture_malformed_inputs_are_rejected() {
+        let f8 = committed_fixture("f8-poc-tileparts.j2k");
+        for cut in [0, 1, 2, 4, 6, 8, 12, f8.len() - 10] {
+            assert!(decode_raster(&f8[..cut]).is_err(), "truncation at {cut}");
+        }
+        let siz = marker_at(&f8, 0x51).unwrap();
+        let cod = marker_at(&f8, 0x52).unwrap();
+        let poc = marker_at(&f8, 0x5F).unwrap();
+        assert_eq!(&f8[siz..siz + 2], b"\xff\x51");
+        assert_eq!(&f8[cod..cod + 2], b"\xff\x52");
+        assert_eq!(&f8[poc..poc + 2], b"\xff\x5f");
+        let mut m = f8.clone();
+        m[siz + 4..siz + 6].copy_from_slice(&0x8000u16.to_be_bytes());
+        assert!(decode_raster(&m).is_err(), "Part-2 Rsiz");
+        m[siz + 4..siz + 6].copy_from_slice(&7u16.to_be_bytes());
+        assert!(decode_raster(&m).is_err(), "non-Part-1 Rsiz");
+        m[siz + 4..siz + 6].copy_from_slice(&0u16.to_be_bytes());
+        m[siz + 40..siz + 42].copy_from_slice(&0u16.to_be_bytes());
+        assert!(decode_raster(&m).is_err(), "Csiz=0");
+        let mut m = f8.clone();
+        m[cod + 7] = 5;
+        assert!(decode_raster(&m).is_err(), "progression order 5");
+        m[cod + 7] = 0;
+        m[cod + 8..cod + 10].copy_from_slice(&0u16.to_be_bytes());
+        assert!(decode_raster(&m).is_err(), "layers=0");
+        m[cod + 8..cod + 10].copy_from_slice(&1u16.to_be_bytes());
+        m[cod + 10] = 2;
+        assert!(decode_raster(&m).is_err(), "mct=2");
+        m[cod + 10] = 0;
+        m[cod + 11] = 33;
+        assert!(decode_raster(&m).is_err(), "NLsyz=33");
+        m[cod + 11] = 2;
+        m[cod + 12] = 9;
+        assert!(decode_raster(&m).is_err(), "xcb=9");
+        m[cod + 12] = 4;
+        m[cod + 14] |= 0x01;
+        assert!(decode_raster(&m).is_err(), "LAZY cblksty");
+        m[cod + 14] = 0xC0;
+        assert!(decode_raster(&m).is_err(), "Part-15 cblksty");
+        m[cod + 14] = 0;
+        m[cod + 15] = 2;
+        assert!(decode_raster(&m).is_err(), "qmfbid=2");
+        let mut m = f8.clone();
+        let len = u16::from_be_bytes([m[poc + 2], m[poc + 3]]) as usize;
+        let segment = m[poc..poc + 2 + len].to_vec();
+        m.splice(poc + 2 + len..poc + 2 + len, segment);
+        assert!(decode_raster(&m).is_err(), "duplicate POC");
+        let mut m = f8.clone();
+        let com = marker_at(&m, 0x64).unwrap();
+        m[com + 1] = 0x01;
+        assert!(decode_raster(&m).is_err(), "unknown marker");
+        let p03 = committed_fixture("t803/p0_03.j2k");
+        let rgn = marker_at(&p03, 0x5E).unwrap();
+        let mut m = p03.clone();
+        m[rgn + 9] = 1;
+        assert!(decode_raster(&m).is_err(), "non-implied ROI style");
+    }
+
     #[test]
     fn p0_03_decodes_bit_exact() {
         // PCRL + POC + sub-sampling + RGN + signed + TLM/CRG (T.803 C.6).
