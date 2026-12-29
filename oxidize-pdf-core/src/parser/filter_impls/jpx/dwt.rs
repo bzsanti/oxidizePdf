@@ -1,4 +1,4 @@
-//! Inverse DWT, reversible 5/3 only (#950 P1, M4).
+//! Inverse DWT, reversible 5/3 (P1) and irreversible 9/7 (P2).
 //!
 //! Reconstruction lifting per Rec. ITU-T T.800 | ISO/IEC 15444-1 F.3.6 and
 //! F.3.8.1: Equations (F-5)/(F-6) with the F.3.7 periodic-symmetric
@@ -10,8 +10,9 @@
 //!
 //! Degenerate lines (F.3.6): length one is passed through when the origin
 //! is even, halved (truncating, like the oracle's integer division) when
-//! odd. Irreversible 9-7 is P2 and unreachable from P1 inputs (the
-//! codestream layer rejects `qmfbid = 0`).
+//! odd. The irreversible 9/7 lifting below is transcribed from OpenJPEG
+//! 2.5.0 `dwt.c` (`opj_v8dwt_decode`), including its `two_invK` convention,
+//! f32 operation order and reflected-edge `c + c` tail.
 
 /// Reconstruct one parent line from its two band groups.
 ///
@@ -89,6 +90,80 @@ pub(crate) fn idwt53_line(
         }
     }
     out.copy_from_slice(&tmp);
+}
+
+/// 9/7 lifting constants from T.800 Table F.4, as f32 in OpenJPEG `dwt.c`.
+const K: f32 = 1.230174105;
+const TWO_INV_K: f32 = 1.625732422;
+const ALPHA: f32 = -1.586134342;
+const BETA: f32 = -0.052980118;
+const GAMMA: f32 = 0.882911075;
+const DELTA: f32 = 0.443506852;
+
+/// Reconstruct one parent line through the irreversible 9/7 lifting
+/// (F.3.8.2, vertical/horizontal identical in 1-D). `w` holds the two
+/// dequantized band groups interleaved: low at `cas + 2*i` for `i < sn`,
+/// high at `1 - cas + 2*j` for `j < dn`, with `cas = !even_first`.
+/// `sn + dn == w.len()`; lines of length <= 1 are passed through, matching
+/// the oracle's early return.
+pub(crate) fn idwt97_line(w: &mut [f32], even_first: bool, sn: usize, dn: usize) {
+    debug_assert_eq!(w.len(), sn + dn);
+    if w.len() <= 1 {
+        return;
+    }
+    let (low0, high0) = if even_first { (0, 1) } else { (1, 0) };
+    for i in 0..sn {
+        w[low0 + 2 * i] *= K;
+    }
+    for j in 0..dn {
+        w[high0 + 2 * j] *= TWO_INV_K;
+    }
+    // OpenJPEG's four `opj_v8dwt_decode_step2` calls, in reverse lifting
+    // order with negated forward coefficients.
+    update_97(w, even_first, sn, dn, true, -DELTA);
+    update_97(w, even_first, sn, dn, false, -GAMMA);
+    update_97(w, even_first, sn, dn, true, -BETA);
+    update_97(w, even_first, sn, dn, false, -ALPHA);
+}
+
+/// One symmetric-extension update step on the low (`update_low`) or high
+/// (`update_high`) interleaved group. Reflected edges use `c + c` on the
+/// single repeated neighbour, matching `opj_v8dwt_decode_step2`'s tail.
+fn update_97(w: &mut [f32], even_first: bool, sn: usize, dn: usize, update_low: bool, c: f32) {
+    let (target0, neighbour0, count, last_neighbour) = if update_low {
+        (
+            usize::from(!even_first),
+            usize::from(even_first),
+            sn,
+            dn.saturating_sub(1),
+        )
+    } else {
+        (
+            usize::from(even_first),
+            usize::from(!even_first),
+            dn,
+            sn.saturating_sub(1),
+        )
+    };
+    if count == 0 {
+        return;
+    }
+    for i in 0..count {
+        let left = if update_low == even_first {
+            i.saturating_sub(1)
+        } else {
+            i.min(last_neighbour)
+        };
+        let right = (i + usize::from(update_low != even_first)).min(last_neighbour);
+        let pos = target0 + 2 * i;
+        let a = w[neighbour0 + 2 * left];
+        let b = w[neighbour0 + 2 * right];
+        w[pos] += if left == right {
+            a * (c + c)
+        } else {
+            (a + b) * c
+        };
+    }
 }
 
 #[cfg(test)]

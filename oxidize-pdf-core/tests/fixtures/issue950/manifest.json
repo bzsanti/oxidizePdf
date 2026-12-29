@@ -1,8 +1,8 @@
 {
   "issue": "#950",
-  "purpose": "Self-contained always-run fixtures (f1-f5) for the P1 decode path plus real-world JP2 fixtures for the T6-pattern adversarial tier. The dev-tools gate corpus is gitignored and CI coverage skips it, so the round-trip fixtures guarantee the codestream/packet/EBCOT/IDWT/RCT path always runs. The real-world streams come from the t3-stress corpus PDFs (pinned in test-corpus/t3-stress/manifest.json); all three are OUTSIDE the P1 profile (lossy 9-7; balloon is also RPCL), pinning that the P1 decoder rejects real production data with explicit Unsupported errors, never panics, hangs or partial rasters.",
-  "generation": "f1-f5: OpenJPEG 2.5.0 opj_compress on 32x32 sources, gray px(x,y) = (x*8 + y*5) mod 256, color RGB(x,y) = ((x*11+y) mod 256, (x*y) mod 256, (128+3x-2y) mod 256); expected rasters are those formulas (lossless by construction). Real-world: poppler pdfimages 24.02.0 `-jp2 -q <src.pdf> <out>` (codestream bytes verbatim from the PDF; JP2 container rewrapped by poppler).",
-  "generated": "2026-12-25",
+  "purpose": "Self-contained always-run fixtures (f1-f5 P1, f6 P2 lossy) plus real-world JP2 fixtures for the T6-pattern adversarial tier. The dev-tools gate corpus is gitignored and CI coverage skips it, so the round-trip fixtures guarantee the codestream/packet/EBCOT/IDWT/MCT path always runs. The real-world streams come from the t3-stress corpus PDFs (pinned in test-corpus/t3-stress/manifest.json); all three are multi-tile 9-7 (balloon is also RPCL), so the post-9-7 decoder rejects them at the multi-tile/progression boundary with explicit Unsupported errors, never panics, hangs or partial rasters.",
+  "generation": "f1-f5: OpenJPEG 2.5.0 opj_compress on 32x32 sources, gray px(x,y) = (x*8 + y*5) mod 256, color RGB(x,y) = ((x*11+y) mod 256, (x*y) mod 256, (128+3x-2y) mod 256); expected rasters are those formulas (lossless by construction). f6: same RGB source compressed with `opj_compress -I -n 2 -r 5` (single tile, irreversible 9-7, expounded quantization, ICT); f6-97-ict.expected concatenates the three OpenJPEG 2.5.0 opj_decompress PGX payloads (component-interleaved by component). Real-world: poppler pdfimages 24.02.0 `-jp2 -q <src.pdf> <out>` (codestream bytes verbatim from the PDF; JP2 container rewrapped by poppler).",
+  "generated": "2026-12-25 (f6 added 2026-12-29)",
   "sources": {
     "pdfium/pdfium_123.pdf": "3eef3b2771de6d0e2455a1daa6b8de52333b587fa78c4875915b5c8cce23a678",
     "pdfium/pdfium_FRC_10_8.2.4_View_C.pdf": "07e654d91b6f295dd054aeb49f51e712f001eb7f3c2ad97a44a81bae9a5f377b",
@@ -33,15 +33,35 @@
       "sha256": "403a263ccbf9a1f2244d9a054383bba64fbcee4fe074fc6c777197c2938a2d85",
       "profile": "JP2 container of the f5 codestream (peel test, M5)"
     },
+    "f6-97-ict.j2k": {
+      "sha256": "4343afdb6f819c71c6da6f7ddd0220611c135064e9b92a87a910549ff14f621b",
+      "profile": "3 comps LRCP NL=1 single-tile irreversible 9-7 + expounded quantization + ICT (-I -n 2 -r 5) - P2 lossy"
+    },
+    "f6-97-ict.expected": {
+      "sha256": "6634567685a2a83c43a0d71dc43b37de275d0349ad15e00080c6bce94400a760",
+      "profile": "OpenJPEG 2.5.0 opj_decompress PGX payloads of f6, concatenated by component (32x32x3)"
+    },
+    "f7-97-tiles.j2k": {
+      "sha256": "f50e62c3e9fc79d47ad077363fc582f7f978bfc8676e6fa463146890be444716",
+      "profile": "3 comps 64x64 LRCP 9-7 + ICT, 2x2 tiles of 32x32 (-I -n 2 -t 32,32) - P2 multi-tile"
+    },
+    "f7-97-tiles-psot0.j2k": {
+      "sha256": "37621205712300b037ec6a86adab68bfa4b753e50df1b3ab6b99049e7f41ff0c",
+      "profile": "f7 with last SOT Psot = 0 (open-ended tile-part, A.4.2)"
+    },
     "pdfium-123-rlcp-97.jp2": {
       "sha256": "7905e1a5c74eefe6bf072cab50cd6f40aac2834273fee241926e783b8357d8d6",
       "from": "pdfium/pdfium_123.pdf image 0",
-      "profile": "3 comps RLCP 9-7 irreversible (qmfbid=0) - P2"
+      "profile": "3 comps RLCP 9-7 irreversible (qmfbid=0), 5x7 tiles x 6 tile-parts - P2 multi-tile",
+      "raster_sha256": "db225c40c6e6aa10057c15819fcc8d38e40b9730386b184ea2a0cc6d968d1f4b",
+      "raster_oracle": "OpenJPEG 2.5.0 opj_decompress, byte-exact"
     },
     "pdfium-frc-10-view-c-rlcp-97.jp2": {
       "sha256": "23a531955309c94139341a04cb24caeb42fd8702b88d7ddf2a33004c04b96747",
       "from": "pdfium/pdfium_FRC_10_8.2.4_View_C.pdf image 0",
-      "profile": "1 comp RLCP 9-7 irreversible (qmfbid=0) - P2"
+      "profile": "1 comp RLCP 9-7 irreversible (qmfbid=0), 2x2 tiles, non-conformant TPsot==TNsot tolerated - P2 multi-tile",
+      "raster_sha256": "7b966bfa654e46930e61d70a4b2cda2246f560f92365be8a77bfbdc3cffe7d97",
+      "raster_oracle": "OpenJPEG 2.5.0 opj_decompress, byte-exact"
     },
     "preserve-balloon-a1b-rpcl-97.jp2": {
       "sha256": "26e4b760603907606e2c197dd2211974e7ac4909a1a105dd2b15f4008b47e79a",
