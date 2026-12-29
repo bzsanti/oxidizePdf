@@ -191,3 +191,6 @@ oxidize-pdf-core/out/
 
 # Local daily task tracking
 /TASKS.md
+
+# JPX oracle corpus (dev-side verification data, #950): bytes never committed, see dev-tools/jpx/manifest.json
+dev-tools/jpx/data/

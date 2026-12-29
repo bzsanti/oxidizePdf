@@ -5,6 +5,17 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+    paths:
+      - "oxidize-pdf-core/**"
+      - "oxidize-pdf-cli/**"
+      - "tools/**"
+      - "examples/**"
+      - "benches/**"
+      - "test-corpus/**"
+      - "docs/benchmarks/**"
+      - "Cargo.*"
+      - "scripts/**"
+      - ".github/workflows/corpus-tests.yml"
   workflow_dispatch:
   schedule:
     - cron: '0 3 * * *'      # Nightly at 03:00 UTC (T2 + T3)

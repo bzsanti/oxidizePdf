@@ -22,6 +22,7 @@ waiting for a user to report the next instance.
 |-------------------|-----------------------------------------------------|---------------------|
 | `parse_document`  | parse (all 4 strictness modes) + page-tree walk     | #401, #82, #260, #415, #426 |
 | `extract_text`    | lenient parse + text extraction, reorder off/on     | #389/#403/#408/#417/#422/#425 (crash-only) |
+| `jpx_decode`      | bounded `/JPXDecode` decode (raw J2K or JP2 box)    | #950 P2 JPX code path (T6 direct target)    |
 
 `extract_text` is a **crash-only** guard. The *logical* invariant for that
 family — "reordering columns must not shred a token" — is a wrong-but-not-
@@ -35,6 +36,7 @@ cargo install cargo-fuzz          # once
 cargo +nightly fuzz run parse_document          # runs until a crash or Ctrl-C
 cargo +nightly fuzz run parse_document -- -max_total_time=300   # time-boxed
 cargo +nightly fuzz run extract_text
+cargo +nightly fuzz run jpx_decode
 ```
 
 ### Seeding the corpus (optional but much faster)

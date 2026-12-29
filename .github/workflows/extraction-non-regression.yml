@@ -1,0 +1,121 @@
+name: Extraction non-regression
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Ref to measure (defaults to the dispatched ref; use the picker for a tag)"
+        required: false
+        default: ""
+
+# #947 AC4: per-metric v1.0 non-regression thresholds enforced every release.
+# Baseline truth is docs/benchmarks/extraction-non-regression.json, sealed from
+# the published-version record; the gate itself is
+# tools/benchmarks/non_regression_gate.py. Full corpus run (~30 min); it does
+# not run on ordinary PRs by maintainer decision 2026-12-23.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DATASET_DIR: ${{ github.workspace }}/../omnidocbench-v1.0-f5f559b
+      EVALUATOR_DIR: ${{ github.workspace }}/../OmniDocBench-v1.0-eval
+      VENV_DIR: ${{ github.workspace }}/../omnidocbench-v1.0-eval-venv
+      RUN_DIR: ${{ github.workspace }}/target/non-regression-run
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.10'   # matches the sealed record venv (3.10.20)
+
+      - name: Verify the gate tool
+        run: python3 -m unittest tools/benchmarks/non_regression_gate_test.py
+
+      - name: Fetch pinned dataset and evaluator
+        run: |
+          bash tools/benchmarks/fetch_omnidocbench.sh --dataset v1.0 --dest "$DATASET_DIR"
+          bash tools/benchmarks/fetch_omnidocbench.sh --evaluator v1.0 --dest "$EVALUATOR_DIR"
+
+      - name: Build evaluator venv
+        run: |
+          python3 -m venv "$VENV_DIR"
+          "$VENV_DIR/bin/pip" install --upgrade pip
+          "$VENV_DIR/bin/pip" install -r "$EVALUATOR_DIR/requirements.txt"
+
+      - name: Prepare cargo cache (the gate exports with --offline)
+        run: cargo fetch --locked
+
+      - name: Export predictions
+        run: |
+          mkdir -p "$RUN_DIR"
+          python3 tools/benchmarks/omnidocbench_gate.py export \
+            --dataset "$DATASET_DIR/OmniDocBench.json" \
+            --dataset-root "$DATASET_DIR" \
+            --evaluator-root "$EVALUATOR_DIR" \
+            --pdf-root "$DATASET_DIR/ori_pdfs" \
+            --source-root . \
+            --predictions "$RUN_DIR/predictions" \
+            --manifest "$RUN_DIR/export-manifest.json" \
+            --dataset-revision f5f559bddf50e36f7f9899d842d0006f13ce8afc \
+            --evaluator-revision 337cc26965893db3ef53ddc119a6d6bb5bde096f
+
+      - name: Evaluate
+        run: |
+          python3 tools/benchmarks/omnidocbench_gate.py evaluate \
+            --dataset "$DATASET_DIR/OmniDocBench.json" \
+            --evaluator-root "$EVALUATOR_DIR" \
+            --manifest "$RUN_DIR/export-manifest.json" \
+            --output "$RUN_DIR/evaluation" \
+            --predictions "$RUN_DIR/predictions" \
+            --python "$VENV_DIR/bin/python"
+
+      - name: Summarize
+        run: |
+          python3 tools/benchmarks/omnidocbench_gate.py summarize \
+            --dataset "$DATASET_DIR/OmniDocBench.json" \
+            --evaluator-root "$EVALUATOR_DIR" \
+            --evaluation-run "$RUN_DIR/evaluation/evaluation-run.json" \
+            --manifest "$RUN_DIR/export-manifest.json" \
+            --output "$RUN_DIR/summary.json" \
+            --predictions "$RUN_DIR/predictions" \
+            --scores "$RUN_DIR/evaluation/result/predictions_quick_match_text_block_per_page_edit.json"
+
+      - name: Non-regression gate
+        run: |
+          python3 tools/benchmarks/non_regression_gate.py check \
+            --baseline docs/benchmarks/extraction-non-regression.json \
+            --summary "$RUN_DIR/summary.json" \
+            --dataset "$DATASET_DIR/OmniDocBench.json" \
+            --text-scores "$RUN_DIR/evaluation/result/predictions_quick_match_text_block_per_page_edit.json" \
+            --order-scores "$RUN_DIR/evaluation/result/predictions_quick_match_reading_order_per_page_edit.json" \
+            | tee "$RUN_DIR/gate-report.txt"
+
+      - name: Upload gate evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: extraction-non-regression
+          path: |
+            ${{ env.RUN_DIR }}/summary.json
+            ${{ env.RUN_DIR }}/export-manifest.json
+            ${{ env.RUN_DIR }}/evaluation/result/predictions_quick_match_metric_result.json
+            ${{ env.RUN_DIR }}/evaluation/result/predictions_quick_match_text_block_per_page_edit.json
+            ${{ env.RUN_DIR }}/evaluation/result/predictions_quick_match_reading_order_per_page_edit.json
+            ${{ env.RUN_DIR }}/gate-report.txt
+          if-no-files-found: error
+          retention-days: 14
+          include-hidden-files: true

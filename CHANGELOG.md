@@ -1,5 +1,104 @@
 ## [Unreleased]
 
+## [5.11.0] - 2026-12-29
+
+### Added
+
+- Release floors gate (#948 wiring): `tools/benchmarks/floors_gate.py`
+  (+ `floors_gate_test.py`) checks release-time T7/CUAD and corpusgen run
+  summaries against the sealed quality floors in
+  `docs/benchmarks/floors-non-regression.json`;
+  `.github/workflows/floors-non-regression.yml` runs the full measurement on
+  every `v*` tag push and on manual dispatch (T7/CUAD via the manifest-verified
+  source download; corpusgen via the sha256-pinned sealed-run asset of the
+  instrument repo, since CI regeneration remains blocked on #962). gt-expansion
+  floors join once its seal wave lands.
+- T7 enterprise gate (#948 AC3–AC5): `examples/t7_export.rs` (thin over the
+  new shared `examples/export_common.rs` envelope: strict/tolerant profiles,
+  per-page failures recorded as data), `tools/benchmarks/t7_gate.py` with
+  shared `edit_metrics.py`/`gate_common.py` (bidirectional manifest
+  verification, SHA-256 primary pins, schema-asserted exporter handshake,
+  typographic folding contract, suffix-automaton clause coverage with a
+  per-document shuffle control), and the sealed CUAD baseline in
+  `docs/benchmarks/t7-enterprise-2026-12/` (196 contracts; coverage 0.9957,
+  precision proxy 0.9995, F1 0.9976; AC5 floors sealed at 0.99/0.99/0.99).
+  The tier README is corrected: `fintabnet-c`'s PDF_Annotations pin carries
+  no PDF container, so native tables (like native invoices) are deferred to
+  instrument-synthetic cells.
+- Corpusgen sealed-run scoring (#948 AC3/AC4): `examples/corpusgen_export.rs`
+  (thin over the shared `examples/export_common.rs` envelope) and
+  `tools/benchmarks/corpusgen_gate.py` (`corpusgen_gate_test.py`) with the
+  shared `edit_metrics.py`/`gate_common.py`: bidirectional seal verification
+  (cells missing an artifact or an artifact missing a manifest abort),
+  manifest/v1 byte re-hashing before scoring, per-pair mutation controls for
+  both the content and stream metrics that abort on a dead comparison, and
+  `pages_digest` page lineage with no corpus text in the records. The sealed
+  baseline ships in `docs/benchmarks/corpusgen-2026-12-24-multi-producer/`
+  (19 cells; content distance 0.0 on all 29 scored pairs; AC5 floors sealed).
+
+### Added
+
+- JPEG 2000 (`/JPXDecode`) P1 decoding profile (#950, M2–M5): the in-house
+  pure-Rust decoder (`oxidize-pdf-core/src/parser/filter_impls/jpx/`) covers
+  single-tile, lossless 5/3 Part-1 codestreams — full EBCOT/MQ entropy layer
+  (Tier-1, segmentation, run mode), LRCP/RLCP progressions, 1–3 layers, one
+  RCT case, SOP/EPH markers, explicit precincts and the `NL=0` no-DWT path —
+  and is dispatched from the filter layer: `/JPXDecode` streams (raw J2K or
+  JP2-wrapped, PDF 32000-1 7.4.5) decode to row-major, component-interleaved
+  raster bytes through both the public `decode_stream` and the budgeted PDF
+  pipeline, with the plan charging output/allocation/work budgets before any
+  pixel buffer exists. All five T.803 Class-1 profile-0 gate streams
+  (`p0_01, p0_11, p0_12, p0_14, p0_16`) decode **bit-exact** against the
+  committee references; the OpenJPEG 2.5.0 CLI remains a dev-side adjudicator
+  only (no native dependency). P2 below extends this profile; the P1 claim
+  remains scoped to the five listed streams.
+- JPEG 2000 (`/JPXDecode`) P2 full Part-1 core (#950): the in-house decoder
+  adds irreversible 9-7 with expounded quantization, multi-tile and tile-part
+  codestreams (including `Psot=0`), RPCL/PCRL/CPRL progressions, POC in main
+  and tile-part headers, PPM/PPT packed packet headers, RGN (implied-ROI shift)
+  and component sub-sampling with replication to the PDF image grid. Bit-exact
+  against T.803 C.6/C.7 committee references on `p0_03`, `p0_07`, `p0_09`,
+  `p0_10`, `p0_15`, within C.7 tolerances on `p1_02`, `p1_04`, `p1_06`, and
+  byte-exact against the OpenJPEG 2.5.0 dev-side adjudicator on real-world
+  JP2s (`p0_06`, `pdfium-123`, `pdfium-frc-10`, balloon) with pinned raster
+  digests. `p1_03`/`p1_05` remain `#[ignore]` pending LAZY selective
+  arithmetic coding bypass (T.800 D.6); Part-15 `cblksty` bits 6/7, Part-2
+  `Rsiz` high bit and `Srgn != 0` ROI remain explicit `Unsupported`. The direct
+  bounded fuzz target `jpx_decode` (T6) ran 14,347 executions without a crash;
+  `docs/CLAIMS.md` row 50 is updated accordingly.
+- OmniDocBench **v1.6** measurement in the sealed gate (#947):
+  `omnidocbench_gate.py --benchmark v1.6` plus the `v16-subset` rule (v1.6
+  publishes images only; the measurable population is the 981 PDF-available
+  pages — exactly the v1.0 population under v1.6 re-annotation — re-derived
+  and byte-verified at export time against the pinned annotation and
+  `--pdf-root`). Foundational v1.6 baseline sealed as
+  `docs/benchmarks/extraction-5.10.0-v1.6/`: text `Edit_dist`
+  0.4919018598454114 (921 scored pages), reading order
+  0.38107815361642217 (973 scored pages — v1.6's own denominator),
+  native-text diagnostic 0.40018597588908456 (780 pages). v1.6 is the public
+  headline from the next release; the v1.0 non-regression gate migrates to it
+  on the release after the switch (AC4). The v1.0/v1.6 columns are separate
+  pinned measurements, not a regression signal (446/981 shared pages carry
+  re-annotated ground truth).
+- OmniDocBench v1.0 non-regression gate (#947 AC4):
+  `docs/benchmarks/extraction-non-regression.json` seals the per-metric release
+  baseline (text global/EN/ZH, reading order) from the published-version record
+  `docs/benchmarks/extraction-5.10.0/` with maintainer-approved margins (fail
+  at +0.01 above baseline, warn at +0.003; the #957 regression of +0.032 would
+  have been cut). `tools/benchmarks/non_regression_gate.py` checks a full gate
+  run against it (protocol pins, population identity, per-metric verdicts;
+  standard library only, unittest in `non_regression_gate_test.py`) and
+  `.github/workflows/extraction-non-regression.yml` runs the full corpus
+  measurement on every `v*` tag push and on manual dispatch, uploading summary,
+  manifest and per-page score aggregates as evidence.
+
+### Performance
+
+- Look up Form XObjects during text extraction without copying a direct
+  `/XObject` dictionary for every `Do` operator. On a page that paints each
+  figure glyph as its own form, the median extraction time falls from 72.9 ms
+  to 37.8 ms (#981).
+
 ## [5.10.0] - 2026-12-23
 
 ### Added

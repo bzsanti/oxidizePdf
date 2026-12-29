@@ -1,0 +1,41 @@
+{
+  "schema": "oxidize-pdf-floors/v1",
+  "decision": "Maintainer release-wiring decision 2026-12-28: fail a release when sealed benchmark floors are crossed. Like extraction-non-regression.json, baselines here must never be edited to silence a failing gate; correcting a genuine regression is the only valid response, and re-sealing requires an explicit maintainer decision recorded in the commit message.",
+  "records": {
+    "t7_cuad": {
+      "schema_id": "oxidize-pdf-t7-gate/v1",
+      "baseline_record": "docs/benchmarks/t7-enterprise-2026-12",
+      "fold_typography": true,
+      "profiles": ["strict", "recovery"],
+      "population": { "scored_min": 196, "unscored_max": 0 },
+      "metric_floors": {
+        "micro_coverage": { "floor": 0.99, "mode": "min", "warn_band": 0.005 },
+        "micro_precision_proxy": { "floor": 0.99, "mode": "min", "warn_band": 0.005 },
+        "micro_f1": { "floor": 0.99, "mode": "min", "warn_band": 0.005 }
+      }
+    },
+    "corpusgen_multi_producer": {
+      "schema_id": "oxidize-pdf-corpusgen-gate/v1",
+      "baseline_record": "docs/benchmarks/corpusgen-2026-12-24-multi-producer",
+      "fold_typography": false,
+      "input_asset": "https://github.com/bzsanti/oxidize-pdf-corpusgen/releases/download/sealed-runs-2026-12/2026-12-24-multi-producer.tar.gz",
+      "input_sha256": "5e3d4021e446de68d626e4b6e4a11e3327f56ce8736831565dac82f9f5c39661",
+      "instrument_commit": "acf08546f0ab9076e0dfe0977a50987740f0f845",
+      "checks": [
+        { "claim": "C1", "profile": "strict", "metric": "mean_content_edit_dist", "mode": "max", "threshold": 0.005, "warn_band": 0.002 },
+        { "claim": "C1", "profile": "recovery", "metric": "mean_content_edit_dist", "mode": "max", "threshold": 0.005, "warn_band": 0.002 },
+        { "claim": "C1", "profile": "strict", "metric": "unscored", "mode": "max", "threshold": 0 },
+        { "claim": "C1", "profile": "recovery", "metric": "unscored", "mode": "max", "threshold": 0 },
+        { "claim": "C2", "profile": "strict", "metric": "mean_content_edit_dist", "mode": "max", "threshold": 0.005, "warn_band": 0.002 },
+        { "claim": "C2", "profile": "recovery", "metric": "mean_content_edit_dist", "mode": "max", "threshold": 0.005, "warn_band": 0.002 },
+        { "claim": "C2", "profile": "strict", "metric": "unscored", "mode": "max", "threshold": 0 },
+        { "claim": "C2", "profile": "recovery", "metric": "unscored", "mode": "max", "threshold": 0 },
+        { "claim": "C3", "profile": "recovery", "metric": "scored", "mode": "min", "threshold": 7 },
+        { "claim": "C3", "profile": "recovery", "metric": "mean_content_edit_dist", "mode": "max", "threshold": 0.01, "warn_band": 0.003 }
+      ]
+    }
+  },
+  "pending_records": {
+    "corpusgen_gt_expansion": "Sealed run 2026-12-25-gt-expansion is being extended by the instrument defect-sealing wave (2026-12-28); its product record, asset publication and floors join this file once the run is final."
+  }
+}

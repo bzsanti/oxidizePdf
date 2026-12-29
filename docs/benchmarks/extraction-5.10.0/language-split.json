@@ -1,0 +1,32 @@
+{
+  "method": "Official per-page quick_match scores averaged per page-language bucket. Language comes from the pinned dataset's page_info.page_attribute.language; only the 921 pages carrying an official score are averaged.",
+  "note": "Derived from the committed official-*-per-page.json plus the pinned OmniDocBench v1.0 annotation; the annotation itself is not redistributed here.",
+  "reading_order": {
+    "en": {
+      "mean_edit_distance": 0.076446617106044,
+      "pages": 275
+    },
+    "mixed": {
+      "mean_edit_distance": 0.8652389277389277,
+      "pages": 78
+    },
+    "zh": {
+      "mean_edit_distance": 0.32423135927478114,
+      "pages": 568
+    }
+  },
+  "text_block": {
+    "en": {
+      "mean_edit_distance": 0.21965401135049312,
+      "pages": 275
+    },
+    "mixed": {
+      "mean_edit_distance": 0.8887856805239855,
+      "pages": 78
+    },
+    "zh": {
+      "mean_edit_distance": 0.5429933633660353,
+      "pages": 568
+    }
+  }
+}

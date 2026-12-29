@@ -5,6 +5,13 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+    paths:
+      - "oxidize-pdf-core/**"
+      - "oxidize-pdf-cli/**"
+      - "tools/**"
+      - "Cargo.*"
+      - "scripts/**"
+      - ".github/workflows/interoperability.yml"
   workflow_dispatch:
 
 env:

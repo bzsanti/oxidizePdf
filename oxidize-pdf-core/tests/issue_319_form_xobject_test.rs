@@ -176,3 +176,68 @@ fn form_xobject_matrix_offsets_position_without_losing_text() {
         "text in a matrixed XObject must be extracted: {text:?}"
     );
 }
+
+#[test]
+fn indirect_xobject_dictionary_resolves_every_painted_form() {
+    // /Resources /XObject is a reference. The page paints one of its forms, a
+    // name that is not in the dictionary, and then the other form.
+    let page_content = b"/Fx Do /Missing Do /Fy Do";
+
+    let pdf = build_pdf(&[
+        ("/Type /Catalog /Pages 2 0 R", None),
+        ("/Type /Pages /Kids [3 0 R] /Count 1", None),
+        (
+            "/Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+             /Resources << /Font << /F1 5 0 R >> /XObject 8 0 R >> /Contents 4 0 R",
+            None,
+        ),
+        ("", Some(page_content)),
+        (
+            "/Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding",
+            None,
+        ),
+        (
+            "/Type /XObject /Subtype /Form /BBox [0 0 612 792] \
+             /Resources << /Font << /F1 5 0 R >> >>",
+            Some(b"BT /F1 12 Tf 72 600 Td (First form) Tj ET"),
+        ),
+        (
+            "/Type /XObject /Subtype /Form /BBox [0 0 612 792] \
+             /Resources << /Font << /F1 5 0 R >> >>",
+            Some(b"BT /F1 12 Tf 72 500 Td (Second form) Tj ET"),
+        ),
+        ("/Fx 6 0 R /Fy 7 0 R", None),
+    ]);
+
+    assert_eq!(extract(&pdf), "First form\nSecond form");
+}
+
+#[test]
+fn stream_in_place_of_xobject_dictionary_paints_nothing() {
+    // Malformed: /Resources /XObject refers to a stream whose dictionary holds
+    // the form name. Only a plain dictionary is accepted, so `Do` is skipped.
+    let page_content = b"/Fx Do BT /F1 12 Tf 72 60 Td (Direct footer) Tj ET";
+
+    let pdf = build_pdf(&[
+        ("/Type /Catalog /Pages 2 0 R", None),
+        ("/Type /Pages /Kids [3 0 R] /Count 1", None),
+        (
+            "/Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+             /Resources << /Font << /F1 5 0 R >> /XObject 7 0 R >> /Contents 4 0 R",
+            None,
+        ),
+        ("", Some(page_content)),
+        (
+            "/Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding",
+            None,
+        ),
+        (
+            "/Type /XObject /Subtype /Form /BBox [0 0 612 792] \
+             /Resources << /Font << /F1 5 0 R >> >>",
+            Some(b"BT /F1 12 Tf 72 600 Td (Form text) Tj ET"),
+        ),
+        ("/Fx 6 0 R", Some(b"")),
+    ]);
+
+    assert_eq!(extract(&pdf), "Direct footer");
+}

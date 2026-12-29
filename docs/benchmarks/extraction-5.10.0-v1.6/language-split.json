@@ -1,0 +1,32 @@
+{
+  "method": "Official per-page quick_match scores averaged per page-language bucket. Language comes from the derived v1.6 subset annotation (page_info.page_attribute.language); text averages the 921 scored text pages, reading order the 973 scored order pages.",
+  "note": "Derived from the committed official-*-per-page.json plus the pinned v1.6 corpus under the recorded subset rule; the annotation itself is not redistributed here.",
+  "reading_order": {
+    "en": {
+      "mean_edit_distance": 0.1844713546328189,
+      "pages": 288
+    },
+    "mixed": {
+      "mean_edit_distance": 0.8642613715398525,
+      "pages": 79
+    },
+    "zh": {
+      "mean_edit_distance": 0.4115258168034299,
+      "pages": 606
+    }
+  },
+  "text_block": {
+    "en": {
+      "mean_edit_distance": 0.2530385463052519,
+      "pages": 275
+    },
+    "mixed": {
+      "mean_edit_distance": 0.8859068647059976,
+      "pages": 78
+    },
+    "zh": {
+      "mean_edit_distance": 0.5534423895010772,
+      "pages": 568
+    }
+  }
+}
