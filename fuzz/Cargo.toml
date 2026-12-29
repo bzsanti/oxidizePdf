@@ -39,6 +39,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "jpx_decode"
+path = "fuzz_targets/jpx_decode.rs"
+test = false
+doc = false
+bench = false
+
 # libFuzzer needs some debug info to symbolize crashes, and an unwinding panic
 # strategy so libfuzzer-sys can catch a Rust panic as a crash artifact.
 [profile.release]
