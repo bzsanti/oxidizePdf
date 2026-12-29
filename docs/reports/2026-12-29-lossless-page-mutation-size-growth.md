@@ -9,10 +9,11 @@
   oxidize-pdf update 71,480,895 bytes (~2.12x original); 112 pages, page
   dimensions, text and vector content preserved with no visual differences at
   54 DPI.
-- Status: **verified at code level; document-specific object profiling not
-  performed** (the reported 33,683,641-byte PDF was not supplied).
-- Evidence revision: `aa4ce5b7` (all paths below are versioned in this
-  repository).
+- Status: **verified at code level and profiled on the two supplied PDFs**
+  (2026-12-29; SHA-256 `8f27f35e...` for the 71,480,895-byte Oxidize output
+  and `9cf879ea...` for the 31,529,993-byte compacted comparison PDF).
+- Evidence revision: `aa4ce5b7` for source paths (all paths below are versioned
+  in this repository).
 
 ## Verified facts from source
 
@@ -55,30 +56,57 @@
    `report.added_objects` is non-empty for a single `Insert`. No full-rewrite
    or compaction entry point exists in `oxidize-pdf-core/src/operations/`.
 
-## Root-cause assessment (bounded by the evidence above)
+## Object-structure profiling of the supplied PDFs
 
-- **Structural cause (confirmed):** incremental retention of the 33.7 MB base
-  bytes plus a new revision for the four deleted page definitions, updated page
-  tree and inserted objects.
-- **Dominant candidate for the ~37.8 MB appended revision (confirmed as a
-  mechanism, not quantified on the reported file):** per-`Insert` deep cloning
-  with a per-page `mapping`, which duplicates shared embedded fonts, resources
-  and content streams across the four inserted pages.
-- **Obsolete objects retained:** yes, as bytes in the prefix; only free xref
-  entries are appended. This is required to preserve the revision history.
-- **Unused objects imported from the source document:** not applicable in the
-  sense of external-import bloat; source-side objects that become unreachable
-  after deletion remain physically in the prefix.
-- **Inefficient compression:** excluded as a primary mechanism on this code
-  path — compressed stream bytes are copied verbatim, not re-encoded.
+Profile of the 71,480,895-byte output (`8f27f35e...`) and the 31,529,993-byte
+compacted comparison PDF (`9cf879ea...`), both `qpdf --check` clean:
 
-The exact byte attribution among (a) the four inserted page graphs,
-(b) duplication of shared resources across those four inserts, and
-(c) rewritten page-tree/catalog objects **cannot be established without the
-object graph of the reported PDF**. That profiling requires: parse both input
-and output, classify xref entries by object ID and byte offset, sum stream
-lengths per object and group inserted objects by decoded content/dictionary
-equivalence.
+- Output xref chain: latest at offset 71,476,572 with `/Prev 33677685`,
+  `/Size 496`; 207 live objects in the appended chain, 495 live objects total.
+  The original base ends at 33,683,641 bytes (33677685 + 5,956 bytes of xref
+  and trailer), matching the reported original size exactly. Appended revision:
+  **37,797,254 bytes**.
+- Four appended `Page` objects: **290, 342, 393, 444**, each with its own
+  `/Resources` reference (296, 347, 398, 450).
+- Appended live objects contain **178 streams totaling 37,732,746 bytes**
+  (99.8% of the appended object span), of which **152 are
+  `/XObject /Subtype /Form /FlateDecode` totaling 37,273,028 bytes** (98.8% of
+  appended stream payload).
+- Grouping appended streams by exact SHA-256 of encoded bytes: **25 duplicate
+  groups contribute 28,299,448 extra bytes** (74.9% of the appended revision).
+  **21 of those groups have exactly four copies**, one per inserted page
+  (e.g. object IDs 339/390/441/493 of 815,259 bytes each; 329/380/431/483 of
+  760,939 bytes each), adding **28,297,887 bytes**. The remaining four groups
+  have 2, 2, 6 and 76 copies (1,561 extra bytes total).
+- **158 appended streams (30,341,694 bytes) are byte-identical to streams
+  already present in the original prefix**, confirming verbatim copies of
+  shared resources rather than re-encoded content. Unique appended stream
+  payload is 9,433,298 bytes.
+- The compacted comparison PDF has 199 live objects and 72 unique streams
+  totaling 31,501,599 bytes (112 pages, same title/metadata). 52 of its stream
+  digests match the original prefix (23,175,551 bytes) and 20 do not
+  (8,326,048 bytes), so it is an edited/compacted revision rather than a pure
+  compaction of the unmodified original; its size still demonstrates the
+  achievable order of magnitude.
+
+## Root-cause assessment (confirmed by profiling)
+
+- **Dominant cause (74.9% of the appended revision, 39.6% of the final file):**
+  per-`Insert` deep cloning with a fresh per-page `mapping`, duplicating 21
+  shared form XObject streams four times (28,297,887 extra bytes) plus minor
+  duplicated streams (1,561 bytes) = **28,299,448 duplicated bytes**.
+- **Structural cause (remaining ~9.5 MB of appended revision, plus the entire
+  33.7 MB prefix retained):** incremental retention of the base bytes plus the
+  unique inserted/rewritten resource streams (9,433,298 bytes unique payload)
+  and page-tree/catalog objects. Obsolete definitions from deleted pages stay
+  physically in the prefix; only free xref entries are appended. This is
+  required to preserve revision history.
+- **Unused objects imported from the source document:** the inserted pages
+  mostly reuse vector form XObjects already present in the original document
+  (30,341,694 appended bytes match original stream digests); they are re-cloned
+  rather than referenced in place.
+- **Inefficient compression:** excluded. Streams are copied verbatim, not
+  re-encoded; duplicate groups have identical encoded-byte SHA-256 digests.
 
 ## Proposed solution space and trade-offs (not implemented, no decision taken)
 
@@ -109,7 +137,7 @@ implementation.
   embedded fonts, text and page dimensions; no rasterization or lossy
   compression.
 - Achieve a size comparable to the ~35 MB PyMuPDF baseline on the reported
-  input (requires obtaining that input for profiling and regression).
+  input (profiling complete; the supplied PDFs are needed for regression).
 - Regression tests and benchmarks covering repeated page replacements,
   asserting no cumulative resource duplication when compaction is enabled.
 - Capability exposed through both the Rust API and the Python bindings;
@@ -117,9 +145,10 @@ implementation.
 
 ## Limits of this record
 
-- No claim is made about the exact byte breakdown of the reported 71,480,895
-  byte output; the 33,683,641 -> ~37,797,254 appended-byte figure is arithmetic
-  from the reported numbers and the verified prefix property.
+- Byte attribution above is measured on the supplied PDFs (xref chain, object
+  spans, encoded-stream SHA-256 grouping), not estimated from code alone; the
+  two supplied files are outside this repository and are identified by their
+  SHA-256 digests.
 - `docs/CLAIMS.md:52` (existing-document operations have operation-specific
   preservation limits; reconstruction is not lossless) remains applicable; this
   record does not certify visual equivalence of the reported output beyond the
