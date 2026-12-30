@@ -16,7 +16,7 @@ with `oxidize-pdf-core/examples/corpusgen_export.rs`.
 | Exporter binary | SHA-256 `5905322fd17e70949e218552e61177e9175fb24b751b42bd0a0bb0d2140841b8` (recorded in `summary.json`, envelope schema asserted) |
 | Sealed artifacts | every `document.pdf` and `pagespec.json` re-hashed against its `manifest/v1` before scoring; cells with a manifest but no artifact (or the reverse) ABORT the gate |
 | Defect log | `defect_results.tsv` from the instrument defect-sealing wave (session closed 2026-12-28) |
-| Run asset | pending publication in the instrument repo; its SHA-256 will be pinned alongside the floors entry |
+| Run asset | none: validated locally before release, no GitHub release asset (3.6 GB compressed exceeds the 2 GiB asset cap; CI does not download or score sealed corpora) |
 
 ## Protocol
 
@@ -42,8 +42,12 @@ with `oxidize-pdf-core/examples/corpusgen_export.rs`.
   shape. Levenshtein uses Myers bit-parallel, verified exact against the
   previous two-row DP (unit tests in `edit_metrics_test.py`).
 - Records contain no corpus text: `pages_digest` per profile is the only page
-  lineage value (`export-raw.json`, `per-cell.json`, `summary.json`,
-  `SHA256SUMS`).
+  lineage value (`export-raw.json`, `per-cell.json`, `summary.json`).
+- Only `summary.json`, `README.md` and `SHA256SUMS` are tracked in git: the
+  per-cell derived files exceed the 500,000-byte tracked-artifact limit and are
+  kept locally, pinned by SHA-256 (`519117796c5658da89774b47eff9292258bee1d3531e5b0c88b563f459c75258`
+  for `export-raw.json`, `2999058d29aef0fae99f5589e59e67129a645fac69cc23b88e79df1986251dfe`
+  for `per-cell.json`).
 
 ## Results
 
