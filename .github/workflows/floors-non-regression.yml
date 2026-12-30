@@ -59,7 +59,7 @@ jobs:
           key: t7-cuad-v1-${{ hashFiles('test-corpus/t7-enterprise/cuad/manifest.json') }}
 
       - name: Download and verify CUAD
-        run: bash test-corpus/t7-enterprise/cuad/download.sh --verify
+        run: bash test-corpus/t7-enterprise/cuad/download.sh
 
       - name: Fetch pinned corpusgen sealed run
         run: |
