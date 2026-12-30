@@ -112,18 +112,36 @@ def metric_sensitivity_controls(expected: str, extracted: str) -> dict | None:
     content: drop one token / corrupt one character; stream: swap two
     words. A mutation scoring no worse means the comparison is not
     measuring the bytes it was handed; the run aborts. Returns None when
-    the extraction has no tokens to mutate."""
+    the extraction has no tokens to mutate.
+
+    On perfect content recovery (clean_content == 0.0) the mutations are
+    applied to the extraction itself. On imperfect pairs a mutation can
+    legitimately move a wrong extraction closer to ground truth, so the
+    same drop/corrupt sensitivity is proved on the canonical pair
+    (expected, expected); the reported ``drop_token``/``corrupt_char``
+    values are those canonical controls. In both cases a dead metric
+    aborts the gate."""
     toks = extracted.split()
     if not toks:
         return None
     clean_content = content_edit_distance(expected, extracted)
-    drop = content_edit_distance(expected, " ".join(toks[:-1]))
-    corrupt = content_edit_distance(expected, " ".join([toks[0] + "\ufffe"] + toks[1:]))
     clean_stream = normalized_edit_distance(expected, extracted)
     swapped = stream_control(expected, extracted)
-    if drop <= clean_content or corrupt <= clean_content:
+    if clean_content == 0.0:
+        subject = toks
+        clean = clean_content
+    else:
+        subject = expected.split()
+        clean = 0.0
+    if not subject:
+        return None
+    drop = content_edit_distance(expected, " ".join(subject[:-1]))
+    corrupt = content_edit_distance(
+        expected, " ".join([subject[0] + "\ufffe"] + subject[1:])
+    )
+    if drop <= clean or corrupt <= clean:
         raise ValueError(
-            f"degenerate content comparison: drop={drop} corrupt={corrupt} vs clean={clean_content}"
+            f"degenerate content comparison: drop={drop} corrupt={corrupt} vs clean={clean}"
         )
     if clean_stream == 0.0 and swapped is not None and swapped == 0.0:
         raise ValueError(

@@ -1,5 +1,6 @@
 """Unit tests for edit_metrics.py (literal vectors; no corpus required)."""
 
+import random
 import unittest
 
 from edit_metrics import (
@@ -45,6 +46,31 @@ class EditDistanceTest(unittest.TestCase):
         self.assertEqual(normalized_edit_distance("a b", "a   b"), 0.0)
         self.assertEqual(normalized_edit_distance("", ""), 0.0)
         self.assertAlmostEqual(normalized_edit_distance("abc", "abd"), 1 / 3)
+
+    def test_bit_parallel_matches_reference_dp(self):
+        def reference_dp(a, b):
+            previous = list(range(len(b) + 1))
+            for i, ca in enumerate(a, 1):
+                current = [i]
+                for j, cb in enumerate(b, 1):
+                    current.append(
+                        min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb))
+                    )
+                previous = current
+            return previous[-1]
+
+        rng = random.Random(42)
+        alphabet = "abcde \u00e9\u56fd"
+        pairs = [("", ""), ("", "abc"), ("abc", ""), ("kitten", "sitting")]
+        for _ in range(120):
+            pairs.append(
+                (
+                    "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 40))),
+                    "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 40))),
+                )
+            )
+        for a, b in pairs:
+            self.assertEqual(edit_distance(a, b), reference_dp(a, b))
 
 
 class MultisetTest(unittest.TestCase):
