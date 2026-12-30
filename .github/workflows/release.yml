@@ -159,11 +159,18 @@ jobs:
           esac
 
       # Publish to crates.io (only if the exact version is absent)
-      # crates.io Trusted Publishing: cargo exchanges the GitHub Actions OIDC
-      # token (id-token: write) for a short-lived registry credential.
+      # crates.io Trusted Publishing: exchange the GitHub Actions OIDC token
+      # (id-token: write) for a short-lived registry credential; no stored secret.
+      - name: Authenticate to crates.io via Trusted Publishing
+        if: steps.version_check.outputs.core_needs_publish == 'true'
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
       - name: Publish oxidize-pdf to crates.io
         if: steps.version_check.outputs.core_needs_publish == 'true'
         run: cargo publish --locked -p oxidize-pdf
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
       - name: Verify published package identity
         env:
