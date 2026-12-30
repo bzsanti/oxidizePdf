@@ -64,6 +64,35 @@ case "$MODE" in
     esac
     [[ -n "$DEST" ]] || { echo "--dest is required" >&2; exit 2; }
     DEST=$(eval echo "$DEST")
+    # The extraction gate proves dataset provenance with `git rev-parse HEAD`
+    # and a clean worktree over materialized LFS pointers. Materializing the
+    # Hub tree without git leaves --dataset-root unusable for the gate.
+    if [[ ! -d "$DEST/.git" ]]; then
+      if [[ -e "$DEST" ]] && [[ -n "$(ls -A "$DEST")" ]]; then
+        echo "refusing to add git provenance to non-empty $DEST without .git" >&2
+        exit 1
+      fi
+      case "$VERSION" in
+        v1.0) BRANCH="v1_0" ;;
+        v1.6) BRANCH="main" ;;
+      esac
+      git clone --quiet --no-checkout --depth 1 --single-branch --branch "$BRANCH" \
+        "https://huggingface.co/datasets/$DATASET_REPO" "$DEST"
+      head=$(git -C "$DEST" rev-parse HEAD)
+      if [[ "$head" != "$REV" ]]; then
+        echo "dataset branch $BRANCH is $head, expected $REV" >&2
+        exit 1
+      fi
+      git -C "$DEST" checkout --quiet --detach "$REV"
+      # Helper metadata written by this tool must not dirty the pinned worktree.
+      printf '%s\n' SHA256SUMS dataset-tree.json .filelist .failed \
+        >> "$DEST/.git/info/exclude"
+    fi
+    head=$(git -C "$DEST" rev-parse HEAD)
+    if [[ "$head" != "$REV" ]]; then
+      echo "dataset checkout $DEST is $head, expected $REV" >&2
+      exit 1
+    fi
     mkdir -p "$DEST"
     TREE="$DEST/dataset-tree.json"
     if [[ ! -s "$TREE" ]]; then
