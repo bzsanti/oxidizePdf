@@ -5,6 +5,7 @@
 
 pub mod chunk_page_mapper;
 pub mod extract_images;
+mod insert_object_cache;
 pub mod merge;
 mod ocr_image_placement;
 pub mod overlay;

@@ -244,7 +244,7 @@ pub(super) fn write_object(out: &mut Vec<u8>, object: &PdfObject) -> Result<()> 
             let mut dictionary = stream.dict.clone();
             dictionary.insert(
                 "Length".to_string(),
-                PdfObject::Integer(stream.data.len() as i64),
+                PdfObject::Integer(stream.raw_data().len() as i64),
             );
             write_dictionary(out, &dictionary)?;
             out.extend_from_slice(b"\nstream\n");
@@ -496,6 +496,7 @@ fn write_trailer(
 #[cfg(test)]
 mod retirement_tests {
     use super::*;
+    use crate::parser::objects::PdfStream;
     const SOURCE: &[u8] = include_bytes!("../../tests/fixtures/issue690-unused-xref.pdf");
 
     #[test]
@@ -512,5 +513,30 @@ mod retirement_tests {
         update.replace((10, 0), PdfObject::Null).unwrap();
         assert!(update.retire_unreachable(10).is_err());
         assert!(update.replace((10, 1), PdfObject::Null).is_err());
+    }
+
+    #[test]
+    fn write_object_normalizes_length_from_raw_data() {
+        let mut declared = PdfDictionary::new();
+        declared.insert("Length".to_string(), PdfObject::Integer(999));
+        declared.insert(
+            "Filter".to_string(),
+            PdfObject::Name(PdfName("FlateDecode".to_string())),
+        );
+        let stream = PdfStream {
+            dict: declared,
+            data: b"abc".to_vec(),
+        };
+        let mut out = Vec::new();
+        write_object(&mut out, &PdfObject::Stream(stream)).expect("stream must serialize");
+        let text = String::from_utf8(out).expect("serialized object must be UTF-8");
+        assert!(
+            text.contains("/Length 3 "),
+            "writer must normalize /Length from raw_data(): {text}"
+        );
+        assert!(
+            !text.contains("999"),
+            "declared /Length must not survive serialization: {text}"
+        );
     }
 }

@@ -2,6 +2,7 @@
 //!
 //! This module provides functionality to reorder pages within a PDF document.
 
+use super::insert_object_cache::InsertObjectCache;
 use super::{OperationError, OperationResult};
 use crate::error::PdfError;
 use crate::parser::objects::{PdfArray, PdfDictionary, PdfObject};
@@ -588,6 +589,7 @@ fn mutate_pdf_bytes_lossless(
         }
     }
 
+    let mut shared_streams = InsertObjectCache::new();
     for plan in planned {
         match plan {
             PlannedPage::Existing {
@@ -643,6 +645,7 @@ fn mutate_pdf_bytes_lossless(
                     &mut update,
                     &mut added_objects,
                     &mut preserved_source_refs,
+                    &mut shared_streams,
                 )?;
                 let object = object_from_pending(&added_objects, id);
                 final_pages.push(id);
@@ -671,6 +674,7 @@ fn mutate_pdf_bytes_lossless(
                     &mut update,
                     &mut added_objects,
                     &mut preserved_source_refs,
+                    &mut shared_streams,
                 )?;
                 let object = object_from_pending(&added_objects, id);
                 final_pages.push(id);
@@ -969,6 +973,15 @@ fn effective_for_flat_page(
     effective
 }
 
+/// Per-revision state shared by all imported page graphs, plus the per-page
+/// source-to-allocated object ID mapping.
+struct CloneContext<'a> {
+    added: &'a mut Vec<((u32, u16), PdfObject)>,
+    mapping: HashMap<(u32, u16), (u32, u16)>,
+    preserved_source_refs: &'a mut HashSet<(u32, u16)>,
+    shared_streams: &'a mut InsertObjectCache,
+}
+
 fn clone_page_into_update<R: Read + Seek>(
     reader: &mut PdfReader<R>,
     page: &LosslessPage,
@@ -978,11 +991,17 @@ fn clone_page_into_update<R: Read + Seek>(
     update: &mut IncrementalUpdate<'_>,
     added: &mut Vec<((u32, u16), PdfObject)>,
     preserved_source_refs: &mut HashSet<(u32, u16)>,
+    shared_streams: &mut InsertObjectCache,
 ) -> Result<(u32, u16), PdfError> {
     ensure_page_can_be_cloned(reader, page, external)?;
     let page_id = update.allocate_id()?;
-    let mut mapping = HashMap::new();
-    mapping.insert(page.reference, page_id);
+    let mut ctx = CloneContext {
+        added,
+        mapping: HashMap::new(),
+        preserved_source_refs,
+        shared_streams,
+    };
+    ctx.mapping.insert(page.reference, page_id);
     let mut dictionary = page.dictionary.clone();
     dictionary.0.retain(|key, _| key.0 != "Parent");
     for (key, value) in &page.effective_inherited {
@@ -994,17 +1013,7 @@ fn clone_page_into_update<R: Read + Seek>(
     keys.sort_by(|left, right| left.0.cmp(&right.0));
     for key in keys {
         let value = dictionary.0[&key].clone();
-        let cloned = clone_page_object(
-            reader,
-            &value,
-            page.reference,
-            external,
-            update,
-            added,
-            &mut mapping,
-            preserved_source_refs,
-            0,
-        )?;
+        let cloned = clone_page_object(reader, &value, external, update, &mut ctx, 0)?;
         dictionary.0.insert(key, cloned);
     }
     dictionary.insert(
@@ -1018,7 +1027,7 @@ fn clone_page_into_update<R: Read + Seek>(
         rotation,
         &mut changed,
     )?;
-    added.push((page_id, PdfObject::Dictionary(dictionary)));
+    ctx.added.push((page_id, PdfObject::Dictionary(dictionary)));
     Ok(page_id)
 }
 
@@ -1035,6 +1044,8 @@ fn ensure_page_can_be_cloned<R: Read + Seek>(
     }
     if external {
         ensure_import_graph_supported(reader, page)?;
+    } else {
+        walk_graph_budget(reader, page, MAX_CLONED_OBJECTS_PER_PAGE)?;
     }
     let Some(annots) = page.dictionary.get("Annots") else {
         return Ok(());
@@ -1080,6 +1091,25 @@ fn ensure_import_graph_supported<R: Read + Seek>(
     reader: &mut PdfReader<R>,
     page: &LosslessPage,
 ) -> Result<(), PdfError> {
+    walk_graph(reader, page, MAX_CLONED_OBJECTS_PER_PAGE, true)
+}
+
+/// Uniform pre-clone inspection budget for both `Insert` and `Duplicate`, so
+/// neither path can bypass the object-count limit through deduplication.
+fn walk_graph_budget<R: Read + Seek>(
+    reader: &mut PdfReader<R>,
+    page: &LosslessPage,
+    limit: usize,
+) -> Result<(), PdfError> {
+    walk_graph(reader, page, limit, false)
+}
+
+fn walk_graph<R: Read + Seek>(
+    reader: &mut PdfReader<R>,
+    page: &LosslessPage,
+    limit: usize,
+    check_import_semantics: bool,
+) -> Result<(), PdfError> {
     let mut pending: Vec<_> = page
         .dictionary
         .0
@@ -1095,27 +1125,31 @@ fn ensure_import_graph_supported<R: Read + Seek>(
                 if !visited.insert(id) {
                     continue;
                 }
-                if visited.len() > MAX_CLONED_OBJECTS_PER_PAGE {
+                if visited.len() > limit {
                     return Err(invalid_lossless(
-                        "imported page graph exceeds the supported object count",
+                        "page object graph exceeds the supported object count",
                     ));
                 }
                 pending.push(
                     reader
                         .get_object(number, generation)
                         .map_err(|error| {
-                            invalid_lossless(format!("inspect imported page graph: {error}"))
+                            invalid_lossless(format!("inspect page object graph: {error}"))
                         })?
                         .clone(),
                 );
             }
             PdfObject::Array(array) => pending.extend(array.0),
             PdfObject::Dictionary(dictionary) => {
-                reject_unsupported_import_dictionary(&dictionary)?;
+                if check_import_semantics {
+                    reject_unsupported_import_dictionary(&dictionary)?;
+                }
                 pending.extend(dictionary.0.into_values());
             }
             PdfObject::Stream(stream) => {
-                reject_unsupported_import_dictionary(&stream.dict)?;
+                if check_import_semantics {
+                    reject_unsupported_import_dictionary(&stream.dict)?;
+                }
                 pending.extend(stream.dict.0.into_values());
             }
             _ => {}
@@ -1154,12 +1188,9 @@ fn reject_unsupported_import_dictionary(dictionary: &PdfDictionary) -> Result<()
 fn clone_page_object<R: Read + Seek>(
     reader: &mut PdfReader<R>,
     object: &PdfObject,
-    source_page: (u32, u16),
     external: bool,
     update: &mut IncrementalUpdate<'_>,
-    added: &mut Vec<((u32, u16), PdfObject)>,
-    mapping: &mut HashMap<(u32, u16), (u32, u16)>,
-    preserved_source_refs: &mut HashSet<(u32, u16)>,
+    ctx: &mut CloneContext<'_>,
     depth: usize,
 ) -> Result<PdfObject, PdfError> {
     if depth > MAX_OBJECT_GRAPH_DEPTH {
@@ -1170,7 +1201,7 @@ fn clone_page_object<R: Read + Seek>(
     match object {
         PdfObject::Reference(number, generation) => {
             let source_id = (*number, *generation);
-            if let Some(id) = mapping.get(&source_id) {
+            if let Some(id) = ctx.mapping.get(&source_id) {
                 return Ok(PdfObject::Reference(id.0, id.1));
             }
             let source_object = reader
@@ -1188,7 +1219,7 @@ fn clone_page_object<R: Read + Seek>(
                         "imported page graph references foreign structural object {number} {generation} R"
                     )));
                 }
-                preserved_source_refs.insert(source_id);
+                ctx.preserved_source_refs.insert(source_id);
                 return Ok(object.clone());
             }
             if object_type.is_some_and(|kind| matches!(kind, "OCG" | "OCMD")) {
@@ -1197,47 +1228,34 @@ fn clone_page_object<R: Read + Seek>(
                         "cannot import optional-content groups without remapping catalog /OCProperties",
                     ));
                 }
-                preserved_source_refs.insert(source_id);
+                ctx.preserved_source_refs.insert(source_id);
                 return Ok(object.clone());
             }
-            if mapping.len() >= MAX_CLONED_OBJECTS_PER_PAGE {
+            let mut resolve = |id: (u32, u16)| reader.get_object(id.0, id.1).ok().cloned();
+            let identity = InsertObjectCache::identity_with(&source_object, &mut resolve);
+            if let Some(id) = identity.and_then(|key| ctx.shared_streams.get(key)) {
+                return Ok(PdfObject::Reference(id.0, id.1));
+            }
+            if ctx.mapping.len() >= MAX_CLONED_OBJECTS_PER_PAGE {
                 return Err(invalid_lossless(
                     "page object graph exceeds the supported object count",
                 ));
             }
             let id = update.allocate_id()?;
-            mapping.insert(source_id, id);
-            let cloned = clone_page_object(
-                reader,
-                &source_object,
-                source_page,
-                external,
-                update,
-                added,
-                mapping,
-                preserved_source_refs,
-                depth + 1,
-            )?;
-            added.push((id, cloned));
+            ctx.mapping.insert(source_id, id);
+            if let Some(key) = identity {
+                ctx.shared_streams.insert(key, id);
+            }
+            let cloned =
+                clone_page_object(reader, &source_object, external, update, ctx, depth + 1)?;
+            ctx.added.push((id, cloned));
             Ok(PdfObject::Reference(id.0, id.1))
         }
         PdfObject::Array(array) => Ok(PdfObject::Array(PdfArray(
             array
                 .0
                 .iter()
-                .map(|value| {
-                    clone_page_object(
-                        reader,
-                        value,
-                        source_page,
-                        external,
-                        update,
-                        added,
-                        mapping,
-                        preserved_source_refs,
-                        depth + 1,
-                    )
-                })
+                .map(|value| clone_page_object(reader, value, external, update, ctx, depth + 1))
                 .collect::<Result<Vec<_>, _>>()?,
         ))),
         PdfObject::Dictionary(dictionary) => {
@@ -1246,17 +1264,7 @@ fn clone_page_object<R: Read + Seek>(
             keys.sort_by(|left, right| left.0.cmp(&right.0));
             for key in keys {
                 let value = dictionary.0[&key].clone();
-                let cloned = clone_page_object(
-                    reader,
-                    &value,
-                    source_page,
-                    external,
-                    update,
-                    added,
-                    mapping,
-                    preserved_source_refs,
-                    depth + 1,
-                )?;
+                let cloned = clone_page_object(reader, &value, external, update, ctx, depth + 1)?;
                 dictionary.0.insert(key, cloned);
             }
             Ok(PdfObject::Dictionary(dictionary))
@@ -1266,18 +1274,11 @@ fn clone_page_object<R: Read + Seek>(
             let mut keys: Vec<_> = stream.dict.0.keys().cloned().collect();
             keys.sort_by(|left, right| left.0.cmp(&right.0));
             for key in keys {
+                if key.0 == "Length" {
+                    continue;
+                }
                 let value = stream.dict.0[&key].clone();
-                let cloned = clone_page_object(
-                    reader,
-                    &value,
-                    source_page,
-                    external,
-                    update,
-                    added,
-                    mapping,
-                    preserved_source_refs,
-                    depth + 1,
-                )?;
+                let cloned = clone_page_object(reader, &value, external, update, ctx, depth + 1)?;
                 stream.dict.0.insert(key, cloned);
             }
             Ok(PdfObject::Stream(stream))
