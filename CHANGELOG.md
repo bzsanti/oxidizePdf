@@ -19,6 +19,9 @@
 - Myers bit-parallel Levenshtein in `tools/benchmarks/edit_metrics.py`
   (exact against the previous DP, 403x faster on 3000x3000 inputs) and
   canonical sensitivity control for imperfect pairs in `corpusgen_gate.py`.
+- `tools/benchmarks/corpusgen_compare.py`: paired aggregate and per-cell
+  improvement/regression detection over the same sealed corpusgen population,
+  with population identity and contract verification.
 
 ## [5.11.0] - 2026-12-29
 

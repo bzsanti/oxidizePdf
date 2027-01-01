@@ -83,6 +83,29 @@ text in their pagespec and are never counted as vacuous 0.0.
 ```sh
 python3 tools/benchmarks/corpusgen_gate.py \
   ~/datasets/corpusgen-runs/2026-12-25-gt-expansion \
-  --out docs/benchmarks/corpusgen-2026-12-25-gt-expansion
+  --out target/corpusgen-baseline-local
 sha256sum -c docs/benchmarks/corpusgen-2026-12-25-gt-expansion/SHA256SUMS
+sha256sum -c <(printf '%s  %s\n' \
+  2999058d29aef0fae99f5589e59e67129a645fac69cc23b88e79df1986251dfe \
+  target/corpusgen-baseline-local/per-cell.json)
 ```
+
+## Detecting improvements and regressions
+
+To measure a later product build on the **same sealed population**, run the gate
+over the same run root into a new local directory, then diff both records with
+`tools/benchmarks/corpusgen_compare.py`:
+
+```sh
+python3 tools/benchmarks/corpusgen_gate.py \
+  ~/datasets/corpusgen-runs/2026-12-25-gt-expansion --out target/corpusgen-candidate
+python3 tools/benchmarks/corpusgen_compare.py \
+  --baseline target/corpusgen-baseline-local \
+  --candidate target/corpusgen-candidate \
+  --out target/corpusgen-comparison.json
+```
+
+The comparison verifies `(page, cell, artifact_sha256)` population identity and
+`fold_typography` before reporting aggregate deltas and improved/regressed cells
+by profile. It measures deltas only; release floors remain checked by
+`floors_gate.py`.

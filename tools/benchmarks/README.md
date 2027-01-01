@@ -101,6 +101,11 @@ The benchmarks generate JSON files with detailed results:
   `docs/benchmarks/extraction-non-regression.json` — the release baseline of #947 AC4
   (gated: text global/EN/ZH and reading order; fail at +0.01 above baseline, warn at
   +0.003). It is run locally before a release (no CI tag-push benchmark workflow).
+- `corpusgen_compare.py` (`corpusgen_compare_test.py`) diffs two corpusgen gate
+  records over the same sealed population, verifying
+  `(page, cell, artifact_sha256)` identity and `fold_typography` before reporting
+  aggregate and per-cell improvements/regressions. It detects changes; release
+  floors are still checked by `floors_gate.py`.
 - `floors_gate.py` (`floors_gate_test.py`) compares locally produced T7/CUAD and
   corpusgen run summaries against the sealed quality floors in
   `docs/benchmarks/floors-non-regression.json` (#948 release wiring; decision
