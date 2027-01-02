@@ -268,4 +268,60 @@ mod tests {
         let result = reorder_pdf_pages(&large_path, &large_out, order);
         assert!(result.is_ok());
     }
+
+    #[test]
+    fn clone_budget_is_uniform_for_external_and_internal_graphs() {
+        use crate::parser::PdfReader;
+        use std::collections::HashMap;
+        use std::io::Cursor;
+
+        let bodies: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /A 4 0 R /B 5 0 R /C 6 0 R >>".to_vec(),
+            b"<< /V 1 >>".to_vec(),
+            b"<< /V 2 >>".to_vec(),
+            b"<< /V 3 >>".to_vec(),
+        ];
+        let mut bytes = b"%PDF-1.4\n".to_vec();
+        let mut offsets = vec![0usize; bodies.len() + 1];
+        for (index, body) in bodies.iter().enumerate() {
+            let id = index + 1;
+            offsets[id] = bytes.len();
+            bytes.extend_from_slice(format!("{id} 0 obj\n").as_bytes());
+            bytes.extend_from_slice(body);
+            bytes.extend_from_slice(b"\nendobj\n");
+        }
+        let xref = bytes.len();
+        bytes.extend_from_slice(format!("xref\n0 {}\n", bodies.len() + 1).as_bytes());
+        bytes.extend_from_slice(b"0000000000 65535 f \n");
+        for off in offsets.iter().skip(1) {
+            bytes.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        bytes.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                bodies.len() + 1
+            )
+            .as_bytes(),
+        );
+
+        let mut reader = PdfReader::new(Cursor::new(&bytes)).unwrap();
+        let dictionary = reader.get_object(3, 0).unwrap().as_dict().unwrap().clone();
+        let page = LosslessPage {
+            reference: (3, 0),
+            dictionary,
+            effective_inherited: HashMap::new(),
+        };
+        assert!(
+            walk_graph(&mut reader, &page, 2, false).is_err(),
+            "internal Duplicate path must enforce the graph budget"
+        );
+        assert!(
+            walk_graph(&mut reader, &page, 2, true).is_err(),
+            "external Insert path must enforce the graph budget"
+        );
+        assert!(walk_graph(&mut reader, &page, 3, false).is_ok());
+        assert!(walk_graph(&mut reader, &page, 3, true).is_ok());
+    }
 }
