@@ -1,5 +1,43 @@
 ## [Unreleased]
 
+## [5.11.1] - 2027-01-02
+
+### Fixed
+
+- Incremental page mutations now deduplicate imported streams and their resolved
+  indirect resource subgraphs within one revision (#985, PR #992): canonical
+  SHA-256 identity over sorted, length-prefixed dictionary entries plus raw
+  encoded bytes, with a caller-provided resolver that refuses cycles,
+  unresolvable references, and structural or optional-content objects. Removes
+  the 28,299,448 duplicated bytes attributed to per-`Insert` deep cloning in
+  the reported 112-page PDF. The exact byte-prefix contract of
+  `mutate_pdf_pages_lossless` is unchanged; base prefix bytes are not reclaimed.
+- `/Length` normalization is shared with `PdfStream::raw_data()` and pinned by a
+  writer unit test; the graph object budget is enforced uniformly for `Insert`
+  and `Duplicate` (#985).
+
+### Changed
+
+- Quality review record: `docs/reports/2026-01-01-qr-issue-985-insert-dedup.md`
+  (10/10 findings corrected; Kripteia 100/100 with no security findings).
+- Benchmark evidence and floors are validated locally before a release instead of
+  running heavy corpus downloads and re-scores in GitHub Actions: removed
+  `.github/workflows/floors-non-regression.yml` and
+  `.github/workflows/extraction-non-regression.yml`. `floors_gate.py` and
+  `non_regression_gate.py` remain the local checkers against their sealed
+  floor files; no multi-gigabyte corpusgen asset is published or downloaded.
+
+### Added
+
+- Sealed 10,791-cell corpusgen gt-expansion record
+  (`docs/benchmarks/corpusgen-2026-12-25-gt-expansion/`) and its floors in
+  `docs/benchmarks/floors-non-regression.json` (13,656 of 13,734 scoreable
+  profile pairs with exact content recovery; mean `content_edit_dist`
+  0.00094/0.00137/0.00116 for C1/C2/C3).
+- Myers bit-parallel Levenshtein in `tools/benchmarks/edit_metrics.py`
+  (exact against the previous DP, 403x faster on 3000x3000 inputs) and
+  canonical sensitivity control for imperfect pairs in `corpusgen_gate.py`.
+
 ## [5.11.0] - 2026-12-29
 
 ### Added

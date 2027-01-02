@@ -95,6 +95,19 @@ class ControlsTest(unittest.TestCase):
         self.assertIsNone(controls["swap_stream"])
         self.assertGreater(controls["drop_token"], 0.0)
 
+    def test_imperfect_pair_uses_canonical_control(self):
+        # On a poor extraction, dropping a token can legitimately lower the
+        # distance to ground truth; sensitivity must then be proved on the
+        # canonical (expected, expected) pair, with the same record shape.
+        controls = gate.metric_sensitivity_controls("alpha beta gamma", "delta epsilon")
+        self.assertGreater(controls["clean_content"], 0.0)
+        self.assertGreater(controls["drop_token"], 0.0)
+        self.assertGreater(controls["corrupt_char"], 0.0)
+        self.assertEqual(
+            controls["drop_token"],
+            gate.content_edit_distance("alpha beta gamma", "alpha beta"),
+        )
+
 
 class DiscoveryTest(unittest.TestCase):
     def _cell(self, root, artifact_bytes, pagespec_bytes, manifest):

@@ -103,8 +103,8 @@ def check_corpusgen(record: dict, floors: dict) -> list[dict]:
 
 
 HANDLERS = {
-    "t7_cuad": check_t7,
-    "corpusgen_multi_producer": check_corpusgen,
+    "oxidize-pdf-t7-gate/v1": check_t7,
+    "oxidize-pdf-corpusgen-gate/v1": check_corpusgen,
 }
 
 
@@ -117,7 +117,11 @@ def run(floors_path: Path, summaries: dict[str, Path]) -> tuple[list[dict], str]
     for name, summary_path in summaries.items():
         if name not in floors:
             raise ValueError(f"summary {name!r} has no sealed floors section")
-        results.extend(HANDLERS[name](load_json(summary_path), floors[name]))
+        rule = floors[name]
+        handler = HANDLERS.get(rule["schema_id"])
+        if handler is None:
+            raise ValueError(f"no handler for schema {rule['schema_id']!r}")
+        results.extend(handler(load_json(summary_path), rule))
     if any(r["status"] == FAIL for r in results):
         overall = "FAIL"
     elif any(r["status"] == WARN for r in results):

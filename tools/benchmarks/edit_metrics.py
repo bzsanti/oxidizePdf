@@ -47,14 +47,42 @@ def fold_text(text: str, fold_typography: bool = False) -> str:
 
 
 def edit_distance(a: str, b: str) -> int:
-    """Levenshtein distance over code points (two-row DP)."""
-    previous = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        current = [i]
-        for j, cb in enumerate(b, 1):
-            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
-        previous = current
-    return previous[-1]
+    """Levenshtein distance over code points (Myers bit-parallel).
+
+    Exact same unit-cost edit distance as the earlier two-row DP: the
+    bit-parallel formulation computes O(len(a) * len(b) / word_size)
+    operations in Python big integers instead of one Python loop per cell,
+    which is what makes scoring 10k+ long cells feasible without changing
+    any metric or pulling in a third-party extension.
+    """
+    if len(a) < len(b):
+        a, b = b, a
+    m = len(b)
+    if m == 0:
+        return len(a)
+    mask = (1 << m) - 1
+    high = 1 << (m - 1)
+    peq = {}
+    for j, ch in enumerate(b):
+        peq[ch] = peq.get(ch, 0) | (1 << j)
+    pv = mask
+    mv = 0
+    score = m
+    for ch in a:
+        eq = peq.get(ch, 0)
+        xv = eq | mv
+        xh = ((((eq & pv) + pv) & mask) ^ pv) | eq
+        ph = mv | (~(xh | pv) & mask)
+        mh = pv & xh
+        if ph & high:
+            score += 1
+        elif mh & high:
+            score -= 1
+        ph = ((ph << 1) | 1) & mask
+        mh = (mh << 1) & mask
+        pv = (mh | (~(xv | ph) & mask)) & mask
+        mv = (ph & xv) & mask
+    return score
 
 
 def normalized_edit_distance(
